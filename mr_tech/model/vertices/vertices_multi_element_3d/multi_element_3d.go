@@ -639,14 +639,14 @@ func (v *MultiElement3D) createConfigJoints(cfg *config.Model3D, elements *Eleme
 		if element == nil {
 			return nil, fmt.Errorf("entry %d is nil", i)
 		}
-		j := articulated_dynamics.NewJoint2(8.0)
+		j := articulated_dynamics.NewJoint(8.0)
 		joints[i] = j
 
 		if vol := element.GetVolume(0); vol != nil {
 			if fc := vol.GetFaceCount(); fc > 0 {
 				minX, minY, minZ := math.MaxFloat64, math.MaxFloat64, math.MaxFloat64
 				maxX, maxY, maxZ := -math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64
-				for fIdx := 0; fIdx < fc; fIdx++ {
+				for fIdx := range fc {
 					f := vol.GetFace(fIdx)
 					minX, minY, minZ, maxX, maxY, maxZ = f.GetMinMax(minX, minY, minZ, maxX, maxY, maxZ)
 				}

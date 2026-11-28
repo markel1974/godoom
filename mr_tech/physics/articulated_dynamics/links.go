@@ -36,7 +36,7 @@ func (ls *Links) Setup(links []*Link) error {
 
 	//Initialization
 	// Reject invalid parents and self-links
-	for i := 0; i < numParts; i++ {
+	for i := range numParts {
 		if ls.data[i].parent == i {
 			fmt.Printf("[warning] Vertices3D: part %d links to itself, disconnecting link\n", i)
 			ls.data[i].Invalidate()
@@ -56,7 +56,7 @@ func (ls *Links) Setup(links []*Link) error {
 		invalidIndices[k] = LinkInvalidIndex
 	}
 
-	for i := 0; i < numParts; i++ {
+	for i := range numParts {
 		if visited[i] {
 			continue
 		}
@@ -104,13 +104,18 @@ func (ls *Links) Setup(links []*Link) error {
 		ls.executionOrder = append(ls.executionOrder, node)
 	}
 	// Ensure all nodes are visited (including disconnected sub-trees)
-	for i := 0; i < numParts; i++ {
+	for i := range numParts {
 		if dfsState[i] == dfsUnvisited {
 			visit(i)
 		}
 	}
 
 	return nil
+}
+
+// Len returns the number of stored links.
+func (ls *Links) Len() int {
+	return len(ls.data)
 }
 
 // ExecutionOrderLen returns the number of elements in the execution order slice.

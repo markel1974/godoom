@@ -17,8 +17,8 @@ type Joint struct {
 	detached bool
 }
 
-// NewJoint2 creates a Joint specification with default geometric radius.
-func NewJoint2(partRadius float64) *Joint {
+// NewJoint creates a Joint specification with default geometric radius.
+func NewJoint(partRadius float64) *Joint {
 	return &Joint{
 		partRadius: partRadius,
 	}

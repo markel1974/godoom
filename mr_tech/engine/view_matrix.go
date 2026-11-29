@@ -37,7 +37,6 @@ func ShortestAngleDelta(from, to float64) float64 {
 
 // ViewMatrix represents a view configuration with position, orientation, zoom level, and lighting intensity for rendering.
 type ViewMatrix struct {
-	//view            geometry.XYZ
 	lightIntensity  float64
 	location        *volumes.Volume
 	swayX           float64
@@ -47,20 +46,21 @@ type ViewMatrix struct {
 	rear            *aabb.Frustum
 	arm             *SpringLimb
 	raycaster       IRaycaster
-	firstPerson     *SpringLimb
-	thirdPerson     *SpringLimb
+	arms            []*SpringLimb
+	armsIdx         int
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with default values.
 func NewViewMatrix() *ViewMatrix {
 	vi := &ViewMatrix{
-		front:       aabb.NewFrustum(),
-		rear:        aabb.NewFrustum(),
-		firstPerson: NewSpringLimb(DefaultFirstPersonConfig()),
-		thirdPerson: NewSpringLimb(DefaultThirdPersonConfig()),
-		arm:         nil,
+		front: aabb.NewFrustum(),
+		rear:  aabb.NewFrustum(),
 	}
-	vi.arm = vi.firstPerson
+	firstPerson := NewSpringLimb(DefaultFirstPersonConfig())
+	thirdPerson := NewSpringLimb(DefaultThirdPersonConfig())
+	vi.arms = []*SpringLimb{firstPerson, thirdPerson}
+	vi.armsIdx = 0
+	vi.arm = vi.arms[vi.armsIdx]
 	return vi
 }
 
@@ -72,11 +72,11 @@ func (vi *ViewMatrix) Setup(raycaster IRaycaster) error {
 
 // ToggleArm toggles the active view arm between first-person and third-person modes.
 func (vi *ViewMatrix) ToggleArm() {
-	if vi.arm == vi.firstPerson {
-		vi.arm = vi.thirdPerson
-	} else {
-		vi.arm = vi.firstPerson
+	vi.armsIdx++
+	if vi.armsIdx >= len(vi.arms) {
+		vi.armsIdx = 0
 	}
+	vi.arm = vi.arms[vi.armsIdx]
 }
 
 // Update updates the ViewMatrix's position, orientation, sector, and lighting based on the given ThingPlayer's state.
@@ -86,7 +86,6 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
 	// Post-Sync ViewMatrix
 	dt := player.GetEntity().GetDt()
-	//TODO
 	if dt <= 0.0 {
 		dt = 1.0 / 60.0
 	}

@@ -19,8 +19,8 @@ import (
 type RenderOpenGL struct {
 	ctx    api.IContext
 	engine *engine.Engine
-	vi     *engine.ViewMatrix
 	player *things.Player
+	vi     *engine.ViewMatrix
 	tex    *vramtex.Textures
 
 	builder     *builder.Builder
@@ -72,7 +72,6 @@ func NewRender(ctx api.IContext) *RenderOpenGL {
 	r := &RenderOpenGL{
 		ctx:         ctx,
 		engine:      nil,
-		vi:          engine.NewViewMatrix(),
 		player:      nil,
 		enableClear: false,
 	}
@@ -82,6 +81,7 @@ func NewRender(ctx api.IContext) *RenderOpenGL {
 // Setup initializes the RenderOpenGL instance by linking it to the provided engine and setting up the rendering context.
 func (w *RenderOpenGL) Setup(en *engine.Engine) error {
 	w.engine = en
+	w.vi = en.GetViewMatrix()
 	w.player = en.GetPlayer()
 	if err := w.ctx.Setup(w); err != nil {
 		return err
@@ -172,7 +172,7 @@ func (w *RenderOpenGL) RenderPrepare() error {
 
 // RenderAdvance triggers the execution of the engine's computation pipeline with the current player and view matrix state.
 func (w *RenderOpenGL) RenderAdvance() {
-	w.engine.Compute(w.player, w.vi)
+	w.engine.Compute()
 }
 
 // RenderStart initializes and executes the rendering process for the current frame with specified framebuffer dimensions.

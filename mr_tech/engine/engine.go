@@ -16,6 +16,7 @@ type Engine struct {
 	calibration *model.Calibration
 	lightmaps   []*config.Lightmap
 	envMaps     map[string][6][]byte
+	vi          *ViewMatrix
 }
 
 // NewEngine creates and initializes a new Engine instance with the specified width, height, and maximum queue size.
@@ -54,6 +55,7 @@ func (e *Engine) Setup(cfg *config.Root) error {
 	if err := compiler.Compile(cfg); err != nil {
 		return err
 	}
+	e.vi = NewViewMatrix()
 	e.player = compiler.GetPlayer()
 	e.things = compiler.GetThings()
 	e.things.ClearConfig()
@@ -66,17 +68,22 @@ func (e *Engine) Setup(cfg *config.Root) error {
 }
 
 // Compute updates the game state by synchronizing the player, processing AI, applying physics, and updating the view matrix.
-func (e *Engine) Compute(player *things.Player, vi *ViewMatrix) {
+func (e *Engine) Compute() {
 	// AI & External Forces: Wake up things BEFORE physics calculation
-	pX, pY, pZ := player.GetEntity().GetCenter()
+	pX, pY, pZ := e.player.GetEntity().GetCenter()
 	// Dynamic Streaming
 	e.volumes.UpdateStreaming(pX, pY, pZ)
 	// Dynamic Solver
 	e.things.Compute(pX, pY, pZ)
 	// Post-Sync ViewMatrix
-	vi.Update(player)
+	e.vi.Update(e.player)
 	// Update Textures
 	textures.Tick()
+}
+
+// GetViewMatrix returns the engine's current view matrix used for rendering.
+func (e *Engine) GetViewMatrix() *ViewMatrix {
+	return e.vi
 }
 
 // GetCalibration retrieves calibration parameters used for rendering, derived from the volumes' spatial configuration.

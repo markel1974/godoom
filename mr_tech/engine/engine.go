@@ -4,15 +4,13 @@ import (
 	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/model"
 	"github.com/markel1974/godoom/mr_tech/model/things"
-	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
 // Engine represents the core structure for managing game components and interactions.
 type Engine struct {
-	things *model.Things
-	player *things.Player
-	//ui          []model.IThing
+	things      *model.Things
+	player      *things.Player
 	volumes     *model.Volumes
 	lights      *model.Lights
 	calibration *model.Calibration
@@ -45,19 +43,9 @@ func (e *Engine) GetThings() *model.Things {
 	return e.things
 }
 
-// GetUI retrieves the list of UI-related IThing instances currently managed by the Engine.
-//func (e *Engine) GetUI() []model.IThing {
-//	return e.ui
-//}
-
 // GetLights retrieves the list of light sources currently managed by the engine.
 func (e *Engine) GetLights() *model.Lights {
 	return e.lights
-}
-
-// QueryFrustum checks which objects intersect the provided frustum and invokes the callback for each intersecting object.
-func (e *Engine) QueryFrustum(frustum *aabb.Frustum, callback func(object aabb.IObject) bool) {
-	e.volumes.QueryFrustum(frustum, callback)
 }
 
 // Setup initializes the Engine using the provided configuration, creating volumes, player, things, things, and the portal.
@@ -67,7 +55,6 @@ func (e *Engine) Setup(cfg *config.Root) error {
 		return err
 	}
 	e.player = compiler.GetPlayer()
-	//e.ui = compiler.GetUI()
 	e.things = compiler.GetThings()
 	e.things.ClearConfig()
 	e.lights = compiler.GetLights()

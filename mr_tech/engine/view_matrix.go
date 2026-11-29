@@ -3,7 +3,6 @@ package engine
 import (
 	"math"
 
-	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
@@ -36,12 +35,7 @@ func ShortestAngleDelta(from, to float64) float64 {
 
 // ViewMatrix represents a view configuration with position, orientation, zoom level, and lighting intensity for rendering.
 type ViewMatrix struct {
-	view            geometry.XYZ
-	angleSin        float64
-	angleCos        float64
-	angle           float64
-	roll            float64
-	pitch           float64
+	//view            geometry.XYZ
 	lightIntensity  float64
 	location        *volumes.Volume
 	swayX           float64
@@ -55,9 +49,11 @@ type ViewMatrix struct {
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with default values.
 func NewViewMatrix() *ViewMatrix {
+	test := DefaultThirdPersonConfig()
 	return &ViewMatrix{
 		front: aabb.NewFrustum(),
 		rear:  aabb.NewFrustum(),
+		arm:   NewSpringLimb(test),
 	}
 }
 
@@ -72,75 +68,57 @@ func (vi *ViewMatrix) SetSpringArm(arm *SpringLimb) {
 	vi.arm = arm
 }
 
-// GetSpringArm returns the currently attached SpringLimb, or nil if none is configured.
-//func (vi *ViewMatrix) GetSpringArm() *SpringLimb {
-//	return vi.arm
-//}
-
-// UpdateThirdPerson updates the view matrix using the attached SpringLimb against the world triangle soup.
-func (vi *ViewMatrix) UpdateThirdPerson(player *things.Player, dt float64) {
-	vi.location = player.GetLocation()
-	vi.lightIntensity = player.GetLightIntensity()
-	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
-
-	vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
-	vi.arm.ApplyToViewMatrix(vi)
-}
-
 // Update updates the ViewMatrix's position, orientation, sector, and lighting based on the given ThingPlayer's state.
 func (vi *ViewMatrix) Update(player *things.Player) {
 	vi.location = player.GetLocation()
 	vi.lightIntensity = player.GetLightIntensity()
 	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
 	// Post-Sync ViewMatrix
-	if vi.arm != nil {
-		//TODO DYNAMIC
-		vi.arm.UpdateFromPlayer(1/60, player, vi.raycaster)
-		vi.arm.ApplyToViewMatrix(vi)
-		return
-	}
-	vi.angleSin, vi.angleCos = player.GetAngleFull()
-	vi.view.X, vi.view.Y, vi.view.Z = player.GetVisualPosition()
-	vi.pitch = player.GetPitch()
-	vi.angle = player.GetAngle()
-	vi.roll = player.GetTilt()
+	//TODO DYNAMIC
+	vi.arm.UpdateFromPlayer(1/60, player, vi.raycaster)
 }
 
 // TranslateXY applies a translation and rotation to a given (x, y) point relative to the ViewMatrix's position and orientation.
 // It returns the translated local coordinates (lx, ly) and the transformed coordinates (tx, tz) in the view space.
 func (vi *ViewMatrix) TranslateXY(x float64, y float64) (float64, float64, float64, float64) {
 	// 1. Translation relative to the ViewMatrix
-	lx := x - vi.view.X
-	ly := y - vi.view.Y
+	arm := vi.arm
+	lx := x - arm.currentPos.X
+	ly := y - arm.currentPos.Y
 	// 2. Rotation in View Space
-	tx := (lx * vi.angleSin) - (ly * vi.angleCos)
-	tz := (lx * vi.angleCos) + (ly * vi.angleSin)
+	tx := (lx * arm.currentAngleSin) - (ly * arm.currentAngleCos)
+	tz := (lx * arm.currentAngleCos) + (ly * arm.currentAngleSin)
 	return lx, ly, tx, tz
 }
 
 // GetView retrieves the X, Y, and Z coordinates of the ViewMatrix's position as a tuple of three float64 values.
 func (vi *ViewMatrix) GetView() (float64, float64, float64) {
-	return vi.view.X, vi.view.Y, vi.view.Z
+	return vi.arm.GetPos()
 }
 
 // GetAngleFull returns the sine and cosine of the ViewMatrix's angle as two float64 values.
 func (vi *ViewMatrix) GetAngleFull() (float64, float64) {
-	return vi.angleSin, vi.angleCos
+	return vi.arm.GetAngleFull()
 }
 
 // GetAngle retrieves the current yaw angle (orientation) of the ViewMatrix in radians.
 func (vi *ViewMatrix) GetAngle() float64 {
-	return vi.angle
+	return vi.arm.GetAngle()
 }
 
 // GetRoll returns the roll angle of the ViewMatrix, representing its sideways tilt in radians.
 func (vi *ViewMatrix) GetRoll() float64 {
-	return vi.roll
+	return vi.arm.GetRoll()
 }
 
 // GetPitch retrieves the pitch value of the ViewMatrix, representing its vertical orientation angle in radians.
 func (vi *ViewMatrix) GetPitch() float64 {
-	return vi.pitch
+	return vi.arm.GetPitch()
+}
+
+// ZDistance calculates the distance between the given value and the Z-coordinate of the ViewMatrix's position.
+func (vi *ViewMatrix) ZDistance(v float64) float64 {
+	return vi.arm.ZDistance(v)
 }
 
 // GetLightIntensity retrieves the light intensity property of the ViewMatrix as a float64 value.
@@ -151,11 +129,6 @@ func (vi *ViewMatrix) GetLightIntensity() float64 {
 // GetLocation retrieves the Volume instance associated with the ViewMatrix.
 func (vi *ViewMatrix) GetLocation() *volumes.Volume {
 	return vi.location
-}
-
-// ZDistance calculates the distance between the given value and the Z-coordinate of the ViewMatrix's position.
-func (vi *ViewMatrix) ZDistance(v float64) float64 {
-	return v - vi.view.Z
 }
 
 // GetSway returns the horizontal and vertical sway values of the ViewMatrix as two float64 values.

@@ -7,21 +7,21 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/things"
 )
 
-// SpringLimb simulates an elastic chase boom that prevents the camera from clipping into walls
-// while providing smooth cinematic lag behind players and vehicles.
+// SpringLimb maintains smoothed camera position, orientation, arm distance, and obstruction state.
 type SpringLimb struct {
-	cfg *SpringLimbConfig
-
-	currentDist  float64
-	currentPos   geometry.XYZ
-	currentYaw   float64
-	currentPitch float64
-	currentRoll  float64
-	initialized  bool
-	hitWall      bool
+	cfg             *SpringLimbConfig
+	currentDist     float64
+	currentPos      geometry.XYZ
+	currentYaw      float64
+	currentPitch    float64
+	currentRoll     float64
+	currentAngleSin float64
+	currentAngleCos float64
+	initialized     bool
+	hitWall         bool
 }
 
-// NewSpringLimb creates a new SpringLimb controller initialized with the provided configuration.
+// NewSpringLimb creates a SpringLimb using cfg and initializes its current distance to cfg.TargetArmLength.
 func NewSpringLimb(cfg *SpringLimbConfig) *SpringLimb {
 	return &SpringLimb{
 		cfg:         cfg,
@@ -29,22 +29,52 @@ func NewSpringLimb(cfg *SpringLimbConfig) *SpringLimb {
 	}
 }
 
-// GetConfig returns a pointer to the current configuration for tuning.
+// GetConfig returns the current spring limb configuration.
 func (sa *SpringLimb) GetConfig() *SpringLimbConfig {
 	return sa.cfg
 }
 
-// SetConfig updates the configuration parameters.
+// GetPos returns the current X, Y, and Z coordinates of the spring limb.
+func (sa *SpringLimb) GetPos() (float64, float64, float64) {
+	return sa.currentPos.X, sa.currentPos.Y, sa.currentPos.Z
+}
+
+// GetAngleFull returns the sine and cosine of the current yaw angle, in that order.
+func (sa *SpringLimb) GetAngleFull() (float64, float64) {
+	return sa.currentAngleSin, sa.currentAngleCos
+}
+
+// GetAngle returns the current yaw angle of the spring limb.
+func (sa *SpringLimb) GetAngle() float64 {
+	return sa.currentYaw
+}
+
+// GetRoll returns the current roll angle of the spring limb.
+func (sa *SpringLimb) GetRoll() float64 {
+	return sa.currentRoll
+}
+
+// GetPitch returns the limb's current pitch angle.
+func (sa *SpringLimb) GetPitch() float64 {
+	return sa.currentPitch
+}
+
+// ZDistance returns the difference between v and the limb's current Z position.
+func (sa *SpringLimb) ZDistance(v float64) float64 {
+	return v - sa.currentPos.Z
+}
+
+// SetConfig replaces the spring limb configuration used for subsequent updates.
 func (sa *SpringLimb) SetConfig(cfg *SpringLimbConfig) {
 	sa.cfg = cfg
 }
 
-// SetMode changes the active camera mode.
+// SetMode updates the camera mode in the spring limb configuration.
 func (sa *SpringLimb) SetMode(mode CameraMode) {
 	sa.cfg.Mode = mode
 }
 
-// Reset snaps the camera immediately to the target without applying lag smoothing.
+// Reset sets the current position and orientation, restores target arm length, and clears wall collision state.
 func (sa *SpringLimb) Reset(x, y, z, yaw, pitch, roll float64) {
 	sa.currentPos.X = x
 	sa.currentPos.Y = y
@@ -57,29 +87,52 @@ func (sa *SpringLimb) Reset(x, y, z, yaw, pitch, roll float64) {
 	sa.hitWall = false
 }
 
-// IsHitWall reports whether the camera is currently compressed by a solid obstacle.
+// IsHitWall reports whether the spring limb is currently retracted due to a wall obstruction.
 func (sa *SpringLimb) IsHitWall() bool {
 	return sa.hitWall
 }
 
-// GetCurrentDistance returns the active distance from target to camera.
+// GetCurrentDistance returns the current arm distance after lag, speed stretch, and collision adjustment.
 func (sa *SpringLimb) GetCurrentDistance() float64 {
 	return sa.currentDist
 }
 
-// Update calculates the next camera transform using dt, target pivot, orientation, speed, and triangle soup raycasting.
-func (sa *SpringLimb) Update(dt float64, targetX, targetY, targetZ float64, targetYaw, targetPitch float64, speed float64, raycaster IRaycaster) (camX, camY, camZ, camYaw, camPitch float64) {
+// UpdateFromPlayer updates the spring limb camera state from the player's visual pose, velocity, and collision rays.
+func (sa *SpringLimb) UpdateFromPlayer(dt float64, player *things.Player, raycaster IRaycaster) {
 	if sa.cfg.Mode == CameraModeFirstPerson {
-		sa.currentPos.X = targetX + sa.cfg.TargetOffset.X
-		sa.currentPos.Y = targetY + sa.cfg.TargetOffset.Y
-		sa.currentPos.Z = targetZ + sa.cfg.TargetOffset.Z
-		sa.currentYaw = targetYaw
-		sa.currentPitch = targetPitch
+		sa.currentPos.X, sa.currentPos.Y, sa.currentPos.Z = player.GetVisualPosition()
+		sa.currentYaw = player.GetAngle()
+		sa.currentPitch = player.GetPitch()
+		sa.currentAngleSin, sa.currentAngleCos = player.GetAngleFull()
+		sa.currentRoll = player.GetTilt()
 		sa.currentDist = 0.0
 		sa.hitWall = false
-		return sa.currentPos.X, sa.currentPos.Y, sa.currentPos.Z, sa.currentYaw, sa.currentPitch
 	}
+	ent := player.GetEntity()
+	pX, pY, pZ := ent.GetCenter()
+	pZ -= ent.GetDepth() * 0.5
+	pX, pY, pZ = player.GetVisualPosition()
+	// Place target origin at player feet
+	yaw := player.GetAngle()
+	pitch := player.GetPitch()
+	vx, vy, vz := ent.GetVelocity()
+	speed := math.Sqrt(vx*vx + vy*vy + vz*vz)
+	sa.update(dt, pX, pY, pZ, yaw, pitch, speed, raycaster)
+}
 
+// UpdateFromVehicle updates the spring limb from vehicle position, motion, and optional free-look orientation.
+func (sa *SpringLimb) UpdateFromVehicle(dt float64, vehicleCenter geometry.XYZ, vehicleYaw, vehiclePitch, vehicleRoll float64, speed float64, freeLookYaw, freeLookPitch float64, useFreeLook bool, raycaster IRaycaster) {
+	yaw := vehicleYaw
+	pitch := vehiclePitch
+	if useFreeLook {
+		yaw = freeLookYaw
+		pitch = freeLookPitch
+	}
+	sa.update(dt, vehicleCenter.X, vehicleCenter.Y, vehicleCenter.Z, yaw, pitch, speed, raycaster)
+}
+
+// update advances the spring limb camera toward the target pose, applying lag, speed stretch, and collision clipping.
+func (sa *SpringLimb) update(dt float64, targetX, targetY, targetZ float64, targetYaw, targetPitch float64, speed float64, raycaster IRaycaster) {
 	targetPitch = geometry.ClampF(targetPitch, sa.cfg.PitchMin, sa.cfg.PitchMax)
 
 	if !sa.initialized {
@@ -190,46 +243,8 @@ func (sa *SpringLimb) Update(dt float64, targetX, targetY, targetZ float64, targ
 		sa.currentPos.Z = targetCamZ
 	}
 
+	sa.currentAngleSin = sinYaw
+	sa.currentAngleCos = cosYaw
+
 	sa.initialized = true
-	return sa.currentPos.X, sa.currentPos.Y, sa.currentPos.Z, sa.currentYaw, sa.currentPitch
-}
-
-// UpdateFromPlayer updates the spring arm using a Player instance's transform and speed.
-func (sa *SpringLimb) UpdateFromPlayer(dt float64, player *things.Player, raycaster IRaycaster) (camX, camY, camZ, camYaw, camPitch float64) {
-	ent := player.GetEntity()
-	pX, pY, pZ := ent.GetCenter()
-	// Place target origin at player feet
-	pZ -= ent.GetDepth() * 0.5
-	yaw := player.GetAngle()
-	pitch := player.GetPitch()
-	vx, vy, vz := ent.GetVelocity()
-	speed := math.Sqrt(vx*vx + vy*vy + vz*vz)
-
-	return sa.Update(dt, pX, pY, pZ, yaw, pitch, speed, raycaster)
-}
-
-// UpdateFromVehicle updates the spring arm using a vehicle chassis transform, heading, and forward speed.
-func (sa *SpringLimb) UpdateFromVehicle(dt float64, vehicleCenter geometry.XYZ, vehicleYaw, vehiclePitch, vehicleRoll float64, speed float64, freeLookYaw, freeLookPitch float64, useFreeLook bool, raycaster IRaycaster) (camX, camY, camZ, camYaw, camPitch float64) {
-	yaw := vehicleYaw
-	pitch := vehiclePitch
-	if useFreeLook {
-		yaw = freeLookYaw
-		pitch = freeLookPitch
-	}
-	return sa.Update(dt, vehicleCenter.X, vehicleCenter.Y, vehicleCenter.Z, yaw, pitch, speed, raycaster)
-}
-
-// ApplyToViewMatrix copies the calculated camera coordinates and angles directly into the ViewMatrix.
-func (sa *SpringLimb) ApplyToViewMatrix(vi *ViewMatrix) {
-	if vi == nil {
-		return
-	}
-	vi.view.X = sa.currentPos.X
-	vi.view.Y = sa.currentPos.Y
-	vi.view.Z = sa.currentPos.Z
-	vi.angle = sa.currentYaw
-	vi.pitch = sa.currentPitch
-	vi.roll = sa.currentRoll
-	vi.angleSin = math.Sin(sa.currentYaw)
-	vi.angleCos = math.Cos(sa.currentYaw)
 }

@@ -29,10 +29,27 @@ type SpringLimbConfig struct {
 	PitchMax           float64      // Maximum pitch angle in radians
 }
 
+// DefaultFirstPersonConfig returns a first-person camera config with no arm length, offsets, lag, or pitch limits.
+func DefaultFirstPersonConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
+		Mode:               CameraModeFirstPerson,
+		TargetArmLength:    0.0,
+		MinArmLength:       0.0,
+		ProbeMargin:        0.0,
+		TargetOffset:       geometry.XYZ{X: 0.0, Y: 0.0, Z: 0.0},
+		SocketOffset:       geometry.XYZ{X: 0.0, Y: 0.0, Z: 0.0},
+		PositionLagSpeed:   0.0,
+		RotationLagSpeed:   0.0,
+		SpeedStretchFactor: 0.0,
+		PitchMin:           0.0,
+		PitchMax:           0.0,
+	}
+}
+
 // DefaultThirdPersonConfig returns standard over-the-shoulder third-person camera settings.
-func DefaultThirdPersonConfig() SpringLimbConfig {
-	return SpringLimbConfig{
-		Mode:               CameraModeThirdPerson,
+func DefaultThirdPersonConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
+		Mode:               CameraModeFirstPerson,
 		TargetArmLength:    100.0,
 		MinArmLength:       15.0,
 		ProbeMargin:        5.0,
@@ -47,8 +64,8 @@ func DefaultThirdPersonConfig() SpringLimbConfig {
 }
 
 // DefaultVehicleConfig returns standard third-person vehicle chase camera settings.
-func DefaultVehicleConfig() SpringLimbConfig {
-	return SpringLimbConfig{
+func DefaultVehicleConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
 		Mode:               CameraModeVehicle,
 		TargetArmLength:    220.0,
 		MinArmLength:       30.0,

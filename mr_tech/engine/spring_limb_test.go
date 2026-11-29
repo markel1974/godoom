@@ -301,20 +301,22 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 	if got := len(vi.arms); got != 7 {
 		t.Fatalf("expected 7 preset arms, got %d", got)
 	}
-	if vi.GetSpringArm().GetConfig().Mode != CameraModeFirstPerson {
+	if vi.arm.cfg.Mode != CameraModeFirstPerson {
 		t.Fatalf("expected initial arm to be first-person")
 	}
 
-	// Walk through every preset and confirm wraparound cleanly returns to first-person.
+	// Walk through every preset, step briefly to let spring lag converge, and confirm wraparound to first-person.
 	sawTopDown := false
 	sawFrontCam := false
 	for step := 0; step < len(vi.arms); step++ {
-		en.Compute()
-		cfg := vi.GetSpringArm().GetConfig()
+		for f := 0; f < 60; f++ {
+			en.Compute()
+		}
+		cfg := vi.arm.cfg
 		if cfg.PitchOffset > 0.5 {
-			// Top-down isometric preset must orbit well above player and tilt downward.
+			// Top-down isometric preset must orbit well above player and tilt downward while staying below ceiling.
 			_, _, camZ := vi.GetView()
-			if camZ <= cfg.TargetOffset.Z+40.0 || vi.GetPitch() <= 0.3 {
+			if camZ <= cfg.TargetOffset.Z+80.0 || camZ >= 200.0 || vi.GetPitch() <= 0.60 {
 				t.Fatalf("expected elevated downward top-down view, got camZ=%v pitch=%v", camZ, vi.GetPitch())
 			}
 			sawTopDown = true
@@ -322,7 +324,7 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 		if math.Abs(cfg.YawOffset-math.Pi) < 1e-6 {
 			// Front showcase cam cuts to front (+X when player yaw == 0) looking back (pi).
 			camX, _, _ := vi.GetView()
-			if camX <= px || math.Abs(vi.GetAngle()-math.Pi) > 1e-4 {
+			if camX <= px+30.0 || math.Abs(vi.GetAngle()-math.Pi) > 1e-4 {
 				t.Fatalf("expected front cam ahead of px=%v with yaw=pi, got camX=%v yaw=%v (py=%v)", px, camX, vi.GetAngle(), py)
 			}
 			sawFrontCam = true
@@ -332,8 +334,8 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 	if !sawTopDown || !sawFrontCam {
 		t.Fatalf("expected cycle to visit TopDown (%v) and FrontCam (%v)", sawTopDown, sawFrontCam)
 	}
-	if vi.GetSpringArm().GetConfig().Mode != CameraModeFirstPerson {
-		t.Fatalf("expected wraparound back to first-person, got mode %v", vi.GetSpringArm().GetConfig().Mode)
+	if vi.arm.cfg.Mode != CameraModeFirstPerson {
+		t.Fatalf("expected wraparound back to first-person, got mode %v", vi.arm.cfg.Mode)
 	}
 }
 

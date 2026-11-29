@@ -290,11 +290,12 @@ func (b *Things) createConfigThing(classname string, pos geometry.XYZ, kind conf
 	thingCfg := config.NewConfigThing(classname, pos, angle, kind, mass, radius, height, speed)
 	thingCfg.GForce = GForce
 	if thingCfg.Kind == config.ThingEnemyDef {
-		actions := config.NewEnemyAnimations()
+		actions := config.NewActions()
 		if thingCfg.Element3D != nil {
 			ConvertAnimation(actions, thingCfg.Element3D.ActionDefinitions, thingCfg.Element3D.ActionIntervals)
 		}
-		_ = common.NewEnemyFromConfig(thingCfg, actions)
+		thingCfg.Actions = actions
+		_ = common.NewEnemyFromConfig(thingCfg)
 		thingCfg.WakeupDistance = 400
 	} else {
 		_ = common.NewItemFromConfig(thingCfg)

@@ -311,7 +311,7 @@ func (bld *Builder) buildThings(t *lumps.Thing, i int, texHandler *Textures) (*c
 		return nil, fmt.Errorf("[warning] buildThings sprite not found %d\n", int(t.Type))
 	}
 
-	animations := config.NewEnemyAnimations()
+	animations := config.NewActions()
 	multiAngleAnim := CreateAnimation(texHandler, sd.Sprite)
 	ms := config.NewMultiSprite()
 	ms.Clamps = []int{3, 4}
@@ -356,7 +356,8 @@ func (bld *Builder) buildThings(t *lumps.Thing, i int, texHandler *Textures) (*c
 		cfgThing.GForce = GForce
 		cfgThing.JumpForce = GForce * 6
 		cfgThing.WakeupDistance = 400
-		_ = common.NewEnemyFromConfig(cfgThing, animations)
+		cfgThing.Actions = animations
+		_ = common.NewEnemyFromConfig(cfgThing)
 	} else {
 		if cfgThing.Kind == config.ThingKeyDef {
 			switch t.GetType() {

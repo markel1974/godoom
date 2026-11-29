@@ -116,14 +116,14 @@ func NewEnemyAnimation() *EnemyAnimation {
 	return &EnemyAnimation{}
 }
 
-// EnemyAnimations holds a set of animations associated with different EnemyState values.
-type EnemyAnimations struct {
+// Actions holds a set of animations associated with different EnemyState values.
+type Actions struct {
 	Content [EnemyStateLast]*EnemyAnimation
 }
 
-// NewEnemyAnimations initializes and returns a new EnemyAnimations instance with default EnemyAnimation objects for each state.
-func NewEnemyAnimations() *EnemyAnimations {
-	e := &EnemyAnimations{}
+// NewActions initializes and returns a new Actions instance with default EnemyAnimation objects for each state.
+func NewActions() *Actions {
+	e := &Actions{}
 	for idx := range e.Content {
 		e.Content[idx] = NewEnemyAnimation()
 	}
@@ -131,15 +131,16 @@ func NewEnemyAnimations() *EnemyAnimations {
 }
 
 // Add appends the given indices and duration to the corresponding enemy state's animation data.
-func (e *EnemyAnimations) Add(es EnemyState, indices int, duration int) {
+func (e *Actions) Add(es EnemyState, indices int, duration int) {
 	e.Content[es].Name = es.String()
 	e.Content[es].Indices = append(e.Content[es].Indices, indices)
 	e.Content[es].Duration = append(e.Content[es].Duration, duration)
 }
 
 // NewConfigEnemy creates an enemy Thing configuration with physical attributes and wakeup distance.
-func NewConfigEnemy(id string, pos geometry.XYZ, angle float64, mass, speed float64, wakeupDistance float64) *Thing {
+func NewConfigEnemy(id string, pos geometry.XYZ, angle float64, mass, speed float64, wakeupDistance float64, animations *Actions) *Thing {
 	c := NewConfigThing(id, pos, angle, ThingEnemyDef, mass, 0, 0, speed)
 	c.WakeupDistance = wakeupDistance
+	c.Actions = animations
 	return c
 }

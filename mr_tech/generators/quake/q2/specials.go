@@ -235,7 +235,7 @@ func CreateConfigThingFromCenteredModel(classname string, category string, pos g
 }
 
 func CreateConfigEnemy(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed, wakeupDistance float64) *config.Thing {
-	actions := config.NewEnemyAnimations()
+	actions := config.NewActions()
 	if cModel != nil {
 		ConvertAnimation(actions, cModel.ActionDefinitions, cModel.ActionIntervals)
 	}

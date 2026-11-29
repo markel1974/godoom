@@ -54,6 +54,7 @@ type Thing struct {
 	GForce             float64      `json:"gForce"`
 	MaxStepFactor      float64      `json:"maxStep"`
 	Deformable         bool         `json:"deformable"`
+	Actions            *Actions     `json:"actions"`
 
 	MultiElement3D *Model3D      `json:"multiElement3D"`
 	Element3D      *Model3DEntry `json:"element3D"`

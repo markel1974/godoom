@@ -270,7 +270,7 @@ func CreateConfigEnemy(classname string, pos geometry.XYZ, cModel *config.Model3
 
 // CreateConfigEnemyParts creates an enemy thing configured with a multi-part 3D model, physics, and animations.
 func CreateConfigEnemyParts(classname string, pos geometry.XYZ, md3 *config.Model3D, angle, mass, speed, wakeupDistance float64) *config.Thing {
-	actions := config.NewEnemyAnimations()
+	actions := config.NewActions()
 	if md3 != nil && len(md3.ActionDefinitions) > 0 {
 		ConvertAnimation(actions, md3.ActionDefinitions, md3.ActionIntervals)
 	}

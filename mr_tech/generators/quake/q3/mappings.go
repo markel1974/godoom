@@ -131,7 +131,7 @@ func toAnimationString(in string) string {
 }
 
 // ConvertAnimation processes a set of animations and maps them to enemy states based on the provided intervals and animation data.
-func ConvertAnimation(r *config.EnemyAnimations, animations []string, intervals [][2]int) {
+func ConvertAnimation(r *config.Actions, animations []string, intervals [][2]int) {
 	for idx, inData := range animations {
 		animData := toAnimationString(inData)
 		if len(animData) == 0 {

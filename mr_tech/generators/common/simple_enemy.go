@@ -42,19 +42,19 @@ type Enemy struct {
 	shotIntervalMin         float64
 	painTimer               float64
 	shootTimer              float64
-	animations              *config.EnemyAnimations
+	actions                 *config.Actions
 	lastAnimation           []int
 	self                    config.IThingConfig
 	animationDurationFrames int
 }
 
 // NewEnemy initializes and returns a new Enemy instance with default state, health, and animations.
-func NewEnemy(classname string, pos geometry.XYZ, angle float64, mass, speed, wakeupDistance float64, animations *config.EnemyAnimations) *Enemy {
-	return NewEnemyFromConfig(config.NewConfigEnemy(classname, pos, angle, mass, speed, wakeupDistance), animations)
+func NewEnemy(classname string, pos geometry.XYZ, angle float64, mass, speed, wakeupDistance float64, actions *config.Actions) *Enemy {
+	return NewEnemyFromConfig(config.NewConfigEnemy(classname, pos, angle, mass, speed, wakeupDistance, actions))
 }
 
 // NewEnemyFromConfig wraps an existing enemy Thing configuration with animation handlers.
-func NewEnemyFromConfig(thingCfg *config.Thing, animations *config.EnemyAnimations) *Enemy {
+func NewEnemyFromConfig(thingCfg *config.Thing) *Enemy {
 	const (
 		shotIntervalMin = 2
 		shotIntervalMax = 4
@@ -66,7 +66,7 @@ func NewEnemyFromConfig(thingCfg *config.Thing, animations *config.EnemyAnimatio
 		health:          100,
 		shotIntervalMin: float64(rand.Intn(shotIntervalMax-shotIntervalMin+1) + shotIntervalMin),
 		lastAnimation:   make([]int, config.EnemyStateLast),
-		animations:      animations,
+		actions:         thingCfg.Actions,
 	}
 	for i := range e.lastAnimation {
 		e.lastAnimation[i] = -1
@@ -217,7 +217,7 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 
 // hasAnimationState checks if a specific animation state is defined and valid for the enemy's animation configuration.
 func (e *Enemy) hasAnimationState(state config.EnemyState) bool {
-	if e.animations == nil || e.animations.Content[state] == nil || len(e.animations.Content[state].Indices) == 0 {
+	if e.actions == nil || e.actions.Content[state] == nil || len(e.actions.Content[state].Indices) == 0 {
 		return false
 	}
 	return true
@@ -259,7 +259,7 @@ func (e *Enemy) setAnimationState(state config.EnemyState) int {
 		//fmt.Println("No animations for state:", e.self.GetId(), state)
 		return 0
 	}
-	durationFrames, _, ok := e.playAnimation(state, e.animations.Content[state])
+	durationFrames, _, ok := e.playAnimation(state, e.actions.Content[state])
 	if !ok {
 		return 0
 	}

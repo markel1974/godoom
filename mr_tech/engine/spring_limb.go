@@ -82,6 +82,8 @@ func (sa *SpringLimb) Reset(x, y, z, yaw, pitch, roll float64) {
 	sa.currentYaw = yaw
 	sa.currentPitch = pitch
 	sa.currentRoll = roll
+	sa.currentAngleSin = math.Sin(yaw)
+	sa.currentAngleCos = math.Cos(yaw)
 	sa.currentDist = sa.cfg.TargetArmLength
 	sa.initialized = true
 	sa.hitWall = false
@@ -102,21 +104,27 @@ func (sa *SpringLimb) UpdateFromPlayer(dt float64, player *things.Player, raycas
 	if sa.cfg.Mode == CameraModeFirstPerson {
 		sa.currentPos.X, sa.currentPos.Y, sa.currentPos.Z = player.GetVisualPosition()
 		sa.currentYaw = player.GetAngle()
-		sa.currentPitch = player.GetPitch()
+		pitch := player.GetPitch()
+		if sa.cfg.PitchMax > sa.cfg.PitchMin {
+			pitch = geometry.ClampF(pitch, sa.cfg.PitchMin, sa.cfg.PitchMax)
+		}
+		sa.currentPitch = pitch
 		sa.currentAngleSin, sa.currentAngleCos = player.GetAngleFull()
 		sa.currentRoll = player.GetTilt()
 		sa.currentDist = 0.0
 		sa.hitWall = false
+		sa.initialized = true
+		return
 	}
 	ent := player.GetEntity()
 	pX, pY, pZ := ent.GetCenter()
-	pZ -= ent.GetDepth() * 0.5
-	pX, pY, pZ = player.GetVisualPosition()
 	// Place target origin at player feet
+	pZ -= ent.GetDepth() * 0.5
 	yaw := player.GetAngle()
 	pitch := player.GetPitch()
 	vx, vy, vz := ent.GetVelocity()
 	speed := math.Sqrt(vx*vx + vy*vy + vz*vz)
+	sa.currentRoll = 0.0
 	sa.update(dt, pX, pY, pZ, yaw, pitch, speed, raycaster)
 }
 
@@ -128,12 +136,15 @@ func (sa *SpringLimb) UpdateFromVehicle(dt float64, vehicleCenter geometry.XYZ, 
 		yaw = freeLookYaw
 		pitch = freeLookPitch
 	}
+	sa.currentRoll = vehicleRoll
 	sa.update(dt, vehicleCenter.X, vehicleCenter.Y, vehicleCenter.Z, yaw, pitch, speed, raycaster)
 }
 
 // update advances the spring limb camera toward the target pose, applying lag, speed stretch, and collision clipping.
 func (sa *SpringLimb) update(dt float64, targetX, targetY, targetZ float64, targetYaw, targetPitch float64, speed float64, raycaster IRaycaster) {
-	targetPitch = geometry.ClampF(targetPitch, sa.cfg.PitchMin, sa.cfg.PitchMax)
+	if sa.cfg.PitchMax > sa.cfg.PitchMin {
+		targetPitch = geometry.ClampF(targetPitch, sa.cfg.PitchMin, sa.cfg.PitchMax)
+	}
 
 	if !sa.initialized {
 		sa.currentYaw = targetYaw
@@ -154,11 +165,12 @@ func (sa *SpringLimb) update(dt float64, targetX, targetY, targetZ float64, targ
 		sa.currentPitch = targetPitch
 	}
 
-	// Compute View Vectors
+	// Compute View Vectors (engine pitch sign matches Player.Fire and Map.createProjView: viewPitch = -currentPitch).
+	viewPitch := -sa.currentPitch
 	sinYaw := math.Sin(sa.currentYaw)
 	cosYaw := math.Cos(sa.currentYaw)
-	sinPitch := math.Sin(sa.currentPitch)
-	cosPitch := math.Cos(sa.currentPitch)
+	sinPitch := math.Sin(viewPitch)
+	cosPitch := math.Cos(viewPitch)
 
 	fwdX := cosPitch * cosYaw
 	fwdY := cosPitch * sinYaw
@@ -181,7 +193,7 @@ func (sa *SpringLimb) update(dt float64, targetX, targetY, targetZ float64, targ
 	startY := pivotY + sa.cfg.SocketOffset.X*rightY + sa.cfg.SocketOffset.Z*upY
 	startZ := pivotZ + sa.cfg.SocketOffset.Z*upZ
 
-	// 4. Desired Arm Length (with speed stretch for vehicles)
+	// Desired Arm Length (with speed stretch for vehicles)
 	desiredArm := sa.cfg.TargetArmLength
 	if sa.cfg.SpeedStretchFactor > 0.0 && speed > 0.0 {
 		desiredArm += speed * sa.cfg.SpeedStretchFactor

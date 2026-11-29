@@ -74,8 +74,11 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	vi.lightIntensity = player.GetLightIntensity()
 	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
 	// Post-Sync ViewMatrix
-	//TODO DYNAMIC
-	vi.arm.UpdateFromPlayer(1/60, player, vi.raycaster)
+	dt := player.GetEntity().GetDt()
+	if dt <= 0.0 {
+		dt = 1.0 / 60.0
+	}
+	vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
 }
 
 // TranslateXY applies a translation and rotation to a given (x, y) point relative to the ViewMatrix's position and orientation.

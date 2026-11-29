@@ -28,7 +28,7 @@ func GetAlias(name string) string {
 }
 
 // ConvertAnimation maps animations to enemy states and adds them to EnemyAnimations with their respective intervals and durations.
-func ConvertAnimation(r *config.EnemyAnimations, animations []string, intervals [][2]int) {
+func ConvertAnimation(r *config.Actions, animations []string, intervals [][2]int) {
 	for idx, animation := range animations {
 		animation = strings.TrimSpace(strings.ToLower(animation))
 		if strings.HasPrefix(animation, "stand") {

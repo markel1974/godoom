@@ -55,7 +55,6 @@ func (e *Engine) Setup(cfg *config.Root) error {
 	if err := compiler.Compile(cfg); err != nil {
 		return err
 	}
-	e.vi = NewViewMatrix()
 	e.player = compiler.GetPlayer()
 	e.things = compiler.GetThings()
 	e.things.ClearConfig()
@@ -64,6 +63,10 @@ func (e *Engine) Setup(cfg *config.Root) error {
 	e.volumes = compiler.GetVolumes()
 	e.lightmaps = compiler.GetLightmaps()
 	e.envMaps = compiler.GetEnvMaps()
+	e.vi = NewViewMatrix()
+	if err := e.vi.Setup(e.volumes); err != nil {
+		return err
+	}
 	return nil
 }
 

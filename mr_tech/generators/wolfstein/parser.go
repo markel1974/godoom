@@ -111,8 +111,8 @@ func (wp *Parser) Parse(texProvider *Textures, width int, height int, md []uint1
 					cfgThing := config.NewConfigThing(id, pos, angle, kind, 10.0, 1, 1, 6)
 					cfgThing.Sprite = config.NewConfigSprite(anim)
 					if cfgThing.Kind == config.ThingEnemyDef {
-						animations := config.NewEnemyAnimations()
-						_ = common.NewEnemyFromConfig(cfgThing, animations)
+						cfgThing.Actions = config.NewActions()
+						_ = common.NewEnemyFromConfig(cfgThing)
 						cfgThing.WakeupDistance = 100
 					} else {
 						_ = common.NewItemFromConfig(cfgThing)

@@ -184,7 +184,7 @@ func ToAnimationString(in string) string {
 }
 
 // ConvertAnimation maps a list of animations and frame intervals to EnemyState values and adds them to EnemyAnimations.
-func ConvertAnimation(r *config.EnemyAnimations, animations []string, intervals [][2]int) {
+func ConvertAnimation(r *config.Actions, animations []string, intervals [][2]int) {
 	for idx, animation := range animations {
 		frames := intervals[idx][1] - intervals[idx][0]
 		animation = ToAnimationString(animation)

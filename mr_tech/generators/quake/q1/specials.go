@@ -184,7 +184,7 @@ func CreateConfigThing(classname string, category string, pos geometry.XYZ, cMod
 
 // CreateConfigEnemy creates an enemy thing with model animations, physics settings, speed, and wakeup distance.
 func CreateConfigEnemy(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed, wakeupDistance float64) *config.Thing {
-	actions := config.NewEnemyAnimations()
+	actions := config.NewActions()
 	if cModel != nil {
 		ConvertAnimation(actions, cModel.ActionDefinitions, cModel.ActionIntervals)
 	}

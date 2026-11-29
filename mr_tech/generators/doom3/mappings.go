@@ -26,7 +26,7 @@ type ConfigSpec struct {
 }
 
 // ConvertAnimation maps Doom 3 animation definitions and frame intervals to Engine EnemyState values.
-func ConvertAnimation(r *config.EnemyAnimations, animations []string, intervals [][2]int) {
+func ConvertAnimation(r *config.Actions, animations []string, intervals [][2]int) {
 	for idx, animName := range animations {
 		frames := intervals[idx][1] - intervals[idx][0] + 1
 		if frames <= 0 {

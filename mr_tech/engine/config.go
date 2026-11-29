@@ -29,7 +29,7 @@ type SpringLimbConfig struct {
 	PitchMax           float64      // Maximum pitch angle in radians
 }
 
-// DefaultFirstPersonConfig returns a first-person camera config with no arm length, offsets, lag, or pitch limits.
+// DefaultFirstPersonConfig returns a first-person camera config with no arm length, offsets, or lag and standard [-1.5, 1.5] rad pitch limits.
 func DefaultFirstPersonConfig() *SpringLimbConfig {
 	return &SpringLimbConfig{
 		Mode:               CameraModeFirstPerson,
@@ -41,15 +41,15 @@ func DefaultFirstPersonConfig() *SpringLimbConfig {
 		PositionLagSpeed:   0.0,
 		RotationLagSpeed:   0.0,
 		SpeedStretchFactor: 0.0,
-		PitchMin:           0.0,
-		PitchMax:           0.0,
+		PitchMin:           -1.5,
+		PitchMax:           1.5,
 	}
 }
 
 // DefaultThirdPersonConfig returns standard over-the-shoulder third-person camera settings.
 func DefaultThirdPersonConfig() *SpringLimbConfig {
 	return &SpringLimbConfig{
-		Mode:               CameraModeFirstPerson,
+		Mode:               CameraModeThirdPerson,
 		TargetArmLength:    100.0,
 		MinArmLength:       15.0,
 		ProbeMargin:        5.0,

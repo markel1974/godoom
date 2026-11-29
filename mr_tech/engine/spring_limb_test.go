@@ -313,28 +313,24 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 	pl := en.GetPlayer()
 	px, py, _ := pl.GetEntity().GetCenter()
 
-	if got := len(vi.arms); got != 8 {
-		t.Fatalf("expected 8 preset arms, got %d", got)
+	if got := len(vi.arms); got != 7 {
+		t.Fatalf("expected 7 classic preset arms (sniper excluded), got %d", got)
 	}
 	if vi.arm.cfg.Mode != CameraModeFirstPerson {
 		t.Fatalf("expected initial arm to be first-person")
 	}
 
-	// Walk through every preset, step briefly to let spring lag converge, and confirm wraparound to first-person.
-	sawSniper := false
+	// Walk through every classic preset, verify sniper never appears in ToggleArm, and confirm wraparound.
 	sawTopDown := false
 	sawFrontCam := false
 	for step := 0; step < len(vi.arms); step++ {
 		for f := 0; f < 60; f++ {
 			en.Compute()
 		}
-		cfg := vi.arm.cfg
 		if vi.IsSniper() {
-			if vi.GetZoom() < 3.9 || vi.GetSensitivityScale() >= 0.5 {
-				t.Fatalf("expected sniper ~4x zoom and reduced sensitivity, got zoom=%v sens=%v", vi.GetZoom(), vi.GetSensitivityScale())
-			}
-			sawSniper = true
+			t.Fatalf("classic ToggleArm cycle must never enter sniper mode (step=%d)", step)
 		}
+		cfg := vi.arm.cfg
 		if cfg.PitchOffset > 0.5 {
 			// Top-down isometric preset must orbit well above player and tilt downward while staying below ceiling.
 			_, _, camZ := vi.GetView()
@@ -353,8 +349,8 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 		}
 		vi.ToggleArm()
 	}
-	if !sawSniper || !sawTopDown || !sawFrontCam {
-		t.Fatalf("expected cycle to visit Sniper (%v), TopDown (%v), and FrontCam (%v)", sawSniper, sawTopDown, sawFrontCam)
+	if !sawTopDown || !sawFrontCam {
+		t.Fatalf("expected cycle to visit TopDown (%v) and FrontCam (%v)", sawTopDown, sawFrontCam)
 	}
 	if vi.arm.cfg.Mode != CameraModeFirstPerson {
 		t.Fatalf("expected wraparound back to first-person, got mode %v", vi.arm.cfg.Mode)
@@ -365,22 +361,18 @@ func TestViewMatrixSniperModeZoomAndToggle(t *testing.T) {
 	en := newTestEngineWorld(t)
 	vi := en.GetViewMatrix()
 
-	// Switch from first-person -> sniper -> over-the-shoulder.
+	// Switch once from first-person -> OverShoulder (index 1, never Sniper).
 	vi.ToggleArm()
-	if !vi.IsSniper() {
-		t.Fatalf("expected index 1 in ToggleArm to be Sniper mode")
-	}
-	vi.ToggleArm() // Now in OverShoulder (3rd-person)
 	en.Compute()
 
-	if vi.IsSniper() || math.Abs(vi.GetSensitivityScale()-1.0) > 1e-9 {
-		t.Fatalf("expected non-sniper baseline before ToggleSniper")
+	if vi.IsSniper() || math.Abs(vi.GetSensitivityScale()-1.0) > 1e-9 || vi.arm.cfg.Mode != CameraModeThirdPerson {
+		t.Fatalf("expected OverShoulder 3rd-person baseline before ToggleSniper")
 	}
 
 	// Quick-toggle directly into sniper from over-the-shoulder: smooth zoom ramp (not instant jump).
 	vi.ToggleSniper()
-	if !vi.IsSniper() {
-		t.Fatalf("expected ToggleSniper to activate sniper arm")
+	if !vi.IsSniper() || vi.GetSensitivityScale() >= 0.5 {
+		t.Fatalf("expected ToggleSniper to activate sniper arm with dampened sensitivity")
 	}
 	en.Compute()
 	midZoom := vi.GetZoom()
@@ -397,7 +389,7 @@ func TestViewMatrixSniperModeZoomAndToggle(t *testing.T) {
 	// Second ToggleSniper returns directly to OverShoulder (not FirstPerson) and un-zooms smoothly.
 	vi.ToggleSniper()
 	if vi.IsSniper() || vi.arm.cfg.Mode != CameraModeThirdPerson {
-		t.Fatalf("expected ToggleSniper exit back to previous 3rd-person arm, got mode=%v isSniper=%v", vi.arm.cfg.Mode, vi.IsSniper())
+		t.Fatalf("expected ToggleSniper exit back to OverShoulder arm, got mode=%v isSniper=%v", vi.arm.cfg.Mode, vi.IsSniper())
 	}
 	en.Compute()
 	midOutZoom := vi.GetZoom()
@@ -409,6 +401,19 @@ func TestViewMatrixSniperModeZoomAndToggle(t *testing.T) {
 	}
 	if math.Abs(vi.GetZoom()-1.0) > 0.02 {
 		t.Fatalf("expected zoom settled back near 1.0, got %v", vi.GetZoom())
+	}
+
+	// Re-entering sniper a second time must also smoothly zoom from 1.0 (not snap straight to 4.0).
+	vi.ToggleSniper()
+	en.Compute()
+	if reZoom := vi.GetZoom(); reZoom <= 1.0 || reZoom >= 4.0 {
+		t.Fatalf("expected smooth sniper re-entry zoom between 1.0 and 4.0, got %v", reZoom)
+	}
+
+	// ToggleArm while in sniper cleanly exits sniper to the next classic preset (index 2: ThirdPerson).
+	vi.ToggleArm()
+	if vi.IsSniper() || vi.armsIdx != 2 {
+		t.Fatalf("expected ToggleArm from sniper to exit to armsIdx=2, got isSniper=%v armsIdx=%d", vi.IsSniper(), vi.armsIdx)
 	}
 }
 
@@ -437,8 +442,7 @@ func TestViewMatrixThirdPersonAimAlignment(t *testing.T) {
 	vi := en.GetViewMatrix()
 	pl := en.GetPlayer()
 
-	// Switch to OverShoulder (SocketOffset.X = 15 -> right-shoulder camera at Y = -12.5 when yaw = 0).
-	vi.ToggleArm() // Sniper
+	// Switch to OverShoulder (index 1, SocketOffset.X = 15 -> right-shoulder camera at Y = -12.5 when yaw = 0).
 	vi.ToggleArm() // OverShoulder
 	for f := 0; f < 60; f++ {
 		en.Compute()

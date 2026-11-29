@@ -65,6 +65,7 @@ type Window struct {
 	decreaseFlashFactorFn    func()
 	increaseFlashFactorFn    func()
 	toggleArmFn              func()
+	toggleSniperFn           func()
 }
 
 // currWin holds a pointer to the currently active Window instance, ensuring only one context is active at a time.
@@ -108,6 +109,7 @@ func (w *Window) Setup(r api.IRender) error {
 	w.decreaseFlashFactorFn = r.RenderDecreaseFlashFactor
 	w.increaseFlashFactorFn = r.RenderIncreaseFlashFactor
 	w.toggleArmFn = r.RenderToggleArm
+	w.toggleSniperFn = r.RenderToggleSniper
 	return nil
 }
 
@@ -578,6 +580,10 @@ func (w *Window) doRun() {
 			case KeyT:
 				if present {
 					w.toggleArmFn()
+				}
+			case KeyY:
+				if present {
+					w.toggleSniperFn()
 				}
 			case KeyO:
 				if present {

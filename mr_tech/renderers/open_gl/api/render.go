@@ -32,4 +32,6 @@ type IRender interface {
 	RenderDecreaseFlashFactor()
 
 	RenderToggleArm()
+
+	RenderToggleSniper()
 }

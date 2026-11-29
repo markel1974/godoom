@@ -55,8 +55,7 @@ type ViewMatrix struct {
 	raycaster       IRaycaster
 	arms            []*SpringLimb
 	armsIdx         int
-	sniperIdx       int
-	prevNonSniper   int
+	armSniper       *SpringLimb
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with the preset camera arms.
@@ -67,7 +66,6 @@ func NewViewMatrix() *ViewMatrix {
 	}
 	vi.arms = []*SpringLimb{
 		NewSpringLimb(DefaultFirstPersonConfig()),
-		NewSpringLimb(DefaultSniperConfig()),
 		NewSpringLimb(DefaultOverShoulderConfig()),
 		NewSpringLimb(DefaultThirdPersonConfig()),
 		NewSpringLimb(DefaultWideChaseConfig()),
@@ -75,10 +73,9 @@ func NewViewMatrix() *ViewMatrix {
 		NewSpringLimb(DefaultTopDownConfig()),
 		NewSpringLimb(DefaultFrontCamConfig()),
 	}
-	vi.sniperIdx = 1
-	vi.prevNonSniper = 0
 	vi.armsIdx = 0
 	vi.arm = vi.arms[vi.armsIdx]
+	vi.armSniper = NewSpringLimb(DefaultSniperConfig())
 	return vi
 }
 
@@ -250,38 +247,31 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 
 // IsSniper reports whether the precision sniper camera arm is currently active.
 func (vi *ViewMatrix) IsSniper() bool {
-	return vi.armsIdx == vi.sniperIdx
+	return vi.arm == vi.armSniper
 }
 
-// ToggleArm cycles the active view arm across all configured camera presets.
+// ToggleArm cycles the active view arm across all classic camera presets (excluding sniper scope).
 func (vi *ViewMatrix) ToggleArm() {
 	nextIdx := vi.armsIdx + 1
 	if nextIdx >= len(vi.arms) {
 		nextIdx = 0
 	}
-	vi.switchArm(nextIdx)
+	vi.armsIdx = nextIdx
+	vi.switchToArm(vi.arms[vi.armsIdx])
 }
 
-// ToggleSniper toggles between precision sniper-scope mode and the previously active view arm.
+// ToggleSniper toggles between precision sniper-scope mode and the active classic view arm.
 func (vi *ViewMatrix) ToggleSniper() {
-	if vi.armsIdx == vi.sniperIdx {
-		vi.switchArm(vi.prevNonSniper)
+	if vi.arm == vi.armSniper {
+		vi.switchToArm(vi.arms[vi.armsIdx])
 		return
 	}
-	vi.switchArm(vi.sniperIdx)
+	vi.switchToArm(vi.armSniper)
 }
 
-// switchArm activates the camera arm at nextIdx, preserving compatible state and tracking sniper transitions.
-func (vi *ViewMatrix) switchArm(nextIdx int) {
+func (vi *ViewMatrix) switchToArm(target *SpringLimb) {
 	prev := vi.arm
-	if vi.armsIdx != vi.sniperIdx && nextIdx == vi.sniperIdx {
-		vi.prevNonSniper = vi.armsIdx
-	}
-	vi.armsIdx = nextIdx
-	vi.arm = vi.arms[vi.armsIdx]
-	if nextIdx != vi.sniperIdx {
-		vi.prevNonSniper = nextIdx
-	}
+	vi.arm = target
 	if prev.initialized && prev.cfg.YawOffset == vi.arm.cfg.YawOffset {
 		vi.arm.Reset(prev.currentPos.X, prev.currentPos.Y, prev.currentPos.Z, prev.currentYaw, prev.currentPitch, prev.currentRoll)
 		vi.arm.currentDist = prev.currentDist

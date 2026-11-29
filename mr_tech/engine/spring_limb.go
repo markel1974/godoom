@@ -196,9 +196,6 @@ func (sa *SpringLimb) Update(dt float64, targetX, targetY, targetZ float64, targ
 
 // UpdateFromPlayer updates the spring arm using a Player instance's transform and speed.
 func (sa *SpringLimb) UpdateFromPlayer(dt float64, player *things.Player, raycaster IRaycaster) (camX, camY, camZ, camYaw, camPitch float64) {
-	if player == nil {
-		return sa.currentPos.X, sa.currentPos.Y, sa.currentPos.Z, sa.currentYaw, sa.currentPitch
-	}
 	ent := player.GetEntity()
 	pX, pY, pZ := ent.GetCenter()
 	// Place target origin at player feet

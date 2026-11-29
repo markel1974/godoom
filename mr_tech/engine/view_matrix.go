@@ -50,6 +50,7 @@ type ViewMatrix struct {
 	front           *aabb.Frustum
 	rear            *aabb.Frustum
 	arm             *SpringLimb
+	raycaster       IRaycaster
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with default values.
@@ -60,40 +61,49 @@ func NewViewMatrix() *ViewMatrix {
 	}
 }
 
+// Setup assigns the raycaster used by the view matrix and returns nil.
+func (vi *ViewMatrix) Setup(raycaster IRaycaster) error {
+	vi.raycaster = raycaster
+	return nil
+}
+
 // SetSpringArm attaches or detaches a SpringLimb camera controller.
 func (vi *ViewMatrix) SetSpringArm(arm *SpringLimb) {
 	vi.arm = arm
 }
 
 // GetSpringArm returns the currently attached SpringLimb, or nil if none is configured.
-func (vi *ViewMatrix) GetSpringArm() *SpringLimb {
-	return vi.arm
-}
+//func (vi *ViewMatrix) GetSpringArm() *SpringLimb {
+//	return vi.arm
+//}
 
 // UpdateThirdPerson updates the view matrix using the attached SpringLimb against the world triangle soup.
-func (vi *ViewMatrix) UpdateThirdPerson(player *things.Player, raycaster IRaycaster, dt float64) {
-	if vi.arm == nil {
-		vi.Update(player)
-		return
-	}
+func (vi *ViewMatrix) UpdateThirdPerson(player *things.Player, dt float64) {
 	vi.location = player.GetLocation()
 	vi.lightIntensity = player.GetLightIntensity()
 	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
 
-	vi.arm.UpdateFromPlayer(dt, player, raycaster)
+	vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
 	vi.arm.ApplyToViewMatrix(vi)
 }
 
 // Update updates the ViewMatrix's position, orientation, sector, and lighting based on the given ThingPlayer's state.
 func (vi *ViewMatrix) Update(player *things.Player) {
-	vi.angleSin, vi.angleCos = player.GetAngleFull()
 	vi.location = player.GetLocation()
+	vi.lightIntensity = player.GetLightIntensity()
+	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
+	// Post-Sync ViewMatrix
+	if vi.arm != nil {
+		//TODO DYNAMIC
+		vi.arm.UpdateFromPlayer(1/60, player, vi.raycaster)
+		vi.arm.ApplyToViewMatrix(vi)
+		return
+	}
+	vi.angleSin, vi.angleCos = player.GetAngleFull()
 	vi.view.X, vi.view.Y, vi.view.Z = player.GetVisualPosition()
 	vi.pitch = player.GetPitch()
 	vi.angle = player.GetAngle()
 	vi.roll = player.GetTilt()
-	vi.lightIntensity = player.GetLightIntensity()
-	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
 }
 
 // TranslateXY applies a translation and rotation to a given (x, y) point relative to the ViewMatrix's position and orientation.

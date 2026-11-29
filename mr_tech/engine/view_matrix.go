@@ -49,7 +49,7 @@ type ViewMatrix struct {
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with default values.
 func NewViewMatrix() *ViewMatrix {
-	test := DefaultThirdPersonConfig()
+	test := DefaultFirstPersonConfig()
 	return &ViewMatrix{
 		front: aabb.NewFrustum(),
 		rear:  aabb.NewFrustum(),

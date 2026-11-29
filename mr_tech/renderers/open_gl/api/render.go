@@ -30,4 +30,6 @@ type IRender interface {
 	RenderIncreaseFlashFactor()
 
 	RenderDecreaseFlashFactor()
+
+	RenderToggleArm()
 }

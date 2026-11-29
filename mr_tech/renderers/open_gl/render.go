@@ -328,6 +328,11 @@ func (w *RenderOpenGL) RenderDecreaseFlashFactor() {
 	w.player.GetFlash().DecreaseFlashFactor()
 }
 
+// RenderToggleArm toggles the arm display state in the view matrix.
+func (w *RenderOpenGL) RenderToggleArm() {
+	w.vi.ToggleArm()
+}
+
 // SetShadowsEnabled controls the global shadow rendering state by enabling or disabling shadows for all relevant shaders.
 func (w *RenderOpenGL) SetShadowsEnabled(shadows bool) {
 	w.enableShadows = shadows

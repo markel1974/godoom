@@ -29,11 +29,6 @@ func NewSpringLimb(cfg *SpringLimbConfig) *SpringLimb {
 	}
 }
 
-// GetConfig returns the current spring limb configuration.
-func (sa *SpringLimb) GetConfig() *SpringLimbConfig {
-	return sa.cfg
-}
-
 // GetPos returns the current X, Y, and Z coordinates of the spring limb.
 func (sa *SpringLimb) GetPos() (float64, float64, float64) {
 	return sa.currentPos.X, sa.currentPos.Y, sa.currentPos.Z

@@ -45,6 +45,7 @@ const (
 	KeyK          = Button(75)
 	KeyO          = Button(79)
 	KeyP          = Button(80)
+	KeyT          = Button(84)
 	KeyC          = Button(67)
 	KeyTab        = Button(258)
 	KeySpace      = Button(32)
@@ -70,6 +71,7 @@ var codeToButton = map[string]Button{
 	"KeyO":       KeyO,
 	"KeyP":       KeyP,
 	"KeyC":       KeyC,
+	"KeyT":       KeyT,
 	"Tab":        KeyTab,
 	"Space":      KeySpace,
 	"KeyM":       KeyM,
@@ -113,6 +115,7 @@ type Window struct {
 	enableClearFn         func()
 	decreaseFlashFactorFn func()
 	increaseFlashFactorFn func()
+	renderToggleArmAFn    func()
 }
 
 // NewGLWindow creates a new OpenGL window with the specified configuration and initializes WebGL2 context.
@@ -345,6 +348,7 @@ func (w *Window) Setup(r api.IRender) error {
 	w.enableClearFn = r.RenderEnableClear
 	w.decreaseFlashFactorFn = r.RenderDecreaseFlashFactor
 	w.increaseFlashFactorFn = r.RenderIncreaseFlashFactor
+	w.renderToggleArmAFn = r.RenderToggleArm
 	return nil
 }
 
@@ -460,6 +464,9 @@ func (w *Window) Start() {
 		}
 		if w.JustPressed(KeyN) {
 			w.toggleShadowsFn()
+		}
+		if w.JustPressed(KeyT) {
+			w.renderToggleArmAFn()
 		}
 
 		w.UpdateInputAndSwap()

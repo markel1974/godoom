@@ -64,6 +64,7 @@ type Window struct {
 	enableClearFn            func()
 	decreaseFlashFactorFn    func()
 	increaseFlashFactorFn    func()
+	toggleArmFn              func()
 }
 
 // currWin holds a pointer to the currently active Window instance, ensuring only one context is active at a time.
@@ -106,6 +107,7 @@ func (w *Window) Setup(r api.IRender) error {
 	w.enableClearFn = r.RenderEnableClear
 	w.decreaseFlashFactorFn = r.RenderDecreaseFlashFactor
 	w.increaseFlashFactorFn = r.RenderIncreaseFlashFactor
+	w.toggleArmFn = r.RenderToggleArm
 	return nil
 }
 
@@ -573,6 +575,10 @@ func (w *Window) doRun() {
 				w.decreaseFlashFactorFn()
 			case KeyLeftShift, KeyRightShift:
 				impulse *= 1.4
+			case KeyT:
+				if present {
+					w.toggleArmFn()
+				}
 			case KeyO:
 				if present {
 					w.playerThrowFn()

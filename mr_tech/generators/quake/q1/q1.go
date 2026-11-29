@@ -390,10 +390,10 @@ func (q1 *BSPReader) Retrieve() (*config.Root, error) {
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
 	_ = common.NewPlayer(player)
 
-	const useThirdPerson = false
+	const useThirdPerson = true
 	if useThirdPerson {
 		for _, th := range root.Things {
-			if th.Kind == config.ThingEnemyDef && th.Element3D != nil {
+			if th.Kind == config.ThingEnemyDef && th.Id == "monster_army" && th.Element3D != nil {
 				player.Actions = th.Actions
 				player.Element3D = th.Element3D
 				break

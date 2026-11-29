@@ -8,6 +8,8 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 )
 
+//TDDO tuning camera negli spazi stretti, allineamento mira/camera in 3ª persona
+
 // HFov represents the horizontal field of view in radians.
 // VFov represents the vertical field of view in radians.
 // NearZ defines the near clipping plane distance in a 3D view.
@@ -45,16 +47,21 @@ type ViewMatrix struct {
 	rear            *aabb.Frustum
 	arm             *SpringLimb
 	raycaster       IRaycaster
+	firstPerson     *SpringLimb
+	thirdPerson     *SpringLimb
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with default values.
 func NewViewMatrix() *ViewMatrix {
-	test := DefaultFirstPersonConfig()
-	return &ViewMatrix{
-		front: aabb.NewFrustum(),
-		rear:  aabb.NewFrustum(),
-		arm:   NewSpringLimb(test),
+	vi := &ViewMatrix{
+		front:       aabb.NewFrustum(),
+		rear:        aabb.NewFrustum(),
+		firstPerson: NewSpringLimb(DefaultFirstPersonConfig()),
+		thirdPerson: NewSpringLimb(DefaultThirdPersonConfig()),
+		arm:         nil,
 	}
+	vi.arm = vi.firstPerson
+	return vi
 }
 
 // Setup assigns the raycaster used by the view matrix and returns nil.
@@ -63,9 +70,13 @@ func (vi *ViewMatrix) Setup(raycaster IRaycaster) error {
 	return nil
 }
 
-// SetSpringArm attaches or detaches a SpringLimb camera controller.
-func (vi *ViewMatrix) SetSpringArm(arm *SpringLimb) {
-	vi.arm = arm
+// ToggleArm toggles the active view arm between first-person and third-person modes.
+func (vi *ViewMatrix) ToggleArm() {
+	if vi.arm == vi.firstPerson {
+		vi.arm = vi.thirdPerson
+	} else {
+		vi.arm = vi.firstPerson
+	}
 }
 
 // Update updates the ViewMatrix's position, orientation, sector, and lighting based on the given ThingPlayer's state.
@@ -75,6 +86,7 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
 	// Post-Sync ViewMatrix
 	dt := player.GetEntity().GetDt()
+	//TODO
 	if dt <= 0.0 {
 		dt = 1.0 / 60.0
 	}

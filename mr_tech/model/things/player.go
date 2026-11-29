@@ -11,6 +11,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/lights"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
 // Player represents a controllable entity with movement, physics, and gameplay-related properties.
@@ -57,7 +58,7 @@ func NewPlayer(things IThingHandler, c *config.Player, vol *volumes.Volume, debu
 		pitchMin:       -5.0,
 		pitchMax:       5.0,
 		pitchSens:      0.05,
-		visible:        c.IsVisible,
+		visible:        true,
 		keys:           make(map[string]bool),
 	}
 	return player
@@ -76,8 +77,6 @@ func (pr *Player) Initialize() error {
 	entity.SetKeepUpright(true)
 	entity.MoveTo(pr.cfg.Position.X, pr.cfg.Position.Y, pr.cfg.Position.Z)
 	pr.SetAngle(pr.cfg.Angle)
-
-	//pr.things.SetPlayer(pr)
 	return nil
 }
 
@@ -276,28 +275,22 @@ func (pr *Player) GetSway() (float64, float64, float64) {
 	return pr.bobbing.GetSway()
 }
 
+// GetTilt returns the player's bobbing tilt scaled by horizontal speed, suppressing idle drift when nearly still.
 func (pr *Player) GetTilt() float64 {
-	//if !p.entity.IsOnGround() {
-	//	return 0.0
-	//}
-
 	entity := pr.GetEntity()
 	rawTilt := pr.bobbing.GetTilt()
-	// 3. Calcoliamo la velocità reale sul piano
-	vx := entity.GetVx()
-	vy := entity.GetVy()
+	// Calcoliamo la velocità reale sul piano
+	vx, vy := entity.GetVx(), entity.GetVy()
 	currentSpeed := math.Sqrt(vx*vx + vy*vy)
-	// 4. Creiamo la maschera (Ratio)
-	// p.speed è la tua velocità massima (es. 60.0).
-	// Vogliamo che il tilt sia al 100% già quando siamo a mezza velocità
+	// Creiamo la maschera (Ratio), il tilt è al 100% già quando siamo a mezza velocità
 	ratio := currentSpeed / (pr.maxSpeed * 0.5)
 	if ratio > 1.0 {
 		ratio = 1.0
 	} else if ratio < 0.05 {
-		// Deadzone: Ignoriamo le micro-vibrazioni del solutore PGS quando siamo "fermi"
+		// Dead-zone: Ignoriamo le micro-vibrazioni del solutore PGS quando siamo "fermi"
 		ratio = 0.0
 	}
-	// 5. Applichiamo la maschera! Da fermo, ratio sarà 0.0 annullando l'idleDrift.
+	// Applichiamo la maschera, da fermo, ratio sarà 0.0 annullando idle-drift.
 	return rawTilt * ratio
 }
 
@@ -308,7 +301,7 @@ func (pr *Player) GetVisualPosition() (float64, float64, float64) {
 	visualZ -= ent.GetDepth() * 0.5
 	angleSin, angleCos := pr.GetAngleFull()
 	bobX, bobY, _ := pr.GetBob()
-	visualZ += pr.getEyeHeight() + bobY + pr.bobbing.GetJump()
+	visualZ += pr.getEyeHeight(ent) + bobY + pr.bobbing.GetJump()
 	rightX := angleSin
 	rightY := -angleCos
 	visualX += bobX * rightX
@@ -362,12 +355,11 @@ func (pr *Player) StageApply() {
 }
 
 // getEyeHeight computes the eye height of the player by considering their base height and ducking state.
-func (pr *Player) getEyeHeight() float64 {
-	entity := pr.GetEntity()
+func (pr *Player) getEyeHeight(ent *rigid_body.Entity) float64 {
 	if pr.ducking {
-		return entity.GetDepth() * 0.25
+		return ent.GetDepth() * 0.25
 	}
-	return entity.GetDepth() * 0.80
+	return ent.GetDepth() * 0.80
 }
 
 // Throw creates and spawns a projectile at a position based on the player's orientation and camera position.
@@ -377,7 +369,7 @@ func (pr *Player) Throw(throwableIndex int, speed float64) {
 	diameter := entity.GetWidth()
 	spawnX := camX + (pr.angleCos * diameter)
 	spawnY := camY + (pr.angleSin * diameter)
-	spawnZ := camZ - (pr.getEyeHeight() * 0.5)
+	spawnZ := camZ - (pr.getEyeHeight(entity) * 0.5)
 	spawnPos := geometry.XYZ{X: spawnX, Y: spawnY, Z: spawnZ}
 	pr.LaunchObject(throwableIndex, pr.onCollision, pr.onImpact, spawnPos, pr.angle, -pr.pitch, speed)
 }

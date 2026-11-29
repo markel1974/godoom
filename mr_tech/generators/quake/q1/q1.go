@@ -389,8 +389,9 @@ func (q1 *BSPReader) Retrieve() (*config.Root, error) {
 
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
 	_ = common.NewPlayer(player)
+
 	//for _, th := range root.Things {
-	//	if th.Kind != config.ThingEnemyDef && th.Element3D != nil {
+	//	if th.Kind == config.ThingEnemyDef && th.Element3D != nil {
 	//		player.Element3D = th.Element3D
 	//		break
 	//	}

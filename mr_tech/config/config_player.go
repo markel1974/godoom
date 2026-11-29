@@ -11,17 +11,15 @@ type Player struct {
 	Flash           *Flash   `json:"flash"`
 	DefaultWeaponId string   `json:"defaultWeaponId"`
 	Impulse         float64  `json:"impulse"`
-	IsVisible       bool     `json:"isVisible"`
 }
 
 // NewConfigPlayer creates and returns a new Player instance configured with the given position, angle, height, radius, and mass.
 func NewConfigPlayer(position geometry.XYZ, angle float64, mass, speed, radius, height float64) *Player {
 	thing := NewConfigThing("PLAYER", position, angle, ThingPlayerDef, mass, radius, height, speed)
 	p := &Player{
-		Thing:     thing,
-		Bobbing:   NewBobbing(),
-		Flash:     NewFlash(),
-		IsVisible: false,
+		Thing:   thing,
+		Bobbing: NewBobbing(),
+		Flash:   NewFlash(),
 	}
 	p.DefaultWeaponId = weaponTest
 	p.Impulse = 0.06

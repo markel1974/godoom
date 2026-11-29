@@ -22,20 +22,31 @@ func (m *mockRaycaster) QueryRaySolid(fromX, fromY, fromZ, dirX, dirY, dirZ, max
 }
 
 type stubTexHandler struct {
-	tex *textures.Texture
+	tex       *textures.Texture
+	targetTex *textures.Texture
 }
 
-func (m *stubTexHandler) GetNames() []string { return []string{"WALL"} }
-func (m *stubTexHandler) GetFrames(_ []string) []*textures.Texture {
+func (m *stubTexHandler) GetNames() []string { return []string{"WALL", "TARGET"} }
+func (m *stubTexHandler) GetFrames(names []string) []*textures.Texture {
+	if len(names) > 0 && names[0] == "TARGET" && m.targetTex != nil {
+		return []*textures.Texture{m.targetTex}
+	}
 	return []*textures.Texture{m.tex}
 }
 
 func newTestEngineWorld(t *testing.T) *Engine {
 	t.Helper()
+	return newTestEngineWorldWithThings(t, nil)
+}
+
+func newTestEngineWorldWithThings(t *testing.T, buildThings func(wallMat, targetMat *config.Material) []*config.Thing) *Engine {
+	t.Helper()
 	wallTex := textures.NewTexture("WALL", 1, 4, 4, false)
-	texH := &stubTexHandler{tex: wallTex}
+	targetTex := textures.NewTexture("TARGET", 1, 16, 20, false)
+	texH := &stubTexHandler{tex: wallTex, targetTex: targetTex}
 	cal := config.NewConfigCalibration()
 	mat := config.NewConfigMaterial("m", []string{"WALL"}, config.MaterialKindSolid)
+	targetMat := config.NewConfigMaterial("t", []string{"TARGET"}, config.MaterialKindSolid)
 	sec := config.NewConfigSector("0", 1.0, config.LightKindAmbient, 100)
 	sec.FloorY = 0
 	sec.CeilY = 200
@@ -65,7 +76,11 @@ func newTestEngineWorld(t *testing.T) *Engine {
 	}
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 40}, 0.0, 40, 1800, 2.5, 66.0)
 	p.OnBind = func(config.IThingConfig) {}
-	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, geometry.XYZ{X: 1, Y: 1, Z: 1}, texH)
+	var extra []*config.Thing
+	if buildThings != nil {
+		extra = buildThings(mat, targetMat)
+	}
+	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, extra, geometry.XYZ{X: 1, Y: 1, Z: 1}, texH)
 	en := NewEngine()
 	if err := en.Setup(root); err != nil {
 		t.Fatalf("engine setup failed: %v", err)
@@ -298,14 +313,15 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 	pl := en.GetPlayer()
 	px, py, _ := pl.GetEntity().GetCenter()
 
-	if got := len(vi.arms); got != 7 {
-		t.Fatalf("expected 7 preset arms, got %d", got)
+	if got := len(vi.arms); got != 8 {
+		t.Fatalf("expected 8 preset arms, got %d", got)
 	}
 	if vi.arm.cfg.Mode != CameraModeFirstPerson {
 		t.Fatalf("expected initial arm to be first-person")
 	}
 
 	// Walk through every preset, step briefly to let spring lag converge, and confirm wraparound to first-person.
+	sawSniper := false
 	sawTopDown := false
 	sawFrontCam := false
 	for step := 0; step < len(vi.arms); step++ {
@@ -313,6 +329,12 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 			en.Compute()
 		}
 		cfg := vi.arm.cfg
+		if vi.IsSniper() {
+			if vi.GetZoom() < 3.9 || vi.GetSensitivityScale() >= 0.5 {
+				t.Fatalf("expected sniper ~4x zoom and reduced sensitivity, got zoom=%v sens=%v", vi.GetZoom(), vi.GetSensitivityScale())
+			}
+			sawSniper = true
+		}
 		if cfg.PitchOffset > 0.5 {
 			// Top-down isometric preset must orbit well above player and tilt downward while staying below ceiling.
 			_, _, camZ := vi.GetView()
@@ -331,11 +353,123 @@ func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
 		}
 		vi.ToggleArm()
 	}
-	if !sawTopDown || !sawFrontCam {
-		t.Fatalf("expected cycle to visit TopDown (%v) and FrontCam (%v)", sawTopDown, sawFrontCam)
+	if !sawSniper || !sawTopDown || !sawFrontCam {
+		t.Fatalf("expected cycle to visit Sniper (%v), TopDown (%v), and FrontCam (%v)", sawSniper, sawTopDown, sawFrontCam)
 	}
 	if vi.arm.cfg.Mode != CameraModeFirstPerson {
 		t.Fatalf("expected wraparound back to first-person, got mode %v", vi.arm.cfg.Mode)
+	}
+}
+
+func TestViewMatrixSniperModeZoomAndToggle(t *testing.T) {
+	en := newTestEngineWorld(t)
+	vi := en.GetViewMatrix()
+
+	// Switch from first-person -> sniper -> over-the-shoulder.
+	vi.ToggleArm()
+	if !vi.IsSniper() {
+		t.Fatalf("expected index 1 in ToggleArm to be Sniper mode")
+	}
+	vi.ToggleArm() // Now in OverShoulder (3rd-person)
+	en.Compute()
+
+	if vi.IsSniper() || math.Abs(vi.GetSensitivityScale()-1.0) > 1e-9 {
+		t.Fatalf("expected non-sniper baseline before ToggleSniper")
+	}
+
+	// Quick-toggle directly into sniper from over-the-shoulder: smooth zoom ramp (not instant jump).
+	vi.ToggleSniper()
+	if !vi.IsSniper() {
+		t.Fatalf("expected ToggleSniper to activate sniper arm")
+	}
+	en.Compute()
+	midZoom := vi.GetZoom()
+	if midZoom <= 1.0 || midZoom >= 4.0 {
+		t.Fatalf("expected smooth sniper zoom-in between 1.0 and 4.0, got %v", midZoom)
+	}
+	for f := 0; f < 60; f++ {
+		en.Compute()
+	}
+	if vi.GetZoom() < 3.95 {
+		t.Fatalf("expected sniper zoom settled near 4.0, got %v", vi.GetZoom())
+	}
+
+	// Second ToggleSniper returns directly to OverShoulder (not FirstPerson) and un-zooms smoothly.
+	vi.ToggleSniper()
+	if vi.IsSniper() || vi.arm.cfg.Mode != CameraModeThirdPerson {
+		t.Fatalf("expected ToggleSniper exit back to previous 3rd-person arm, got mode=%v isSniper=%v", vi.arm.cfg.Mode, vi.IsSniper())
+	}
+	en.Compute()
+	midOutZoom := vi.GetZoom()
+	if midOutZoom >= 3.95 || midOutZoom <= 1.0 {
+		t.Fatalf("expected smooth sniper un-zoom between 1.0 and 4.0, got %v", midOutZoom)
+	}
+	for f := 0; f < 60; f++ {
+		en.Compute()
+	}
+	if math.Abs(vi.GetZoom()-1.0) > 0.02 {
+		t.Fatalf("expected zoom settled back near 1.0, got %v", vi.GetZoom())
+	}
+}
+
+func TestViewMatrixThirdPersonAimAlignment(t *testing.T) {
+	// Target sits along the right-shoulder crosshair line (Y = -15) at X = 160, well outside unaligned FPS eye ray (Y = 0).
+	var targetHit bool
+	var hitDirY float64
+	var targetCfg *config.Thing
+
+	en := newTestEngineWorldWithThings(t, func(_, targetMat *config.Material) []*config.Thing {
+		// Player is centered at Y=2.5, feet Z=40 -> OverShoulder camera ray sits at Y=-12.5, Z=88.
+		// Target sprite uses 16x20 texture centered around (168, -12.5, 88), cleanly off player's unaligned Y=2.5 ray.
+		targetCfg = config.NewConfigItem("target_box", geometry.XYZ{X: 160, Y: -20.5, Z: 78}, 0, 10, 0)
+		targetCfg.Radius = 8
+		targetCfg.Height = 20
+		targetCfg.Sprite = config.NewConfigSprite(targetMat)
+		targetCfg.OnBind = func(config.IThingConfig) {}
+		targetCfg.OnCollision = func(config.IThingConfig, float64) {}
+		targetCfg.OnImpact = func(_ config.IThingConfig, _ string, _ float64, _ float64, _, dy, _ float64) {
+			targetHit = true
+			hitDirY = dy
+		}
+		return []*config.Thing{targetCfg}
+	})
+
+	vi := en.GetViewMatrix()
+	pl := en.GetPlayer()
+
+	// Switch to OverShoulder (SocketOffset.X = 15 -> right-shoulder camera at Y = -12.5 when yaw = 0).
+	vi.ToggleArm() // Sniper
+	vi.ToggleArm() // OverShoulder
+	for f := 0; f < 60; f++ {
+		en.Compute()
+	}
+
+	target, ok := vi.ComputeAimTarget(pl, en.GetVolumes(), en.GetThings(), DefaultAimMaxDistance)
+	if !ok {
+		t.Fatalf("expected valid reticle aim target in OverShoulder mode")
+	}
+	if math.Abs(target.Y-(-12.5)) > 1.0 || math.Abs(target.X-160.0) > 15.0 {
+		t.Fatalf("expected camera aim point on target around (160, -12.5, 88), got %+v", target)
+	}
+
+	// Player.Fire must automatically converge onto the right-shoulder target via Engine's aimResolver.
+	if !pl.Fire("gun") {
+		t.Fatalf("expected Player.Fire to discharge")
+	}
+	if !targetHit {
+		t.Fatalf("expected aligned 3rd-person Player.Fire ray to hit off-center reticle target at Y=-12.5")
+	}
+	if hitDirY >= -0.05 {
+		t.Fatalf("expected convergent bullet dirY toward Y=-12.5 (< -0.05), got %v", hitDirY)
+	}
+
+	// In FrontCam (looking back toward player), ComputeAimTarget must return false so firing keeps player heading.
+	for !math.IsNaN(vi.arm.cfg.YawOffset) && math.Abs(vi.arm.cfg.YawOffset-math.Pi) > 1e-6 {
+		vi.ToggleArm()
+	}
+	en.Compute()
+	if _, frontOk := vi.ComputeAimTarget(pl, en.GetVolumes(), en.GetThings(), DefaultAimMaxDistance); frontOk {
+		t.Fatalf("expected ComputeAimTarget to fall back (ok=false) in reverse FrontCam")
 	}
 }
 

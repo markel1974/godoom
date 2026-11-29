@@ -22,6 +22,7 @@ type Builder struct {
 	frustumFront *metrics.Frustum
 	lastFBW      int32
 	lastFBH      int32
+	lastZoom     float64
 
 	bc      *Context
 	bl      *Lights
@@ -138,13 +139,18 @@ func (w *Builder) GetShadowTiles() *atlas.TilesHandler {
 	return w.bShadow.GetTiles()
 }
 
-func (w *Builder) setupFrustumFront(fbw, fbh int32) {
-	if fbw > 0 && fbh > 0 && (fbw != w.lastFBW || fbh != w.lastFBH) {
+func (w *Builder) setupFrustumFront(fbw, fbh int32, zoom float64) {
+	if zoom <= 0 {
+		zoom = 1.0
+	}
+	if fbw > 0 && fbh > 0 && (fbw != w.lastFBW || fbh != w.lastFBH || zoom != w.lastZoom) {
 		w.lastFBW = fbw
 		w.lastFBH = fbh
+		w.lastZoom = zoom
 		cal := w.bc.cal
 		aspect := float32(fbw) / float32(fbh)
-		w.frustumFront.Setup(aspect, float32(cal.ZFar), float32(cal.ZNear), cal.PrjScale, cal.PrjScale*cal.AspectRatio)
+		prjScale := cal.PrjScale * zoom
+		w.frustumFront.Setup(aspect, float32(cal.ZFar), float32(cal.ZNear), prjScale, prjScale*cal.AspectRatio)
 	}
 }
 
@@ -153,7 +159,7 @@ func (w *Builder) Compute(fbw, fbh int32, vi *engine.ViewMatrix, en *engine.Engi
 	if en == nil || vi == nil {
 		return
 	}
-	w.setupFrustumFront(fbw, fbh)
+	w.setupFrustumFront(fbw, fbh, vi.GetZoom())
 	w.bc.meshFrame++
 	px, py, pz := vi.GetView()
 	angle, pitch, roll := vi.GetAngle(), -vi.GetPitch(), vi.GetRoll()

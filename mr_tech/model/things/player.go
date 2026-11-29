@@ -37,7 +37,12 @@ type Player struct {
 	preImpactVz    float64
 	keysMu         sync.RWMutex
 	keys           map[string]bool
+	aimResolver    func() (geometry.XYZ, bool)
 	*Base
+}
+
+func noopAimResolver() (geometry.XYZ, bool) {
+	return geometry.XYZ{}, false
 }
 
 // NewPlayer creates and initializes a new Player entity using the provided configuration, world, and things.
@@ -60,8 +65,14 @@ func NewPlayer(things IThingHandler, c *config.Player, vol *volumes.Volume, debu
 		pitchSens:      0.05,
 		visible:        true,
 		keys:           make(map[string]bool),
+		aimResolver:    noopAimResolver,
 	}
 	return player
+}
+
+// SetAimResolver registers a callback returning a 3D world reticle aim target (and true when active).
+func (pr *Player) SetAimResolver(fn func() (geometry.XYZ, bool)) {
+	pr.aimResolver = fn
 }
 
 // Initialize initializes the Player instance and prepares it for operation, returning an error if initialization fails.
@@ -374,7 +385,7 @@ func (pr *Player) Throw(throwableIndex int, speed float64) {
 	pr.LaunchObject(throwableIndex, pr.onCollision, pr.onImpact, spawnPos, pr.angle, -pr.pitch, speed)
 }
 
-// Fire triggers a hitscan action from the player's position along a calculated direction vector.
+// Fire triggers a hitscan shot aligned with the active camera reticle target (when resolved) or along player look.
 // Returns true if a shot was successfully fired, or false if prevented by fire rate or ammo.
 func (pr *Player) Fire(id string) bool {
 	if pr.weapon == nil {
@@ -383,22 +394,48 @@ func (pr *Player) Fire(id string) bool {
 	if !pr.weapon.Fire() {
 		return false
 	}
-	// Origine della vista (camera eye, include Bobbing e Crouch)
 	camX, camY, camZ := pr.GetVisualPosition()
-	// Calcolo del vettore direzione (Radianti)
-	// Usiamo lo angle invertito per la telecamera e lo scaliamo per il FOV
-	pitchRad := -pr.pitch
-	dirX := pr.angleCos * math.Cos(pitchRad)
-	dirY := pr.angleSin * math.Cos(pitchRad)
-	dirZ := math.Sin(pitchRad)
-
-	weaponForce := pr.weapon.GetForce()
-
-	// Il raggio hitscan parte direttamente dal punto di vista (camera eye) per collimare
-	// perfettamente con il mirino a schermo. Il self-culling è gestito nativamente in Base.FireHitscan.
 	spawnPos := geometry.XYZ{X: camX, Y: camY, Z: camZ}
-	pr.FireHitscan(id, spawnPos, weaponForce, dirX, dirY, dirZ)
+	if target, ok := pr.aimResolver(); ok {
+		dirX, dirY, dirZ := pr.aimDirTo(spawnPos, target)
+		pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
+		return true
+	}
+	dirX, dirY, dirZ := pr.forwardAimDir()
+	pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
 	return true
+}
+
+// FireAt triggers a hitscan shot from the player's visual muzzle origin directly toward target.
+func (pr *Player) FireAt(id string, target geometry.XYZ) bool {
+	if pr.weapon == nil {
+		return false
+	}
+	if !pr.weapon.Fire() {
+		return false
+	}
+	camX, camY, camZ := pr.GetVisualPosition()
+	spawnPos := geometry.XYZ{X: camX, Y: camY, Z: camZ}
+	dirX, dirY, dirZ := pr.aimDirTo(spawnPos, target)
+	pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
+	return true
+}
+
+func (pr *Player) forwardAimDir() (float64, float64, float64) {
+	pitchRad := -pr.pitch
+	return pr.angleCos * math.Cos(pitchRad), pr.angleSin * math.Cos(pitchRad), math.Sin(pitchRad)
+}
+
+func (pr *Player) aimDirTo(origin, target geometry.XYZ) (float64, float64, float64) {
+	dx := target.X - origin.X
+	dy := target.Y - origin.Y
+	dz := target.Z - origin.Z
+	distSq := dx*dx + dy*dy + dz*dz
+	if distSq > 1e-8 {
+		invDist := 1.0 / math.Sqrt(distSq)
+		return dx * invDist, dy * invDist, dz * invDist
+	}
+	return pr.forwardAimDir()
 }
 
 // Reload initiates a reload of the player's weapon.

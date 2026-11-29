@@ -7,7 +7,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/things"
 )
 
-// SpringLimb maintains smoothed camera position, orientation, arm distance, and obstruction state.
+// SpringLimb maintains smoothed camera position, orientation, arm distance, zoom, and obstruction state.
 type SpringLimb struct {
 	cfg             *SpringLimbConfig
 	currentDist     float64
@@ -17,15 +17,24 @@ type SpringLimb struct {
 	currentRoll     float64
 	currentAngleSin float64
 	currentAngleCos float64
+	currentZoom     float64
 	initialized     bool
 	hitWall         bool
 }
 
-// NewSpringLimb creates a SpringLimb using cfg and initializes its current distance to cfg.TargetArmLength.
+func effectiveZoom(z float64) float64 {
+	if z <= 0.0 {
+		return 1.0
+	}
+	return z
+}
+
+// NewSpringLimb creates a SpringLimb using cfg and initializes its current distance and zoom factor.
 func NewSpringLimb(cfg *SpringLimbConfig) *SpringLimb {
 	return &SpringLimb{
 		cfg:         cfg,
 		currentDist: cfg.TargetArmLength,
+		currentZoom: effectiveZoom(cfg.ZoomFactor),
 	}
 }
 
@@ -80,6 +89,7 @@ func (sa *SpringLimb) Reset(x, y, z, yaw, pitch, roll float64) {
 	sa.currentAngleSin = math.Sin(yaw)
 	sa.currentAngleCos = math.Cos(yaw)
 	sa.currentDist = sa.cfg.TargetArmLength
+	sa.currentZoom = effectiveZoom(sa.cfg.ZoomFactor)
 	sa.initialized = true
 	sa.hitWall = false
 }
@@ -92,6 +102,32 @@ func (sa *SpringLimb) IsHitWall() bool {
 // GetCurrentDistance returns the current arm distance after lag, speed stretch, and collision adjustment.
 func (sa *SpringLimb) GetCurrentDistance() float64 {
 	return sa.currentDist
+}
+
+// GetZoom returns the current smoothed optical zoom factor.
+func (sa *SpringLimb) GetZoom() float64 {
+	return sa.currentZoom
+}
+
+// GetSensitivityScale returns the active mouse sensitivity multiplier for this camera mode.
+func (sa *SpringLimb) GetSensitivityScale() float64 {
+	if sa.cfg.MouseSensitivityScale <= 0.0 {
+		return 1.0
+	}
+	return sa.cfg.MouseSensitivityScale
+}
+
+func (sa *SpringLimb) updateZoom(dt float64) {
+	targetZoom := effectiveZoom(sa.cfg.ZoomFactor)
+	if sa.cfg.ZoomLagSpeed > 0.0 && dt > 0.0 && sa.initialized {
+		zAlpha := 1.0 - math.Exp(-sa.cfg.ZoomLagSpeed*dt)
+		if zAlpha > 1.0 {
+			zAlpha = 1.0
+		}
+		sa.currentZoom += (targetZoom - sa.currentZoom) * zAlpha
+	} else {
+		sa.currentZoom = targetZoom
+	}
 }
 
 // UpdateFromPlayer updates the spring limb camera state from the player's visual pose, velocity, and collision rays.
@@ -108,6 +144,7 @@ func (sa *SpringLimb) UpdateFromPlayer(dt float64, player *things.Player, raycas
 		sa.currentRoll = player.GetTilt()
 		sa.currentDist = 0.0
 		sa.hitWall = false
+		sa.updateZoom(dt)
 		sa.initialized = true
 		return
 	}
@@ -275,6 +312,7 @@ func (sa *SpringLimb) update(dt float64, targetX, targetY, targetZ float64, targ
 		sa.currentPos.Z = targetCamZ
 	}
 
+	sa.updateZoom(dt)
 	sa.currentAngleSin = sinYaw
 	sa.currentAngleCos = cosYaw
 

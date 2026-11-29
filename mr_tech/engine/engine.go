@@ -2,6 +2,7 @@ package engine
 
 import (
 	"github.com/markel1974/godoom/mr_tech/config"
+	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model"
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/textures"
@@ -67,7 +68,17 @@ func (e *Engine) Setup(cfg *config.Root) error {
 	if err := e.vi.Setup(e.volumes); err != nil {
 		return err
 	}
+	e.player.SetAimResolver(e.resolveAimTarget)
 	return nil
+}
+
+func (e *Engine) resolveAimTarget() (geometry.XYZ, bool) {
+	return e.vi.ComputeAimTarget(e.player, e.volumes, e.things, DefaultAimMaxDistance)
+}
+
+// Fire triggers the player's weapon aimed at the current ViewMatrix reticle target.
+func (e *Engine) Fire(id string) bool {
+	return e.player.Fire(id)
 }
 
 // Compute updates the game state by synchronizing the player, processing AI, applying physics, and updating the view matrix.

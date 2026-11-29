@@ -51,11 +51,13 @@ type RenderOpenGL struct {
 	liquid     *shaders.Liquid
 	deferred   *shaders.Deferred
 
-	cal    *model.Calibration
-	width  int32
-	height int32
-	scaleX float32
-	scaleY float32
+	cal        *model.Calibration
+	width      int32
+	height     int32
+	baseScaleX float32
+	baseScaleY float32
+	scaleX     float32
+	scaleY     float32
 
 	dcOpaque      *draws.DrawCommandsRender
 	dcAdditive    *draws.DrawCommandsRender
@@ -183,9 +185,15 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	w.builder.Compute(fbW, fbH, w.vi, w.engine)
 
 	if w.handler.SetSize(fbW, fbH) {
-		w.scaleX, w.scaleY = w.mapMetrics.GetScale3d(fbW, fbH, float32(w.cal.AspectRatio), float32(w.cal.FovVerticalDegrees))
+		w.baseScaleX, w.baseScaleY = w.mapMetrics.GetScale3d(fbW, fbH, float32(w.cal.AspectRatio), float32(w.cal.FovVerticalDegrees))
 		w.flashlightMetrics.Rebuild(fbW, fbH)
 	}
+	zoom := float32(w.vi.GetZoom())
+	if zoom <= 0 {
+		zoom = 1.0
+	}
+	w.scaleX = w.baseScaleX * zoom
+	w.scaleY = w.baseScaleY * zoom
 	w.post.EnsureAllocated()
 
 	w.tex.BindBuckets()
@@ -314,8 +322,14 @@ func (w *RenderOpenGL) RenderPlayerMouseMove(mouseX float64, mouseY float64) {
 	} else if mouseY < -offset {
 		mouseY = -offset
 	}
-	w.player.AddAngle(-mouseX * 0.03)
-	w.player.SetPitch(mouseY)
+	sensScale := w.vi.GetSensitivityScale()
+	w.player.AddAngle(-mouseX * 0.03 * sensScale)
+	w.player.SetPitch(mouseY * sensScale)
+}
+
+// RenderToggleSniper toggles precision sniper scope mode on or off in the view matrix.
+func (w *RenderOpenGL) RenderToggleSniper() {
+	w.vi.ToggleSniper()
 }
 
 // RenderIncreaseFlashFactor increases the flash intensity factor for the player's flashlight component.

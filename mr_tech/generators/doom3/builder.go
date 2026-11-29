@@ -259,7 +259,20 @@ func (br *Builder) Setup(res common.IResources, pk4Path string, lev int) (*confi
 	texManager.AddDirect(crosshair.GetTexture())
 	root.AddUIElement(crosshair.Create())
 
-	root.Player = br.createPlayer(playerPos, playerAngle)
+	player := br.createPlayer(playerPos, playerAngle)
+
+	const useThirdPerson = true
+	if useThirdPerson {
+		for _, th := range root.Things {
+			//&& strings.HasPrefix(th.Id, "monster_soldier")
+			if th.Kind == config.ThingEnemyDef && strings.Contains(th.Id, "monster") && th.MultiElement3D != nil {
+				player.Actions = th.Actions
+				player.MultiElement3D = th.MultiElement3D
+				break
+			}
+		}
+	}
+	root.Player = player
 
 	return root, nil
 }

@@ -137,6 +137,8 @@ func (sa *SpringLimb) UpdateFromVehicle(dt float64, vehicleCenter geometry.XYZ, 
 
 // update advances the spring limb camera toward the target pose, applying lag, speed stretch, and collision clipping.
 func (sa *SpringLimb) update(dt float64, targetX, targetY, targetZ float64, targetYaw, targetPitch float64, speed float64, raycaster IRaycaster) {
+	targetYaw += sa.cfg.YawOffset
+	targetPitch += sa.cfg.PitchOffset
 	if sa.cfg.PitchMax > sa.cfg.PitchMin {
 		targetPitch = geometry.ClampF(targetPitch, sa.cfg.PitchMin, sa.cfg.PitchMax)
 	}
@@ -183,10 +185,33 @@ func (sa *SpringLimb) update(dt float64, targetX, targetY, targetZ float64, targ
 	pivotY := targetY + sa.cfg.TargetOffset.Y
 	pivotZ := targetZ + sa.cfg.TargetOffset.Z
 
-	// Apply socket offset (right / up)
-	startX := pivotX + sa.cfg.SocketOffset.X*rightX + sa.cfg.SocketOffset.Z*upX
-	startY := pivotY + sa.cfg.SocketOffset.X*rightY + sa.cfg.SocketOffset.Z*upY
-	startZ := pivotZ + sa.cfg.SocketOffset.Z*upZ
+	// Apply socket offset (right / up), clamped against walls so shoulder offsets cannot clip inside corridor walls.
+	offX := sa.cfg.SocketOffset.X*rightX + sa.cfg.SocketOffset.Z*upX
+	offY := sa.cfg.SocketOffset.X*rightY + sa.cfg.SocketOffset.Z*upY
+	offZ := sa.cfg.SocketOffset.Z * upZ
+	if raycaster != nil {
+		offLenSq := offX*offX + offY*offY + offZ*offZ
+		if offLenSq > 1e-8 {
+			offLen := math.Sqrt(offLenSq)
+			invOff := 1.0 / offLen
+			hitDist, _, _, _, hit := raycaster.QueryRaySolid(pivotX, pivotY, pivotZ, offX*invOff, offY*invOff, offZ*invOff, offLen+sa.cfg.ProbeMargin)
+			if hit {
+				safeOff := hitDist - sa.cfg.ProbeMargin
+				if safeOff < 0.0 {
+					safeOff = 0.0
+				}
+				if safeOff < offLen {
+					scale := safeOff * invOff
+					offX *= scale
+					offY *= scale
+					offZ *= scale
+				}
+			}
+		}
+	}
+	startX := pivotX + offX
+	startY := pivotY + offY
+	startZ := pivotZ + offZ
 
 	// Desired Arm Length (with speed stretch for vehicles)
 	desiredArm := sa.cfg.TargetArmLength

@@ -205,7 +205,7 @@ func TestViewMatrixFirstPersonVerticalMouseAndRaycaster(t *testing.T) {
 	}
 
 	// Custom first-person config with zero PitchMin/PitchMax must still pass through player pitch.
-	vi.SetSpringArm(NewSpringLimb(&SpringLimbConfig{Mode: CameraModeFirstPerson}))
+	vi.arm = NewSpringLimb(&SpringLimbConfig{Mode: CameraModeFirstPerson})
 	vi.Update(pl)
 	if got, want := vi.GetPitch(), pl.GetPitch(); math.Abs(got-want) > 1e-9 {
 		t.Fatalf("expected zero-limit first-person config to preserve pitch %v, got %v", want, got)
@@ -223,7 +223,7 @@ func TestViewMatrixThirdPersonPitchBoomSignAndLagDt(t *testing.T) {
 	cfg.RotationLagSpeed = 0.0
 	cfg.SocketOffset = geometry.XYZ{}
 	cfg.TargetOffset = geometry.XYZ{X: 0, Y: 0, Z: 40.0}
-	vi.SetSpringArm(NewSpringLimb(cfg))
+	vi.arm = NewSpringLimb(cfg)
 
 	ent := pl.GetEntity()
 	_, _, entZ := ent.GetCenter()
@@ -252,7 +252,7 @@ func TestViewMatrixThirdPersonPitchBoomSignAndLagDt(t *testing.T) {
 	// Verify ViewMatrix.Update passes dt > 0 (not integer 1/60 == 0) so rotation lag actually interpolates.
 	lagCfg := DefaultThirdPersonConfig()
 	lagCfg.RotationLagSpeed = 10.0
-	vi.SetSpringArm(NewSpringLimb(lagCfg))
+	vi.arm = NewSpringLimb(lagCfg)
 	pl.SetPitchOptions(-1.5, 1.5, 0.01)
 	vi.Update(pl) // Initializes initialized=true at current pitch
 	startPitch := vi.GetPitch()
@@ -289,5 +289,69 @@ func TestSpringArmZeroAllocs(t *testing.T) {
 	})
 	if allocsFP != 0 {
 		t.Fatalf("expected 0 allocations in first-person UpdateFromPlayer, got %v", allocsFP)
+	}
+}
+
+func TestViewMatrixToggleArmsAndPresets(t *testing.T) {
+	en := newTestEngineWorld(t)
+	vi := en.GetViewMatrix()
+	pl := en.GetPlayer()
+	px, py, _ := pl.GetEntity().GetCenter()
+
+	if got := len(vi.arms); got != 7 {
+		t.Fatalf("expected 7 preset arms, got %d", got)
+	}
+	if vi.GetSpringArm().GetConfig().Mode != CameraModeFirstPerson {
+		t.Fatalf("expected initial arm to be first-person")
+	}
+
+	// Walk through every preset and confirm wraparound cleanly returns to first-person.
+	sawTopDown := false
+	sawFrontCam := false
+	for step := 0; step < len(vi.arms); step++ {
+		en.Compute()
+		cfg := vi.GetSpringArm().GetConfig()
+		if cfg.PitchOffset > 0.5 {
+			// Top-down isometric preset must orbit well above player and tilt downward.
+			_, _, camZ := vi.GetView()
+			if camZ <= cfg.TargetOffset.Z+40.0 || vi.GetPitch() <= 0.3 {
+				t.Fatalf("expected elevated downward top-down view, got camZ=%v pitch=%v", camZ, vi.GetPitch())
+			}
+			sawTopDown = true
+		}
+		if math.Abs(cfg.YawOffset-math.Pi) < 1e-6 {
+			// Front showcase cam cuts to front (+X when player yaw == 0) looking back (pi).
+			camX, _, _ := vi.GetView()
+			if camX <= px || math.Abs(vi.GetAngle()-math.Pi) > 1e-4 {
+				t.Fatalf("expected front cam ahead of px=%v with yaw=pi, got camX=%v yaw=%v (py=%v)", px, camX, vi.GetAngle(), py)
+			}
+			sawFrontCam = true
+		}
+		vi.ToggleArm()
+	}
+	if !sawTopDown || !sawFrontCam {
+		t.Fatalf("expected cycle to visit TopDown (%v) and FrontCam (%v)", sawTopDown, sawFrontCam)
+	}
+	if vi.GetSpringArm().GetConfig().Mode != CameraModeFirstPerson {
+		t.Fatalf("expected wraparound back to first-person, got mode %v", vi.GetSpringArm().GetConfig().Mode)
+	}
+}
+
+func TestSpringArmSocketWallClamp(t *testing.T) {
+	cfg := DefaultOverShoulderConfig()
+	cfg.TargetArmLength = 0.0
+	cfg.PositionLagSpeed = 0.0
+	cfg.RotationLagSpeed = 0.0
+	cfg.TargetOffset = geometry.XYZ{}
+	cfg.SocketOffset = geometry.XYZ{X: 16.0, Y: 0.0, Z: 0.0}
+	cfg.ProbeMargin = 4.0
+
+	arm := NewSpringLimb(cfg)
+	// Lateral wall at distance 8.0 along right vector (yaw=0 -> right=(0,-1,0)).
+	mock := &mockRaycaster{hit: true, wallDist: 8.0}
+	arm.update(0.016, 0, 0, 0, 0, 0, 0, mock)
+	_, camY, _ := arm.GetPos()
+	if math.Abs(camY-(-4.0)) > 1e-4 {
+		t.Fatalf("expected socket shoulder offset clamped to -4.0 inside corridor wall, got %f", camY)
 	}
 }

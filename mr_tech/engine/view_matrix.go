@@ -50,15 +50,21 @@ type ViewMatrix struct {
 	armsIdx         int
 }
 
-// NewViewMatrix creates and returns a new instance of ViewMatrix with default values.
+// NewViewMatrix creates and returns a new instance of ViewMatrix with the preset camera arms.
 func NewViewMatrix() *ViewMatrix {
 	vi := &ViewMatrix{
 		front: aabb.NewFrustum(),
 		rear:  aabb.NewFrustum(),
 	}
-	firstPerson := NewSpringLimb(DefaultFirstPersonConfig())
-	thirdPerson := NewSpringLimb(DefaultThirdPersonConfig())
-	vi.arms = []*SpringLimb{firstPerson, thirdPerson}
+	vi.arms = []*SpringLimb{
+		NewSpringLimb(DefaultFirstPersonConfig()),
+		NewSpringLimb(DefaultOverShoulderConfig()),
+		NewSpringLimb(DefaultThirdPersonConfig()),
+		NewSpringLimb(DefaultWideChaseConfig()),
+		NewSpringLimb(DefaultCinematicLowConfig()),
+		NewSpringLimb(DefaultTopDownConfig()),
+		NewSpringLimb(DefaultFrontCamConfig()),
+	}
 	vi.armsIdx = 0
 	vi.arm = vi.arms[vi.armsIdx]
 	return vi
@@ -70,13 +76,25 @@ func (vi *ViewMatrix) Setup(raycaster IRaycaster) error {
 	return nil
 }
 
-// ToggleArm toggles the active view arm between first-person and third-person modes.
+// GetSpringArm returns the currently active SpringLimb camera controller.
+func (vi *ViewMatrix) GetSpringArm() *SpringLimb {
+	return vi.arm
+}
+
+// ToggleArm cycles the active view arm across all configured camera presets.
 func (vi *ViewMatrix) ToggleArm() {
+	prev := vi.arm
 	vi.armsIdx++
 	if vi.armsIdx >= len(vi.arms) {
 		vi.armsIdx = 0
 	}
 	vi.arm = vi.arms[vi.armsIdx]
+	if prev.initialized && prev.cfg.YawOffset == vi.arm.cfg.YawOffset {
+		vi.arm.Reset(prev.currentPos.X, prev.currentPos.Y, prev.currentPos.Z, prev.currentYaw, prev.currentPitch, prev.currentRoll)
+		vi.arm.currentDist = prev.currentDist
+	} else {
+		vi.arm.initialized = false
+	}
 }
 
 // Update updates the ViewMatrix's position, orientation, sector, and lighting based on the given ThingPlayer's state.

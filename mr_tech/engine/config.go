@@ -1,6 +1,10 @@
 package engine
 
-import "github.com/markel1974/godoom/mr_tech/geometry"
+import (
+	"math"
+
+	"github.com/markel1974/godoom/mr_tech/geometry"
+)
 
 // CameraMode specifies the operational behavior of the camera controller.
 type CameraMode int
@@ -25,6 +29,8 @@ type SpringLimbConfig struct {
 	PositionLagSpeed   float64      // Exponential decay rate for position smoothing (0 = instant)
 	RotationLagSpeed   float64      // Exponential decay rate for yaw/pitch smoothing (0 = instant)
 	SpeedStretchFactor float64      // Extra arm length added per unit of forward vehicle speed
+	YawOffset          float64      // Static yaw offset in radians (e.g. math.Pi for front showcase camera)
+	PitchOffset        float64      // Static pitch bias in radians added to target pitch (e.g. top-down tilt)
 	PitchMin           float64      // Minimum pitch angle in radians (looking down/up clamp)
 	PitchMax           float64      // Maximum pitch angle in radians
 }
@@ -76,6 +82,95 @@ func DefaultVehicleConfig() *SpringLimbConfig {
 		RotationLagSpeed:   6.0,
 		SpeedStretchFactor: 0.15,
 		PitchMin:           -0.6,
+		PitchMax:           0.8,
+	}
+}
+
+// DefaultOverShoulderConfig returns a tight tactical over-the-shoulder camera suited for narrow corridors and survival-TPS framing.
+func DefaultOverShoulderConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
+		Mode:               CameraModeThirdPerson,
+		TargetArmLength:    58.0,
+		MinArmLength:       10.0,
+		ProbeMargin:        4.0,
+		TargetOffset:       geometry.XYZ{X: 0, Y: 0, Z: 44.0},
+		SocketOffset:       geometry.XYZ{X: 15.0, Y: 0, Z: 4.0},
+		PositionLagSpeed:   18.0,
+		RotationLagSpeed:   18.0,
+		SpeedStretchFactor: 0.0,
+		PitchMin:           -1.35,
+		PitchMax:           1.35,
+	}
+}
+
+// DefaultWideChaseConfig returns a high-speed arena chase camera with pronounced speed stretch and smooth inertia.
+func DefaultWideChaseConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
+		Mode:               CameraModeThirdPerson,
+		TargetArmLength:    165.0,
+		MinArmLength:       20.0,
+		ProbeMargin:        6.0,
+		TargetOffset:       geometry.XYZ{X: 0, Y: 0, Z: 48.0},
+		SocketOffset:       geometry.XYZ{X: 0, Y: 0, Z: 8.0},
+		PositionLagSpeed:   7.5,
+		RotationLagSpeed:   6.5,
+		SpeedStretchFactor: 0.16,
+		PitchMin:           -1.1,
+		PitchMax:           1.2,
+	}
+}
+
+// DefaultCinematicLowConfig returns a low left-shoulder heroic camera framing the character silhouette from slightly below.
+func DefaultCinematicLowConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
+		Mode:               CameraModeThirdPerson,
+		TargetArmLength:    86.0,
+		MinArmLength:       15.0,
+		ProbeMargin:        5.0,
+		TargetOffset:       geometry.XYZ{X: 0, Y: 0, Z: 32.0},
+		SocketOffset:       geometry.XYZ{X: -14.0, Y: 0, Z: -4.0},
+		PositionLagSpeed:   6.5,
+		RotationLagSpeed:   7.5,
+		SpeedStretchFactor: 0.08,
+		PitchOffset:        -0.10,
+		PitchMin:           -1.1,
+		PitchMax:           1.0,
+	}
+}
+
+// DefaultTopDownConfig returns an elevated isometric/tactical downward camera with ceiling anti-clip.
+func DefaultTopDownConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
+		Mode:               CameraModeThirdPerson,
+		TargetArmLength:    195.0,
+		MinArmLength:       24.0,
+		ProbeMargin:        6.0,
+		TargetOffset:       geometry.XYZ{X: 0, Y: 0, Z: 36.0},
+		SocketOffset:       geometry.XYZ{X: 0, Y: 0, Z: 0.0},
+		PositionLagSpeed:   8.5,
+		RotationLagSpeed:   10.0,
+		SpeedStretchFactor: 0.0,
+		PitchOffset:        0.72,
+		PitchMin:           0.30,
+		PitchMax:           1.25,
+	}
+}
+
+// DefaultFrontCamConfig returns a reverse hero showcase camera looking back at the player model in motion.
+func DefaultFrontCamConfig() *SpringLimbConfig {
+	return &SpringLimbConfig{
+		Mode:               CameraModeThirdPerson,
+		TargetArmLength:    80.0,
+		MinArmLength:       16.0,
+		ProbeMargin:        5.0,
+		TargetOffset:       geometry.XYZ{X: 0, Y: 0, Z: 40.0},
+		SocketOffset:       geometry.XYZ{X: -10.0, Y: 0, Z: 2.0},
+		PositionLagSpeed:   10.0,
+		RotationLagSpeed:   12.0,
+		SpeedStretchFactor: 0.0,
+		YawOffset:          math.Pi,
+		PitchOffset:        0.08,
+		PitchMin:           -0.8,
 		PitchMax:           0.8,
 	}
 }

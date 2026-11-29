@@ -89,8 +89,6 @@ func (e *Engine) Compute() {
 	e.volumes.UpdateStreaming(pX, pY, pZ)
 	// Dynamic Solver
 	e.things.Compute(pX, pY, pZ)
-	// Post-Sync ViewMatrix
-	e.vi.Update(e.player)
 	// Update Textures
 	textures.Tick()
 }

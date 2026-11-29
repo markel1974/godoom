@@ -261,7 +261,7 @@ func (br *Builder) Setup(res common.IResources, pk4Path string, lev int) (*confi
 
 	player := br.createPlayer(playerPos, playerAngle)
 
-	const useThirdPerson = true
+	const useThirdPerson = false
 	if useThirdPerson {
 		for _, th := range root.Things {
 			//&& strings.HasPrefix(th.Id, "monster_soldier")

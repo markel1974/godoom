@@ -182,6 +182,9 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	fbW := int32(float64(fbInW) * w.renderScale)
 	fbH := int32(float64(fbInH) * w.renderScale)
 
+	// Post-Sync ViewMatrix
+	w.vi.Update(w.player)
+
 	w.builder.Compute(fbW, fbH, w.vi, w.engine)
 
 	if w.handler.SetSize(fbW, fbH) {

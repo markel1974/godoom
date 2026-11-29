@@ -161,29 +161,6 @@ func (vi *ViewMatrix) TranslateXY(x float64, y float64) (float64, float64, float
 	return lx, ly, tx, tz
 }
 
-// ToggleArm cycles the active view arm across all configured camera presets.
-func (vi *ViewMatrix) ToggleArm() {
-	nextIdx := vi.armsIdx + 1
-	if nextIdx >= len(vi.arms) {
-		nextIdx = 0
-	}
-	vi.switchArm(nextIdx)
-}
-
-// ToggleSniper toggles between precision sniper-scope mode and the previously active view arm.
-func (vi *ViewMatrix) ToggleSniper() {
-	if vi.armsIdx == vi.sniperIdx {
-		vi.switchArm(vi.prevNonSniper)
-		return
-	}
-	vi.switchArm(vi.sniperIdx)
-}
-
-// IsSniper reports whether the precision sniper camera arm is currently active.
-func (vi *ViewMatrix) IsSniper() bool {
-	return vi.armsIdx == vi.sniperIdx
-}
-
 // GetZoom returns the current smoothed optical magnification factor (>= 1.0 by default).
 func (vi *ViewMatrix) GetZoom() float64 {
 	return vi.arm.GetZoom()
@@ -269,6 +246,29 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 		dt = 1.0 / 60.0
 	}
 	vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
+}
+
+// IsSniper reports whether the precision sniper camera arm is currently active.
+func (vi *ViewMatrix) IsSniper() bool {
+	return vi.armsIdx == vi.sniperIdx
+}
+
+// ToggleArm cycles the active view arm across all configured camera presets.
+func (vi *ViewMatrix) ToggleArm() {
+	nextIdx := vi.armsIdx + 1
+	if nextIdx >= len(vi.arms) {
+		nextIdx = 0
+	}
+	vi.switchArm(nextIdx)
+}
+
+// ToggleSniper toggles between precision sniper-scope mode and the previously active view arm.
+func (vi *ViewMatrix) ToggleSniper() {
+	if vi.armsIdx == vi.sniperIdx {
+		vi.switchArm(vi.prevNonSniper)
+		return
+	}
+	vi.switchArm(vi.sniperIdx)
 }
 
 // switchArm activates the camera arm at nextIdx, preserving compatible state and tracking sniper transitions.

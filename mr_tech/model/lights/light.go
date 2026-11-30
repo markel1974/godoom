@@ -161,6 +161,10 @@ func (cl *Light) GetPosXYZ() (float64, float64, float64) {
 	return cl.pos.X, cl.pos.Y, cl.pos.Z
 }
 
+func (cl *Light) GetPosXYZ32() (float32, float32, float32) {
+	return float32(cl.pos.X), float32(cl.pos.Y), float32(cl.pos.Z)
+}
+
 // GetDistSq returns the squared distance from the light's position to the given 3D point.
 func (cl *Light) GetDistSq(pX, pY, pZ float64) float64 {
 	dx := cl.pos.X - pX
@@ -190,6 +194,11 @@ func (cl *Light) GetRGB() (float64, float64, float64) {
 	return cl.r, cl.g, cl.b
 }
 
+// GetRGB32 returns the light's RGB color components as float32 values.
+func (cl *Light) GetRGB32() (float32, float32, float32) {
+	return float32(cl.r), float32(cl.g), float32(cl.b)
+}
+
 // GetDirX returns the X component of the light's direction vector.
 func (cl *Light) GetDirX() float64 {
 	return cl.dirX
@@ -208,6 +217,11 @@ func (cl *Light) GetDirZ() float64 {
 // GetDirXYZ retrieves the X, Y, and Z components of the light's direction vector as separate float64 values.
 func (cl *Light) GetDirXYZ() (float64, float64, float64) {
 	return cl.dirX, cl.dirY, cl.dirZ
+}
+
+// GetDirXYZ32 returns the light direction vector components as float32 values.
+func (cl *Light) GetDirXYZ32() (float32, float32, float32) {
+	return float32(cl.dirX), float32(cl.dirY), float32(cl.dirZ)
 }
 
 // GetCutOff returns the inner cutoff angle (in cosine) for spotlight calculations.

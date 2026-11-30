@@ -15,8 +15,8 @@ import (
 // ShadowLightNumber defines the maximum number of shadow-casting spotlights tracked per frame.
 const ShadowLightNumber = 8
 
-// spotLightCandidate holds a scored spotlight considered for shadow allocation during a frame.
-type spotLightCandidate struct {
+// SpotLightCandidate holds a scored spotlight considered for shadow allocation during a frame.
+type SpotLightCandidate struct {
 	id          uint64
 	prevSlot    int
 	distSq      float32
@@ -38,8 +38,12 @@ type spotLightCandidate struct {
 	outerCutOff float32
 }
 
-// candidateBetter reports whether a ranks ahead of b by score, previous slot stability, then ID.
-func candidateBetter(a, b spotLightCandidate) bool {
+func NewSpotLightCandidate() *SpotLightCandidate {
+	return &SpotLightCandidate{}
+}
+
+// CandidateBetter reports whether a ranks ahead of b by score, previous slot stability, then ID.
+func (a *SpotLightCandidate) CandidateBetter(b *SpotLightCandidate) bool {
 	if a.stabScore != b.stabScore {
 		return a.stabScore > b.stabScore
 	}
@@ -57,7 +61,7 @@ func candidateBetter(a, b spotLightCandidate) bool {
 // FrameLights manages per-frame light data, including shadow selection and scene directional lighting state.
 type FrameLights struct {
 	ctx               api.IContext
-	data2             []float32
+	data              []float32
 	dataPtr           unsafe.Pointer
 	index             int
 	freezeIndex       int
@@ -66,7 +70,7 @@ type FrameLights struct {
 	shadowLightsIndex int32
 	prevShadowIDs     [ShadowLightNumber]uint64
 	prevShadowCount   int
-	spotCandidates    []spotLightCandidate
+	spotCandidates    []*SpotLightCandidate
 	spotCandidatesLen int
 	shadowFinalized   bool
 	useShadowLight    bool
@@ -82,20 +86,23 @@ func NewFrameLights(ctx api.IContext, maxLights int, useShadowLight bool) *Frame
 	const stride = 16
 	fl := &FrameLights{
 		ctx:               ctx,
-		data2:             make([]float32, maxLights*stride),
+		data:              make([]float32, maxLights*stride),
 		index:             0,
 		freezeIndex:       0,
 		shadowLightsIndex: 0,
-		spotCandidates:    make([]spotLightCandidate, 64),
+		spotCandidates:    make([]*SpotLightCandidate, 64),
 		spotCandidatesLen: 0,
 		stride:            stride,
 		useShadowLight:    useShadowLight,
 	}
 	if ctx != nil {
-		fl.dataPtr = ctx.Ptr(fl.data2)
+		fl.dataPtr = ctx.Ptr(fl.data)
 	}
 	for idx := range fl.shadowLights {
 		fl.shadowLights[idx] = metrics.NewLight()
+	}
+	for idx := range fl.spotCandidates {
+		fl.spotCandidates[idx] = NewSpotLightCandidate()
 	}
 	return fl
 }
@@ -106,7 +113,6 @@ func (f *FrameLights) DeepReset() {
 	f.shadowLightsIndex = 0
 	f.shadowFinalized = false
 	f.spotCandidatesLen = 0
-	//f.spotCandidates = f.spotCandidates[:0]
 	f.Reset()
 }
 
@@ -149,9 +155,9 @@ func (f *FrameLights) SetSuppressDirectionalForCSM(suppress bool) {
 }
 
 // GetSceneDirectional returns the scene directional light direction, color/intensity, and whether one is set.
-func (f *FrameLights) GetSceneDirectional() ([3]float32, [4]float32, bool) {
-	return f.sceneDirGL, f.sceneColorInt, f.hasSceneDir
-}
+//func (f *FrameLights) GetSceneDirectional() ([3]float32, [4]float32, bool) {
+//	return f.sceneDirGL, f.sceneColorInt, f.hasSceneDir
+//}
 
 // HasSceneDir reports whether a scene directional light is available for the current frame.
 func (f *FrameLights) HasSceneDir() bool {
@@ -203,7 +209,7 @@ func (f *FrameLights) doCreateDefault(light *lights.Light, intensity float32) {
 	r, g, b := light.GetRGB32()
 	posX, posY, posZ := light.GetPosXYZ32()
 	dirX, dirY, dirZ := light.GetDirXYZ32()
-	f.add(
+	f.doAdd(
 		posX, posZ, -posY, float32(0),
 		r, g, b, intensity,
 		dirX, dirZ, -dirY, float32(light.GetFalloff()),
@@ -216,7 +222,7 @@ func (f *FrameLights) doCreateAmbient(light *lights.Light, intensity float32) {
 	r, g, b := light.GetRGB32()
 	posX, posY, posZ := light.GetPosXYZ32()
 	dirX, dirY, dirZ := light.GetDirXYZ32()
-	f.add(
+	f.doAdd(
 		posX, posZ, -posY, float32(3),
 		r, g, b, intensity,
 		dirX, dirZ, -dirY, float32(light.GetFalloff()),
@@ -237,7 +243,7 @@ func (f *FrameLights) doCreateDirectional(light *lights.Light, intensity float32
 		return
 	}
 	posX, posY, posZ := light.GetPosXYZ32()
-	f.add(
+	f.doAdd(
 		posX, posZ, -posY, float32(2),
 		r, g, b, intensity,
 		dirX, dirZ, -dirY, float32(light.GetFalloff()),
@@ -256,7 +262,7 @@ func (f *FrameLights) doCreateSpot(light *lights.Light, intensity float32, distS
 		posX, posY, posZ := light.GetPosXYZ32()
 		r, g, b := light.GetRGB32()
 		dirX, dirY, dirZ := light.GetDirXYZ32()
-		f.add(
+		f.doAdd(
 			posX, posZ, -posY, float32(1),
 			r, g, b, intensity,
 			dirX, dirZ, -dirY, float32(light.GetFalloff()),
@@ -265,45 +271,30 @@ func (f *FrameLights) doCreateSpot(light *lights.Light, intensity float32, distS
 	}
 }
 
-// add appends one light record to the frame buffer, growing storage when needed.
-func (f *FrameLights) add(
-	posX, posY, posZ, lightType float32,
-	colR, colG, colB, intensity float32,
-	dirX, dirY, dirZ, falloff float32,
-	cutOff, outerCutOff float32,
-) {
+// doAdd appends one light record to the frame buffer, growing storage when needed.
+func (f *FrameLights) doAdd(posX, posY, posZ, lightType float32, colR, colG, colB, intensity float32, dirX, dirY, dirZ, falloff float32, cutOff, outerCutOff float32) {
 	idx := f.index
-	if idx+int(f.stride) > len(f.data2) {
+	if idx+int(f.stride) > len(f.data) {
 		f.grow()
 	}
 	f.index += int(f.stride)
 
-	f.data2[idx] = posX
-	f.data2[idx+1] = posY
-	f.data2[idx+2] = posZ
-	f.data2[idx+3] = lightType
-	f.data2[idx+4] = colR
-	f.data2[idx+5] = colG
-	f.data2[idx+6] = colB
-	f.data2[idx+7] = intensity
-	f.data2[idx+8] = dirX
-	f.data2[idx+9] = dirY
-	f.data2[idx+10] = dirZ
-	f.data2[idx+11] = falloff
-	f.data2[idx+12] = cutOff
-	f.data2[idx+13] = outerCutOff
-	f.data2[idx+14] = 0
-	f.data2[idx+15] = 0
-}
-
-// prevSlotOf returns the previous shadow slot index for id, or -1 if id is not present.
-func (f *FrameLights) prevSlotOf(id uint64) int {
-	for i := 0; i < f.prevShadowCount; i++ {
-		if f.prevShadowIDs[i] == id {
-			return i
-		}
-	}
-	return -1
+	f.data[idx] = posX
+	f.data[idx+1] = posY
+	f.data[idx+2] = posZ
+	f.data[idx+3] = lightType
+	f.data[idx+4] = colR
+	f.data[idx+5] = colG
+	f.data[idx+6] = colB
+	f.data[idx+7] = intensity
+	f.data[idx+8] = dirX
+	f.data[idx+9] = dirY
+	f.data[idx+10] = dirZ
+	f.data[idx+11] = falloff
+	f.data[idx+12] = cutOff
+	f.data[idx+13] = outerCutOff
+	f.data[idx+14] = 0
+	f.data[idx+15] = 0
 }
 
 // tryAddShadowLight evaluates a spotlight for shadow casting and records it as a candidate when eligible.
@@ -362,13 +353,17 @@ func (f *FrameLights) tryAddShadowLight(light *lights.Light, intensity float32, 
 	}
 
 	if f.spotCandidatesLen >= len(f.spotCandidates) {
-		newLen := len(f.spotCandidates) + 2
-		newSpotCandidates := make([]spotLightCandidate, newLen)
+		oldLen := len(f.spotCandidates)
+		newLen := oldLen + 2
+		newSpotCandidates := make([]*SpotLightCandidate, newLen)
 		copy(newSpotCandidates, f.spotCandidates)
 		f.spotCandidates = newSpotCandidates
+		for idx := oldLen; idx < newLen; idx++ {
+			f.spotCandidates[idx] = NewSpotLightCandidate()
+		}
 	}
 
-	ptr := &f.spotCandidates[f.spotCandidatesLen]
+	ptr := f.spotCandidates[f.spotCandidatesLen]
 	ptr.lightType = float32(1)
 	posX, posY, posZ := light.GetPosXYZ32()
 	dirX, dirY, dirZ := light.GetDirXYZ32()
@@ -413,18 +408,19 @@ func (f *FrameLights) Finalize() {
 	for i := 0; i < winnerCount; i++ {
 		best := i
 		for j := i + 1; j < n; j++ {
-			if candidateBetter(f.spotCandidates[j], f.spotCandidates[best]) {
+			if f.spotCandidates[j].CandidateBetter(f.spotCandidates[best]) {
 				best = j
 			}
 		}
 		if best != i {
-			f.spotCandidates[i], f.spotCandidates[best] = f.spotCandidates[best], f.spotCandidates[i]
+			f.spotCandidates[i] = f.spotCandidates[best]
+			f.spotCandidates[best] = f.spotCandidates[i]
 		}
 	}
 
 	for i := winnerCount; i < n; i++ {
 		c := f.spotCandidates[i]
-		f.add(
+		f.doAdd(
 			c.posX, c.posY, c.posZ, c.lightType,
 			c.colR, c.colG, c.colB, c.intensity,
 			c.dirX, c.dirY, c.dirZ, c.falloff,
@@ -459,7 +455,7 @@ func (f *FrameLights) Finalize() {
 	f.prevShadowCount = winnerCount
 	clear(f.prevShadowIDs[:])
 	for i := 0; i < winnerCount; i++ {
-		ptr := &f.spotCandidates[i]
+		ptr := f.spotCandidates[i]
 		slot := assigned[i]
 		f.shadowLights[slot].Assign(
 			ptr.posX, ptr.posY, ptr.posZ, ptr.lightType,
@@ -471,16 +467,26 @@ func (f *FrameLights) Finalize() {
 	}
 }
 
+// prevSlotOf returns the previous shadow slot index for id, or -1 if id is not present.
+func (f *FrameLights) prevSlotOf(id uint64) int {
+	for i := 0; i < f.prevShadowCount; i++ {
+		if f.prevShadowIDs[i] == id {
+			return i
+		}
+	}
+	return -1
+}
+
 // grow expands the light data buffer, preserving existing values and refreshing the context pointer if available.
 func (f *FrameLights) grow() {
-	newSize := len(f.data2) * 2
+	newSize := len(f.data) * 2
 	if newSize == 0 {
 		newSize = 128 * int(f.stride)
 	}
 	newData := make([]float32, newSize)
-	copy(newData, f.data2)
-	f.data2 = newData
+	copy(newData, f.data)
+	f.data = newData
 	if f.ctx != nil {
-		f.dataPtr = f.ctx.Ptr(f.data2)
+		f.dataPtr = f.ctx.Ptr(f.data)
 	}
 }

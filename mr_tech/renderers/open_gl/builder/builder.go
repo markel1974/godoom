@@ -69,9 +69,9 @@ func (w *Builder) GetFrameLights() *FrameLights {
 }
 
 // GetSceneDirectional returns the active global directional light collected this frame, if present.
-func (w *Builder) GetSceneDirectional() ([3]float32, [4]float32, bool) {
-	return w.bl.GetFrameLights().GetSceneDirectional()
-}
+//func (w *Builder) GetSceneDirectional() ([3]float32, [4]float32, bool) {
+//	return w.bl.GetFrameLights().GetSceneDirectional()
+//}
 
 // SetSuppressDirectionalForCSM controls whether directional scene lights are omitted from the UBO when SunCSM shades them.
 func (w *Builder) SetSuppressDirectionalForCSM(suppress bool) {

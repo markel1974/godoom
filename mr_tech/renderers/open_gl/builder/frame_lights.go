@@ -37,6 +37,21 @@ type spotLightCandidate struct {
 	outerCutOff float32
 }
 
+func candidateBetter(a, b spotLightCandidate) bool {
+	if a.stabScore != b.stabScore {
+		return a.stabScore > b.stabScore
+	}
+	aPrev := a.prevSlot >= 0
+	bPrev := b.prevSlot >= 0
+	if aPrev != bPrev {
+		return aPrev
+	}
+	if aPrev && bPrev && a.prevSlot != b.prevSlot {
+		return a.prevSlot < b.prevSlot
+	}
+	return a.id < b.id
+}
+
 // FrameLights represents a container for managing lights and their properties in a frame-based rendering system.
 type FrameLights struct {
 	ctx               api.IContext
@@ -49,7 +64,8 @@ type FrameLights struct {
 	shadowLightsIndex int32
 	prevShadowIDs     [ShadowLightNumber]uint64
 	prevShadowCount   int
-	spotCandidates    []spotLightCandidate
+	spotCandidates2   []spotLightCandidate
+	spotCandidateLen  int
 	shadowFinalized   bool
 	//glCamX            float32
 	//glCamY            float32
@@ -71,7 +87,8 @@ func NewFrameLights(ctx api.IContext, maxLights int, useShadowLight bool) *Frame
 		index:             0,
 		freezeIndex:       0,
 		shadowLightsIndex: 0,
-		spotCandidates:    make([]spotLightCandidate, 0, 64),
+		spotCandidates2:   make([]spotLightCandidate, 64),
+		spotCandidateLen:  0,
 		stride:            stride,
 		useShadowLight:    useShadowLight,
 	}
@@ -89,7 +106,8 @@ func (f *FrameLights) DeepReset() {
 	f.freezeIndex = 0
 	f.shadowLightsIndex = 0
 	f.shadowFinalized = false
-	f.spotCandidates = f.spotCandidates[:0]
+	f.spotCandidateLen = 0
+	//f.spotCandidates = f.spotCandidates[:0]
 	f.Reset()
 }
 
@@ -161,7 +179,8 @@ func (f *FrameLights) Prepare() {
 	//f.glCamX, f.glCamY, f.glCamZ = float32(pX), float32(pZ), float32(-pY)
 	f.shadowLightsIndex = 0
 	f.shadowFinalized = false
-	f.spotCandidates = f.spotCandidates[:0]
+	f.spotCandidateLen = 0
+	//f.spotCandidates = f.spotCandidates[:0]
 	f.hasSceneDir = false
 }
 
@@ -274,8 +293,7 @@ func (f *FrameLights) prevSlotOf(id uint64) int {
 
 // queueShadowLight evaluates eligibility with near-camera invariance and range hysteresis,
 // queuing qualifying spotlights for top-N selection at the end of the frame.
-func (f *FrameLights) queueShadowLight(
-	id uint64,
+func (f *FrameLights) queueShadowLight(id uint64,
 	distSq float32,
 	isFront bool,
 	posX, posY, posZ float32,
@@ -334,27 +352,36 @@ func (f *FrameLights) queueShadowLight(
 		stabScore *= 0.5
 	}
 
-	f.spotCandidates = append(f.spotCandidates, spotLightCandidate{
-		id:          id,
-		prevSlot:    prevSlot,
-		distSq:      distSq,
-		stabScore:   stabScore,
-		rawScore:    rawScore,
-		posX:        posX,
-		posY:        posY,
-		posZ:        posZ,
-		lightType:   lightType,
-		colR:        colR,
-		colG:        colG,
-		colB:        colB,
-		intensity:   intensity,
-		dirX:        dirX,
-		dirY:        dirY,
-		dirZ:        dirZ,
-		falloff:     falloff,
-		cutOff:      cutOff,
-		outerCutOff: outerCutOff,
-	})
+	if f.spotCandidateLen >= len(f.spotCandidates2) {
+		newLen := len(f.spotCandidates2) + 2
+		newSpotCandidates := make([]spotLightCandidate, newLen)
+		copy(newSpotCandidates, f.spotCandidates2)
+		f.spotCandidates2 = newSpotCandidates
+	}
+
+	ptr := &f.spotCandidates2[f.spotCandidateLen]
+	ptr.id = id
+	ptr.prevSlot = prevSlot
+	ptr.distSq = distSq
+	ptr.stabScore = stabScore
+	ptr.rawScore = rawScore
+	ptr.posX = posX
+	ptr.posY = posY
+	ptr.posZ = posZ
+	ptr.lightType = lightType
+	ptr.colR = colR
+	ptr.colG = colG
+	ptr.colB = colB
+	ptr.intensity = intensity
+	ptr.dirX = dirX
+	ptr.dirY = dirY
+	ptr.dirZ = dirZ
+	ptr.falloff = falloff
+	ptr.cutOff = cutOff
+	ptr.outerCutOff = outerCutOff
+
+	f.spotCandidateLen++
+
 	return true
 }
 
@@ -366,7 +393,7 @@ func (f *FrameLights) Finalize() {
 	}
 	f.shadowFinalized = true
 
-	n := len(f.spotCandidates)
+	n := f.spotCandidateLen
 	if n == 0 {
 		f.shadowLightsIndex = 0
 		f.prevShadowCount = 0
@@ -382,17 +409,17 @@ func (f *FrameLights) Finalize() {
 	for i := 0; i < winnerCount; i++ {
 		best := i
 		for j := i + 1; j < n; j++ {
-			if candidateBetter(f.spotCandidates[j], f.spotCandidates[best]) {
+			if candidateBetter(f.spotCandidates2[j], f.spotCandidates2[best]) {
 				best = j
 			}
 		}
 		if best != i {
-			f.spotCandidates[i], f.spotCandidates[best] = f.spotCandidates[best], f.spotCandidates[i]
+			f.spotCandidates2[i], f.spotCandidates2[best] = f.spotCandidates2[best], f.spotCandidates2[i]
 		}
 	}
 
 	for i := winnerCount; i < n; i++ {
-		c := f.spotCandidates[i]
+		c := f.spotCandidates2[i]
 		f.add(
 			c.posX, c.posY, c.posZ, c.lightType,
 			c.colR, c.colG, c.colB, c.intensity,
@@ -405,7 +432,7 @@ func (f *FrameLights) Finalize() {
 	var assigned [ShadowLightNumber]int
 	for i := 0; i < winnerCount; i++ {
 		assigned[i] = -1
-		slot := f.spotCandidates[i].prevSlot
+		slot := f.spotCandidates2[i].prevSlot
 		if slot >= 0 && slot < winnerCount && !slotUsed[slot] {
 			slotUsed[slot] = true
 			assigned[i] = slot
@@ -428,31 +455,16 @@ func (f *FrameLights) Finalize() {
 	f.prevShadowCount = winnerCount
 	clear(f.prevShadowIDs[:])
 	for i := 0; i < winnerCount; i++ {
-		c := f.spotCandidates[i]
+		ptr := &f.spotCandidates2[i]
 		slot := assigned[i]
 		f.shadowLights[slot].Assign(
-			c.posX, c.posY, c.posZ, c.lightType,
-			c.colR, c.colG, c.colB, c.intensity,
-			c.dirX, c.dirY, c.dirZ, c.falloff,
-			c.cutOff, c.outerCutOff, c.rawScore,
+			ptr.posX, ptr.posY, ptr.posZ, ptr.lightType,
+			ptr.colR, ptr.colG, ptr.colB, ptr.intensity,
+			ptr.dirX, ptr.dirY, ptr.dirZ, ptr.falloff,
+			ptr.cutOff, ptr.outerCutOff, ptr.rawScore,
 		)
-		f.prevShadowIDs[slot] = c.id
+		f.prevShadowIDs[slot] = ptr.id
 	}
-}
-
-func candidateBetter(a, b spotLightCandidate) bool {
-	if a.stabScore != b.stabScore {
-		return a.stabScore > b.stabScore
-	}
-	aPrev := a.prevSlot >= 0
-	bPrev := b.prevSlot >= 0
-	if aPrev != bPrev {
-		return aPrev
-	}
-	if aPrev && bPrev && a.prevSlot != b.prevSlot {
-		return a.prevSlot < b.prevSlot
-	}
-	return a.id < b.id
 }
 
 // grow dynamically expands the size of the underlying data slice when more capacity is needed.

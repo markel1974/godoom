@@ -283,7 +283,8 @@ func (s *SunCSM) Update(m *Map, scaleX, scaleY, zNear, zFar float32) {
 		tileRes = 512.0
 	}
 
-	inv := m.GetInvViewMatrix()
+	inv8, inv9, inv10, inv12, inv13, inv14 := m.GetInvViewMatrixCSM()
+
 	prevSplit := n
 	for c := range SunCascadeCount {
 		sliceNear := prevSplit
@@ -314,9 +315,9 @@ func (s *SunCSM) Update(m *Map, scaleX, scaleY, zNear, zFar float32) {
 		texel := (2.0 * radius) / tileRes
 		s.texelWorld[c] = texel
 
-		wcX := -cDepth*inv[8] + inv[12]
-		wcY := -cDepth*inv[9] + inv[13]
-		wcZ := -cDepth*inv[10] + inv[14]
+		wcX := -cDepth*inv8 + inv12
+		wcY := -cDepth*inv9 + inv13
+		wcZ := -cDepth*inv10 + inv14
 
 		cxLight := dotProduct(wcX, wcY, wcZ, rrX, rrY, rrZ)
 		cyLight := dotProduct(wcX, wcY, wcZ, uuX, uuY, uuZ)

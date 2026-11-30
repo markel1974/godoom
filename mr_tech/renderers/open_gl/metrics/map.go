@@ -88,11 +88,6 @@ func (m *Map) GetProjPtr() *float32 {
 	return m.projPtr
 }
 
-// GetProj returns a copy of the projection matrix.
-func (m *Map) GetProj() [16]float32 {
-	return m.proj
-}
-
 // GetProjMatrix returns a pointer to the projection matrix without copying.
 func (m *Map) GetProjMatrix() *[16]float32 {
 	return &m.proj
@@ -103,24 +98,36 @@ func (m *Map) GetViewPtr() *float32 {
 	return m.viewPtr
 }
 
-// GetView returns a copy of the view matrix.
-func (m *Map) GetView() [16]float32 {
-	return m.view
-}
-
-// GetViewMatrix returns a pointer to the view matrix without copying.
-func (m *Map) GetViewMatrix() *[16]float32 {
-	return &m.view
-}
-
-// GetInvView returns a copy of the inverse view matrix.
-func (m *Map) GetInvView() [16]float32 {
-	return m.invView
+// GetViewMatrix returns the current 4x4 view matrix components in order.
+func (m *Map) GetViewMatrix() (float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32) {
+	p := &m.view
+	return p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[14], p[15]
 }
 
 // GetInvViewMatrix returns a pointer to the inverse view matrix without copying.
-func (m *Map) GetInvViewMatrix() *[16]float32 {
-	return &m.invView
+func (m *Map) GetInvViewMatrix() (float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32, float32) {
+	p := &m.invView
+	return p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[14], p[15]
+}
+
+// GetInvViewMatrixCSM returns selected inverse view matrix components for cascaded shadow mapping.
+func (m *Map) GetInvViewMatrixCSM() (float32, float32, float32, float32, float32, float32) {
+	p := &m.invView
+	return p[8], p[9], p[10], p[12], p[13], p[14]
+}
+
+// GetProjInverseScale returns projection matrix values and inverse scale factors used for SSAO calculations.
+func (m *Map) GetProjInverseScale() (float32, float32, float32, float32) {
+	p0, p5, p10, p14 := m.proj[0], m.proj[5], m.proj[10], m.proj[14]
+	if p0 == 0 {
+		p0 = 1
+	}
+	if p5 == 0 {
+		p5 = 1
+	}
+	invP0 := 1.0 / p0
+	invP5 := 1.0 / p5
+	return p10, p14, invP0, invP5
 }
 
 // TransformDirectionToView transforms a normalized 3D direction vector into the view space and computes its squared length.

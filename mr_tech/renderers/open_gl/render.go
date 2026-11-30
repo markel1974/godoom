@@ -197,6 +197,7 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	}
 	w.scaleX = w.baseScaleX * zoom
 	w.scaleY = w.baseScaleY * zoom
+
 	w.post.EnsureAllocated()
 
 	w.tex.BindBuckets()
@@ -209,13 +210,14 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 
 	w.handler.UpdateSunAndFog(w.scaleX, w.scaleY, w.builder.GetFrameLights())
 
-	swayX, swayY, swaySensitivity := w.vi.GetSway()
-	rawFlashX, rawFlashY, flashSensitivity := float32(swayX), float32(swayY), float32(swaySensitivity)
-	flashX, flashY := resolveFlashOrigin(w.engine.GetVolumes(), w.mapMetrics.GetInvViewMatrix(), rawFlashX, rawFlashY)
+	rawFlashX, rawFlashY, flashSensitivity := w.vi.GetSway32()
+
+	flashX, flashY := resolveFlashOrigin(w.engine.GetVolumes(), w.mapMetrics, rawFlashX, rawFlashY)
 
 	w.flashlightMetrics.UpdateWithAim(w.mapMetrics.GetViewPtr(), flashX, flashY, rawFlashX, rawFlashY, flashSensitivity)
 
 	shadowLights, shadowLightsCount := w.builder.GetShadowLights()
+
 	w.shadowLightsMetrics.Update(shadowLights, uint32(shadowLightsCount))
 
 	// RENDER START HERE
@@ -397,12 +399,13 @@ func (w *RenderOpenGL) SetHorizonFog(r, g, b, sunR, sunG, sunB, start, end, dens
 	}
 }
 
-// resolveFlashOrigin preserves the configured view-space shoulder offset (flashX, flashY)
-// unless solid world geometry physically blocks the line between the camera eye and that offset.
-func resolveFlashOrigin(raycaster *model.Volumes, invView *[16]float32, flashX, flashY float32) (float32, float32) {
-	offGLX := flashX*invView[0] + flashY*invView[4]
-	offGLY := flashX*invView[1] + flashY*invView[5]
-	offGLZ := flashX*invView[2] + flashY*invView[6]
+// resolveFlashOrigin clamps a flash offset to keep its origin in front of obstructing solid geometry.
+func resolveFlashOrigin(raycaster *model.Volumes, mapMetrics *metrics.Map, flashX, flashY float32) (float32, float32) {
+	inv0, inv1, inv2, _, inv4, inv5, inv6, _, _, _, _, _, inv12, inv13, inv14, _ := mapMetrics.GetInvViewMatrix()
+
+	offGLX := flashX*inv0 + flashY*inv4
+	offGLY := flashX*inv1 + flashY*inv5
+	offGLZ := flashX*inv2 + flashY*inv6
 	dirEngX := float64(offGLX)
 	dirEngY := -float64(offGLZ)
 	dirEngZ := float64(offGLY)
@@ -410,9 +413,9 @@ func resolveFlashOrigin(raycaster *model.Volumes, invView *[16]float32, flashX, 
 	if offLen <= 1e-4 {
 		return flashX, flashY
 	}
-	eyeX := float64(invView[12])
-	eyeY := -float64(invView[14])
-	eyeZ := float64(invView[13])
+	eyeX := float64(inv12)
+	eyeY := -float64(inv14)
+	eyeZ := float64(inv13)
 	const wallClearance = 4.0
 	hitDist, _, _, _, hit := raycaster.QueryRaySolid(eyeX, eyeY, eyeZ, dirEngX/offLen, dirEngY/offLen, dirEngZ/offLen, offLen+wallClearance)
 	if !hit {

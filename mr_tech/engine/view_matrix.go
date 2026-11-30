@@ -130,6 +130,11 @@ func (vi *ViewMatrix) GetSway() (float64, float64, float64) {
 	return vi.swayX, vi.swayY, vi.swaySensitivity
 }
 
+// GetSway32 returns the horizontal sway, vertical sway, and sway sensitivity as float32 values.
+func (vi *ViewMatrix) GetSway32() (float32, float32, float32) {
+	return float32(vi.swayX), float32(vi.swayY), float32(vi.swaySensitivity)
+}
+
 // GetFrustum computes and returns the front and rear frustums of the ViewMatrix based on the provided matrices.
 func (vi *ViewMatrix) GetFrustum(f [16]float32, r [16]float32) (*aabb.Frustum, *aabb.Frustum) {
 	return vi.front.Rebuild(f), vi.rear.Rebuild(r)

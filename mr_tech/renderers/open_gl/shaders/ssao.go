@@ -238,16 +238,7 @@ func (s *SSAO) RenderDepth(depthTex uint32, fullW, fullH int32) {
 		s.allocate(fullW, fullH)
 	}
 
-	proj := s.mapMetrics.GetProjMatrix()
-	p0, p5, p10, p14 := proj[0], proj[5], proj[10], proj[14]
-	if p0 == 0 {
-		p0 = 1
-	}
-	if p5 == 0 {
-		p5 = 1
-	}
-	invP0 := 1.0 / p0
-	invP5 := 1.0 / p5
+	p10, p14, invP0, invP5 := s.mapMetrics.GetProjInverseScale()
 
 	s.ctx.Disable(api.DEPTH_TEST)
 	s.ctx.Disable(api.CULL_FACE)

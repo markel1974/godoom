@@ -210,11 +210,7 @@ func (s *Lights) Prepare(frameLights unsafe.Pointer, lightSize int32, numLights 
 	src := unsafe.Slice((*lightBlock)(frameLights), srcCount)
 	dst := unsafe.Slice((*lightBlock)(s.viewLightsPtr), outCount)
 
-	vm := s.mapMetrics.GetViewMatrix()
-	m0, m1, m2 := vm[0], vm[1], vm[2]
-	m4, m5, m6 := vm[4], vm[5], vm[6]
-	m8, m9, m10 := vm[8], vm[9], vm[10]
-	m12, m13, m14 := vm[12], vm[13], vm[14]
+	m0, m1, m2, _, m4, m5, m6, _, m8, m9, m10, _, m12, m13, m14, _ := s.mapMetrics.GetViewMatrix()
 
 	uploadBytes := int(lightSize)
 	if srcCount <= maxUBOLights {
@@ -355,7 +351,7 @@ func (s *Lights) Prepare(frameLights unsafe.Pointer, lightSize int32, numLights 
 	}
 
 	s.ctx.BindBuffer(api.UNIFORM_BUFFER, s.uboLights[s.frameIdx])
-	// Scrittura asincrona garantita sull'UBO inattivo
+	// Scrittura asincrona sull'UBO inattivo
 	s.ctx.BufferSubData(api.UNIFORM_BUFFER, 0, uploadBytes, s.viewLightsPtr)
 	s.ctx.BindBuffer(api.UNIFORM_BUFFER, 0)
 }

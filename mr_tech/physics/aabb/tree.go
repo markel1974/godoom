@@ -5,6 +5,23 @@ import "math/bits"
 // treeLocalStackCap fits typical BVH traversal depths cleanly on the caller stack without heap allocations.
 const treeLocalStackCap = 128
 
+// growLocalTreeStack expands a query traversal stack beyond its stack-allocated capacity.
+func growLocalTreeStack(stack []uint) []uint {
+	next := make([]uint, len(stack)*2)
+	copy(next, stack)
+	return next
+}
+
+// growLocalTreeStackMask expands both traversal stack and per-entry frustum mask beyond stack capacity.
+func growLocalTreeStackMask(stack []uint, mask []uint32) ([]uint, []uint32) {
+	newCap := len(stack) * 2
+	nextStack := make([]uint, newCap)
+	copy(nextStack, stack)
+	nextMask := make([]uint32, newCap)
+	copy(nextMask, mask)
+	return nextStack, nextMask
+}
+
 // Tree is a spatial data structure optimized for efficient querying and management of Axes-Aligned Bounding Boxes (AABBs).
 type Tree struct {
 	nodes              []*Node
@@ -15,11 +32,6 @@ type Tree struct {
 	growthSize         uint
 	margin             float64
 	version            uint64
-}
-
-// Version returns a monotonic counter incremented on spatial mutations (insert, remove, update, clear).
-func (a *Tree) Version() uint64 {
-	return a.version
 }
 
 // NewTree initializes and returns a new instance of Tree with a specified initial node capacity.
@@ -54,6 +66,11 @@ func NewTree(initialSize uint, margin float64) *Tree {
 	return t
 }
 
+// Version returns a monotonic counter incremented on spatial mutations (insert, remove, update, clear).
+func (a *Tree) Version() uint64 {
+	return a.version
+}
+
 // Capacity returns the maximum number of nodes the tree can hold.
 func (a *Tree) Capacity() uint {
 	return a.nodeCapacity
@@ -64,10 +81,7 @@ func (a *Tree) EnsureCapacity(minCap uint) {
 	if minCap <= a.nodeCapacity {
 		return
 	}
-	newCap := a.nodeCapacity * 2
-	if newCap < minCap {
-		newCap = minCap
-	}
+	newCap := max(a.nodeCapacity*2, minCap)
 	a.growTo(newCap)
 }
 
@@ -102,7 +116,6 @@ func (a *Tree) Clear() {
 		a.nodes[a.nodeCapacity-1].nextNodeIndex = NullNode
 	}
 	a.version++
-	//a.objectNodeIndexMap = make(map[IObject]uint)
 }
 
 // IsEmpty reports whether the tree currently holds zero allocated nodes.
@@ -193,23 +206,6 @@ func (a *Tree) UpdateObject(object IObject) {
 	}
 	// Riaggiorna la foglia direttamente senza deallocare/riallocare il nodo
 	a.updateLeaf(nodeIndex, aabb)
-}
-
-// growLocalTreeStack expands a query traversal stack beyond its stack-allocated capacity.
-func growLocalTreeStack(stack []uint) []uint {
-	next := make([]uint, len(stack)*2)
-	copy(next, stack)
-	return next
-}
-
-// growLocalTreeStackMask expands both traversal stack and per-entry frustum mask beyond stack capacity.
-func growLocalTreeStackMask(stack []uint, mask []uint32) ([]uint, []uint32) {
-	newCap := len(stack) * 2
-	nextStack := make([]uint, newCap)
-	copy(nextStack, stack)
-	nextMask := make([]uint32, newCap)
-	copy(nextMask, mask)
-	return nextStack, nextMask
 }
 
 // QueryOverlaps identifies and returns all objects in the tree whose AABBs overlap with the given object's AABB.
@@ -522,44 +518,10 @@ func (a *Tree) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float6
 	}
 }
 
-func (a *Tree) growTo(newCap uint) {
-	if newCap <= a.nodeCapacity {
-		return
-	}
-	prevCap := a.nodeCapacity
-	added := newCap - prevCap
-	nodes := make([]*Node, newCap)
-	copy(nodes, a.nodes)
-
-	nodeSlab := make([]Node, added)
-	aabbSlab := make([]AABB, added)
-	for i := uint(0); i < added; i++ {
-		nodeIdx := prevCap + i
-		node := &nodeSlab[i]
-		aabbSlab[i] = MakeAABB()
-		node.aabb = &aabbSlab[i]
-		node.parentNodeIndex = NullNode
-		node.leftNodeIndex = NullNode
-		node.rightNodeIndex = NullNode
-		node.nextNodeIndex = nodeIdx + 1
-		nodes[nodeIdx] = node
-	}
-	nodeSlab[added-1].nextNodeIndex = a.nextFreeNodeIndex
-	a.nodes = nodes
-	a.nodeCapacity = newCap
-	a.nextFreeNodeIndex = prevCap
-}
-
 // allocateNode manages the allocation of a new node in the tree, resizing the node array if capacity is exceeded.
 func (a *Tree) allocateNode() (uint, *Node) {
 	if a.nextFreeNodeIndex == NullNode {
-		grow := a.nodeCapacity
-		if grow < a.growthSize {
-			grow = a.growthSize
-		}
-		if grow < 16 {
-			grow = 16
-		}
+		grow := max(max(a.nodeCapacity, a.growthSize), 16)
 		a.growTo(a.nodeCapacity + grow)
 	}
 
@@ -645,8 +607,7 @@ func (a *Tree) insertLeaf(leafNodeIndex uint) {
 		}
 	}
 
-	// the leafs sibling is going to be the node we found above and we are going to create a new
-	// parent node and attach the leaf and this item
+	// the leafs sibling is going to be the node we found above and we are going to create a new parent node and attach the leaf and this item
 	leafSiblingIndex := treeNodeIndex
 	leafSibling := a.nodes[leafSiblingIndex]
 	oldParentIndex := leafSibling.parentNodeIndex
@@ -700,8 +661,7 @@ func (a *Tree) removeLeaf(leafNodeIndex uint) {
 	}
 	siblingNode := a.nodes[siblingNodeIndex]
 	if grandParentNodeIndex != NullNode {
-		// if we have a grand parent (i.e. the parent is not the root) then destroy the parent and connect the sibling to the grandparent in its
-		// place
+		// if we have a grandparent (i.e. the parent is not the root) then destroy the parent and connect the sibling to the grandparent in its place
 		grandParentNode := a.nodes[grandParentNodeIndex]
 		if grandParentNode.leftNodeIndex == parentNodeIndex {
 			grandParentNode.leftNodeIndex = siblingNodeIndex
@@ -741,4 +701,33 @@ func (a *Tree) fixUpwardsTree(treeNodeIndex uint) {
 
 		treeNodeIndex = treeNode.parentNodeIndex
 	}
+}
+
+// growTo increases the tree's node capacity and links the added nodes into the free list.
+func (a *Tree) growTo(newCap uint) {
+	if newCap <= a.nodeCapacity {
+		return
+	}
+	prevCap := a.nodeCapacity
+	added := newCap - prevCap
+	nodes := make([]*Node, newCap)
+	copy(nodes, a.nodes)
+
+	nodeSlab := make([]Node, added)
+	aabbSlab := make([]AABB, added)
+	for i := range added {
+		nodeIdx := prevCap + i
+		node := &nodeSlab[i]
+		aabbSlab[i] = MakeAABB()
+		node.aabb = &aabbSlab[i]
+		node.parentNodeIndex = NullNode
+		node.leftNodeIndex = NullNode
+		node.rightNodeIndex = NullNode
+		node.nextNodeIndex = nodeIdx + 1
+		nodes[nodeIdx] = node
+	}
+	nodeSlab[added-1].nextNodeIndex = a.nextFreeNodeIndex
+	a.nodes = nodes
+	a.nodeCapacity = newCap
+	a.nextFreeNodeIndex = prevCap
 }

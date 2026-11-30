@@ -186,8 +186,11 @@ func (s *Volumes) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance flo
 }
 
 // QueryRaySolid casts a ray against solid volume faces and returns the nearest hit distance, normal, and hit status.
-func (s *Volumes) QueryRaySolid(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (hitDist float64, nx, ny, nz float64, hit bool) {
+func (s *Volumes) QueryRaySolid(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (float64, float64, float64, float64, bool) {
 	closest := maxDist + 1.0
+	//var hitDist float64
+	var nx, ny, nz float64
+	var hit bool
 
 	s.tree.QueryRay(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist, func(obj aabb.IObject, d float64) (float64, bool) {
 		vol, ok := obj.(*volumes.Volume)

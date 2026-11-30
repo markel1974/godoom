@@ -16,6 +16,50 @@ type IObject interface {
 	GetAABB() *AABB
 }
 
+// slabAxis computes the clipped ray [tNear, tFar] interval along a single axis,
+// avoiding 0*Inf NaNs when the ray runs parallel to and lies on a slab boundary.
+func slabAxis(o, minB, maxB, invDir float64) (float64, float64) {
+	if math.IsInf(invDir, 0) {
+		if !(o >= minB && o <= maxB) {
+			return math.Inf(1), math.Inf(-1)
+		}
+		return math.Inf(-1), math.Inf(1)
+	}
+	t1 := (minB - o) * invDir
+	t2 := (maxB - o) * invDir
+	return min(t1, t2), max(t1, t2)
+}
+
+// intersectFrustumBounds reports whether the axis-aligned bounds intersect the frustum.
+// It returns false for nil or uninitialized frustums and may use cached bounds for early rejection.
+func intersectFrustumBounds(minX, minY, minZ, maxX, maxY, maxZ float64, f *Frustum) bool {
+	if f == nil || f.Planes[0] == nil {
+		return false
+	}
+	if f.hasBounds && (maxX < f.bMinX || minX > f.bMaxX || maxY < f.bMinY || minY > f.bMaxY || maxZ < f.bMinZ || minZ > f.bMaxZ) {
+		return false
+	}
+	for i := range 6 {
+		p := f.Planes[i]
+		pX := minX
+		if p.NormalX > 0 {
+			pX = maxX
+		}
+		pY := minY
+		if p.NormalY > 0 {
+			pY = maxY
+		}
+		pZ := minZ
+		if p.NormalZ > 0 {
+			pZ = maxZ
+		}
+		if p.NormalX*pX+p.NormalY*pY+p.NormalZ*pZ+p.D < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // AABB represents an axis-aligned bounding box in 3D space, defined by its minimum and maximum coordinates.
 type AABB struct {
 	index    int64
@@ -285,48 +329,6 @@ func (a *AABB) IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ float64) (floa
 		return max(tMin, 0.0), true
 	}
 	return 0.0, false
-}
-
-// slabAxis computes the clipped ray [tNear, tFar] interval along a single axis,
-// avoiding 0*Inf NaNs when the ray runs parallel to and lies on a slab boundary.
-func slabAxis(o, minB, maxB, invDir float64) (float64, float64) {
-	if math.IsInf(invDir, 0) {
-		if !(o >= minB && o <= maxB) {
-			return math.Inf(1), math.Inf(-1)
-		}
-		return math.Inf(-1), math.Inf(1)
-	}
-	t1 := (minB - o) * invDir
-	t2 := (maxB - o) * invDir
-	return min(t1, t2), max(t1, t2)
-}
-
-func intersectFrustumBounds(minX, minY, minZ, maxX, maxY, maxZ float64, f *Frustum) bool {
-	if f == nil || f.Planes[0] == nil {
-		return false
-	}
-	if f.hasBounds && (maxX < f.bMinX || minX > f.bMaxX || maxY < f.bMinY || minY > f.bMaxY || maxZ < f.bMinZ || minZ > f.bMaxZ) {
-		return false
-	}
-	for i := range 6 {
-		p := f.Planes[i]
-		pX := minX
-		if p.NormalX > 0 {
-			pX = maxX
-		}
-		pY := minY
-		if p.NormalY > 0 {
-			pY = maxY
-		}
-		pZ := minZ
-		if p.NormalZ > 0 {
-			pZ = maxZ
-		}
-		if p.NormalX*pX+p.NormalY*pY+p.NormalZ*pZ+p.D < 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // IntersectFrustum determines whether the AABB intersects with or is partially contained within the given Frustum.

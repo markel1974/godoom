@@ -322,14 +322,7 @@ func (f *FrameLights) tryAddShadowLight(light *lights.Light, intensity float32, 
 	}
 
 	if f.spotCandidatesLen >= len(f.spotCandidates) {
-		oldLen := len(f.spotCandidates)
-		newLen := oldLen + 2
-		newSpotCandidates := make([]*SpotLightCandidate, newLen)
-		copy(newSpotCandidates, f.spotCandidates)
-		f.spotCandidates = newSpotCandidates
-		for idx := oldLen; idx < newLen; idx++ {
-			f.spotCandidates[idx] = NewSpotLightCandidate()
-		}
+		f.growCandidates()
 	}
 
 	posX, posY, posZ := light.GetPosXYZ32()
@@ -482,4 +475,16 @@ func (f *FrameLights) grow() {
 	copy(newData, f.data)
 	f.data = newData
 	f.dataPtr = f.ctx.Ptr(f.data)
+}
+
+// growCandidates expands the spot candidate slice by two and initializes the new candidate entries.
+func (f *FrameLights) growCandidates() {
+	oldLen := len(f.spotCandidates)
+	newLen := oldLen + 2
+	newSpotCandidates := make([]*SpotLightCandidate, newLen)
+	copy(newSpotCandidates, f.spotCandidates)
+	f.spotCandidates = newSpotCandidates
+	for idx := oldLen; idx < newLen; idx++ {
+		f.spotCandidates[idx] = NewSpotLightCandidate()
+	}
 }

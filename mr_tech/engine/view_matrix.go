@@ -155,11 +155,11 @@ func (vi *ViewMatrix) GetRearFrustum(r [16]float32) *aabb.Frustum {
 // TranslateXY applies a translation and rotation to a given (x, y) point relative to the ViewMatrix's position and orientation.
 // It returns the translated local coordinates (lx, ly) and the transformed coordinates (tx, tz) in the view space.
 func (vi *ViewMatrix) TranslateXY(x float64, y float64) (float64, float64, float64, float64) {
-	// 1. Translation relative to the ViewMatrix
+	// Translation relative to the ViewMatrix
 	arm := vi.arm
 	lx := x - arm.currentPos.X
 	ly := y - arm.currentPos.Y
-	// 2. Rotation in View Space
+	// Rotation in View Space
 	tx := (lx * arm.currentAngleSin) - (ly * arm.currentAngleCos)
 	tz := (lx * arm.currentAngleCos) + (ly * arm.currentAngleSin)
 	return lx, ly, tx, tz
@@ -267,19 +267,20 @@ func (vi *ViewMatrix) ToggleArm() {
 		nextIdx = 0
 	}
 	vi.armsIdx = nextIdx
-	vi.switchToArm(vi.arms[vi.armsIdx])
+	vi.switchArm(vi.arms[vi.armsIdx])
 }
 
 // ToggleSniper toggles between precision sniper-scope mode and the active classic view arm.
 func (vi *ViewMatrix) ToggleSniper() {
 	if vi.arm == vi.armSniper {
-		vi.switchToArm(vi.arms[vi.armsIdx])
+		vi.switchArm(vi.arms[vi.armsIdx])
 		return
 	}
-	vi.switchToArm(vi.armSniper)
+	vi.switchArm(vi.armSniper)
 }
 
-func (vi *ViewMatrix) switchToArm(target *SpringLimb) {
+// switchArm changes the active spring limb to target, preserving compatible camera state and current zoom.
+func (vi *ViewMatrix) switchArm(target *SpringLimb) {
 	prev := vi.arm
 	vi.arm = target
 	if prev.initialized && prev.cfg.YawOffset == vi.arm.cfg.YawOffset {

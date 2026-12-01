@@ -205,7 +205,6 @@ func CreateConfigTeleport(id string, points []geometry.XYZ, offset geometry.XYZ,
 
 // CreateConfigThing creates a thing at pos, centering its model and selecting enemy, key, or item config.
 func CreateConfigThing(classname string, category string, pos geometry.XYZ, cModel *config.Model3DEntry, ent *lumps.Entity) *config.Thing {
-
 	if strings.HasPrefix(classname, "func_door") {
 		center, size := cModel.CenterWithBounds([]string{"default"})
 		worldPos := geometry.XYZ{X: pos.X + center.X, Y: pos.Y + center.Y, Z: pos.Z + center.Z}
@@ -260,7 +259,7 @@ func CreateConfigEnemy(classname string, pos geometry.XYZ, cModel *config.Model3
 		md3.ActionMaps = make([][]int, len(parts))
 		for i := range md3.ActionMaps {
 			md3.ActionMaps[i] = make([]int, numActions)
-			for a := 0; a < numActions; a++ {
+			for a := range numActions {
 				md3.ActionMaps[i][a] = a
 			}
 		}

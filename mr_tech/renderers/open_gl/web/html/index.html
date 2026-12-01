@@ -352,6 +352,9 @@
             const height = document.getElementById("inpHeight").value;
             const shadows = document.getElementById("inpShadows").checked ? 1 : 0;
             const shadowsLights = document.getElementById("inpShadowsLights").checked ? 1 : 0;
+            const fxaa = 1
+            const msaa = 0
+            const bloom = 0
 
             console.log("Starting Engine...");
             console.log("Mode:", mode);
@@ -361,7 +364,9 @@
             console.log("Height:", height);
             console.log("Shadows:", shadows);
             console.log("Shadows Lights:", shadowsLights);
-
+            console.log("MSAA:", msaa);
+            console.log("FXAA:", fxaa);
+            console.log("Bloom:", bloom);
             go.argv = [
                 "godoom.wasm",
                 "-m", mode,
@@ -370,7 +375,10 @@
                 "-height", height,
                 "-fps", fps,
                 "-shadows", shadows,
-                "-shadowLights", shadowsLights
+                "-shadowLights", shadowsLights,
+                "-msaa", msaa,
+                "-fxaa", fxaa,
+                "-bloom", bloom,
             ];
             go.run(wasmInstance);
         }, 100);

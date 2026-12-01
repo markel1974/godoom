@@ -157,12 +157,22 @@ func (q3 *BSPReader) Build(root *config.Root) error {
 	lights := NewLights(entities)
 	volumes := NewVolumes(q3.shaders, volumesCount)
 
+	type playerData struct {
+		name     string
+		path     string
+		isPlayer bool
+	}
+
 	playersIdx := 0
-	var playersBot []string
+	var playersBot []playerData
 	const playersPath = "models/players/"
 	if ps, _ := q3.arc.ReadDir(playersPath); len(ps) > 0 {
-		for _, player := range ps {
-			playersBot = append(playersBot, playersPath+player+"/")
+		for _, name := range ps {
+			playersBot = append(playersBot, playerData{
+				name:     name,
+				path:     playersPath + name + "/",
+				isPlayer: true,
+			})
 		}
 	}
 
@@ -241,20 +251,9 @@ func (q3 *BSPReader) Build(root *config.Root) error {
 					if len(playersBot) == 0 {
 						continue
 					}
-					playerPath := playersBot[playersIdx%len(playersBot)]
+					player := playersBot[playersIdx%len(playersBot)]
 					playersIdx++
-					classname = "enemy_bot"
-
-					//thingPath := q3.GetModelFileName(enemyClass)
-
-					var cThing *config.Thing
-					var err error
-					if strings.HasSuffix(playerPath, "/") {
-						cThing, err = things.CreatePlayer(playerPath, pos, classname)
-					} else {
-						cThing, err = things.Create(playerPath, pos, classname)
-					}
-
+					cThing, err := things.CreatePlayer(player.path, pos, player.name)
 					if err == nil {
 						root.Things = append(root.Things, cThing)
 					} else {
@@ -325,12 +324,12 @@ func (q3 *BSPReader) loadLightmaps() []*config.Lightmap {
 	}
 	out := make([]*config.Lightmap, 0, count)
 	rgb := make([]byte, rawSize)
-	for i := 0; i < count; i++ {
+	for range count {
 		if _, err := io.ReadFull(q3.rs, rgb); err != nil {
 			break
 		}
 		rgba := make([]byte, lmWidth*lmHeight*4)
-		for p := 0; p < lmWidth*lmHeight; p++ {
+		for p := range lmWidth * lmHeight {
 			src := p * 3
 			dst := p * 4
 			rgba[dst] = rgb[src]
@@ -371,35 +370,51 @@ func (q3 *BSPReader) Retrieve() (*config.Root, error) {
 
 	playerAngle, playerPos := q3.GetPlayerInfo()
 
-	root.Player = config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
-	_ = common.NewPlayer(root.Player)
-	root.Player.GForce = GForce
-	root.Player.JumpForce = JumpForce
-	root.Player.Impulse = 0.13 //mod
+	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
+	_ = common.NewPlayer(player)
 
-	root.Player.Flash.ZFar = 8192
-	root.Player.Flash.Intensity = 0.02
-	root.Player.Flash.Falloff = 2000
-	root.Player.Flash.OffsetX = 0.2
-	root.Player.Flash.OffsetY = 0.1
-	root.Player.Bobbing.SwayScale = 1.0 //mod 2.0
-	root.Player.Bobbing.SwayOffsetX = 50
-	root.Player.Bobbing.SwayOffsetY = -0.9
-	root.Player.Bobbing.MaxAmplitudeX = 5.0 // MAXIMUM EXCURSION: 12 units (approx. 20% of player height)
-	root.Player.Bobbing.MaxAmplitudeY = 5.5
-	root.Player.Bobbing.StrideLength = 0.07 //mod //0.0015 // FREQUENCY: 1000 * 0.0007 = 0.7 rad/frame.
-	// Breathing
-	root.Player.Bobbing.IdleAmpX = 0.9  //mod 0.9
-	root.Player.Bobbing.IdleAmpY = 0.9  //mod 0.9
-	root.Player.Bobbing.IdleDrift = 3.0 //2.0 - 0.01
+	/*
+		const useThirdPerson = true
+		if useThirdPerson {
+			for _, th := range root.Things {
+				if th.Kind == config.ThingEnemyDef && th.MultiElement3D != nil {
+					player.Actions = th.Actions
+					player.MultiElement3D = th.MultiElement3D
+					break
+				}
+			}
+		}
+	*/
 
-	root.Player.Bobbing.SpeedLerp = 0.30 // Instant reactivity to speed
-	root.Player.Bobbing.AmpLerp = 0.20
-	root.Player.Bobbing.ImpactMax = 1000.0
-	root.Player.Bobbing.ImpactScale = 0.02   // LANDING: 1000 * 0.02 = 20 units of vertical shake
-	root.Player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
-	root.Player.Bobbing.SpringDamping = 0.80
-	root.Player.Bobbing.TiltAmp = 0.05
+	player.GForce = GForce
+	player.JumpForce = JumpForce
+	player.Impulse = 0.13 //mod
+
+	player.Flash.ZFar = 8192
+	player.Flash.Intensity = 0.02
+	player.Flash.Falloff = 2000
+	player.Flash.OffsetX = 0.2
+	player.Flash.OffsetY = 0.1
+	player.Bobbing.SwayScale = 1.0 //mod 2.0
+	player.Bobbing.SwayOffsetX = 50
+	player.Bobbing.SwayOffsetY = -0.9
+	player.Bobbing.MaxAmplitudeX = 5.0 // MAXIMUM EXCURSION: 12 units (approx. 20% of player height)
+	player.Bobbing.MaxAmplitudeY = 5.5
+	player.Bobbing.StrideLength = 0.07 //mod //0.0015 // FREQUENCY: 1000 * 0.0007 = 0.7 rad/frame.
+	// breathing
+	player.Bobbing.IdleAmpX = 0.9  //mod 0.9
+	player.Bobbing.IdleAmpY = 0.9  //mod 0.9
+	player.Bobbing.IdleDrift = 3.0 //2.0 - 0.01
+
+	player.Bobbing.SpeedLerp = 0.30 // Instant reactivity to speed
+	player.Bobbing.AmpLerp = 0.20
+	player.Bobbing.ImpactMax = 1000.0
+	player.Bobbing.ImpactScale = 0.02   // LANDING: 1000 * 0.02 = 20 units of vertical shake
+	player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
+	player.Bobbing.SpringDamping = 0.80
+	player.Bobbing.TiltAmp = 0.05
+
+	root.Player = player
 
 	return root, nil
 }

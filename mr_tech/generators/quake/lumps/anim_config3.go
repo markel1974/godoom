@@ -30,16 +30,28 @@ func NewAnimConfig3(rs io.Reader) (*AnimConfig3, error) {
 
 	scanner := bufio.NewScanner(rs)
 	for scanner.Scan() {
+		//v := common.RemoveComments(scanner.Bytes())
+		//line := strings.TrimSpace(string(v))
+		//if len(line) == 0 {
+		//	continue
+		//}
+		//var name string
+
 		line := strings.TrimSpace(scanner.Text())
 
+		const sep = "//"
+		const sepLen = len(sep)
 		// Remove comments at the end of the line if they don't start the line
-		commentIdx := strings.Index(line, "//")
+		commentIdx := strings.Index(line, sep)
 		var name string
-		if commentIdx != -1 {
-			name = strings.TrimSpace(line[commentIdx+2:])
+		if commentIdx >= 0 {
+			name = line[commentIdx+sepLen:]
+			if tabIdx := strings.Index(name, "\t"); tabIdx >= 0 {
+				name = name[:tabIdx]
+			}
+			name = strings.TrimSpace(name)
 			line = strings.TrimSpace(line[:commentIdx])
 		}
-
 		if len(line) == 0 {
 			continue
 		}

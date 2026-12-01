@@ -262,12 +262,15 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	if w.dcAdditive.HasCommands() {
 		w.additive.RenderDC(w.dcAdditive)
 	}
+
 	// MSAA resolution
 	w.post.Prepare()
-	// BLOOM
-	w.bloom.Render()
+	useBloom := w.cal.EnableBloom
+	if useBloom {
+		w.bloom.Render()
+	}
 	// POST
-	w.post.Render(int32(winW), int32(winH))
+	w.post.Render(int32(winW), int32(winH), useBloom)
 }
 
 // RenderToggleShadows toggles the shadow rendering state in the shaders, enabling or disabling shadows dynamically.

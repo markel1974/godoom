@@ -93,11 +93,11 @@ func (s *Post) Setup(h *Handler) error {
 	s.handler = h
 	s.ctx = h.GetContext()
 	s.bloom = h.GetBloom()
+	s.bloomIntensity = h.GetBloomIntensity()
+	s.bloomBlur = h.GetBloomBlur()
 	s.exposure = h.GetExposure()
 	s.contrast = h.GetContrast()
 	s.saturation = h.GetSaturation()
-	s.bloomIntensity = h.GetBloomIntensity()
-	s.bloomBlur = h.GetBloomBlur()
 	cal := h.GetCalibration()
 	s.samples = int32(cal.MSAASamples)
 	if s.samples < 0 {
@@ -226,8 +226,7 @@ func (s *Post) Prepare() {
 
 // Render performs final post-processing, applying exposure, contrast, saturation, and bloom effects using two texture inputs.
 // When FXAA is enabled, tone-mapping writes to an intermediate LDR texture and FXAA presents to the default framebuffer.
-func (s *Post) Render(winW, winH int32) {
-	bloomTex := s.bloom.GetBloomTexture()
+func (s *Post) Render(winW, winH int32, useBloom bool) {
 	s.ctx.Disable(api.DEPTH_TEST)
 
 	if s.fxaaEnabled && s.ldrFbo != 0 {
@@ -246,10 +245,13 @@ func (s *Post) Render(winW, winH int32) {
 	s.ctx.ActiveTexture(api.TEXTURE0)
 	s.ctx.BindTexture(api.TEXTURE_2D, s.texColorBuffer)
 
-	s.ctx.Uniform1f(s.table[PostLocBloomIntensity], s.bloomIntensity)
-	s.ctx.Uniform1i(s.table[PostLocBloomBlur], s.bloomBlur)
-	s.ctx.ActiveTexture(api.TEXTURE1)
-	s.ctx.BindTexture(api.TEXTURE_2D, bloomTex)
+	if useBloom {
+		bloomTex := s.bloom.GetBloomTexture()
+		s.ctx.Uniform1f(s.table[PostLocBloomIntensity], s.bloomIntensity)
+		s.ctx.Uniform1i(s.table[PostLocBloomBlur], s.bloomBlur)
+		s.ctx.ActiveTexture(api.TEXTURE1)
+		s.ctx.BindTexture(api.TEXTURE_2D, bloomTex)
+	}
 
 	s.ctx.BindVertexArray(s.vao)
 	s.ctx.DrawArrays(api.TRIANGLE_STRIP, 0, 4)

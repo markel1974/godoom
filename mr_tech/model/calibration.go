@@ -25,6 +25,7 @@ type Calibration struct {
 	EnableShadowLights bool
 	EnableShadows      bool
 	EnableSunCSM       bool
+	EnableBloom        bool
 	SunDirX            float64
 	SunDirY            float64
 	SunDirZ            float64
@@ -86,6 +87,7 @@ func NewCalibration(cfg *config.Calibration, volumes *Volumes) *Calibration {
 		FogHeightBase:      cfg.FogHeightBase,
 		FogHeightFalloff:   cfg.FogHeightFalloff,
 		FogSunScatter:      cfg.FogSunScatter,
+		EnableBloom:        cfg.EnableBloom,
 		MSAASamples:        DefaultMSAASamples,
 		RenderScale:        1.0,
 		volumes:            volumes,

@@ -156,6 +156,7 @@ func main() {
 	var renderScale float64
 	var enableVSync int
 	var enableFXAA int
+	var enableBloom int
 
 	var helpModes strings.Builder
 	for idx, v := range _availableModes {
@@ -177,7 +178,7 @@ func main() {
 	flag.Float64Var(&renderScale, "scale", 1.0, "internal 3D render resolution scale (e.g. 0.5, 0.75, 1.0)")
 	flag.IntVar(&enableVSync, "vsync", 1, "enable vsync [0 = off, 1 = on]")
 	flag.IntVar(&enableFXAA, "fxaa", 1, "enable FXAA post-process antialiasing [0 = off, 1 = on]")
-
+	flag.IntVar(&enableBloom, "bloom", 1, "enable Bloom [0 = off, 1 = on]")
 	flag.Parse()
 
 	if showHelp {
@@ -224,7 +225,7 @@ func main() {
 	runtime.GC()
 
 	en := engine.NewEngine()
-	ctx, err := compileAndPrepareEngine(app, en, cfg, enableShadows, enableShadowLights, enableSunCSM, enableHorizonFog, msaaSamples, renderScale, enableFXAA, enableVSync)
+	ctx, err := compileAndPrepareEngine(app, en, cfg, enableShadows, enableShadowLights, enableBloom, enableSunCSM, enableHorizonFog, msaaSamples, renderScale, enableFXAA, enableVSync)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -255,7 +256,7 @@ func buildLevelConfig(app *App, gen ModeDef, level int) (*config.Root, error) {
 }
 
 // compileAndPrepareEngine compiles the engine configuration, applies calibration flags, and creates the window context.
-func compileAndPrepareEngine(app *App, en *engine.Engine, cfg *config.Root, enableShadows, enableShadowLights, enableSunCSM, enableHorizonFog, msaaSamples int, renderScale float64, enableFXAA, enableVSync int) (api.IContext, error) {
+func compileAndPrepareEngine(app *App, en *engine.Engine, cfg *config.Root, enableShadows, enableShadowLights, enableBloom, enableSunCSM, enableHorizonFog, msaaSamples int, renderScale float64, enableFXAA, enableVSync int) (api.IContext, error) {
 	if err := en.Setup(cfg); err != nil {
 		return nil, err
 	}
@@ -271,5 +272,6 @@ func compileAndPrepareEngine(app *App, en *engine.Engine, cfg *config.Root, enab
 	cal.MSAASamples = msaaSamples
 	cal.RenderScale = renderScale
 	cal.EnableFXAA = IntToBool(enableFXAA)
+	cal.EnableBloom = IntToBool(enableBloom)
 	return app.GetContext(cfg.Player, IntToBool(enableVSync)), nil
 }

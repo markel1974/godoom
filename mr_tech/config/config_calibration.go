@@ -36,6 +36,7 @@ type Calibration struct {
 	FogHeightBase      float64    `json:"fogHeightBase,omitempty"`
 	FogHeightFalloff   float64    `json:"fogHeightFalloff,omitempty"`
 	FogSunScatter      float64    `json:"fogSunScatter,omitempty"`
+	EnableBloom        bool       `json:"enableBloom,omitempty"`
 }
 
 // NewConfigCalibration initializes and returns a Calibration object with default configuration values.
@@ -61,5 +62,6 @@ func NewConfigCalibration() *Calibration {
 	c.FogSunColor = [3]float64{1.20, 1.02, 0.78}
 	c.FogDensity = 1.0
 	c.FogSunScatter = 0.45
+	c.EnableBloom = true
 	return c
 }

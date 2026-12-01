@@ -135,13 +135,15 @@ func (s *Bloom) Render() {
 	fbW, fbH := s.handler.GetSize()
 	brightTex := s.post.GetBrightBuffer()
 
-	if fbW != s.w || fbH != s.h || s.mips[0].fbo == 0 {
+	root := &s.mips[0]
+
+	if fbW != s.w || fbH != s.h || root.fbo == 0 {
 		s.allocate(fbW, fbH)
 	}
 
 	if s.handler.GetBloomIntensity() <= 0.001 {
-		s.ctx.BindFramebuffer(api.FRAMEBUFFER, s.mips[0].fbo)
-		s.ctx.Viewport(0, 0, s.mips[0].w, s.mips[0].h)
+		s.ctx.BindFramebuffer(api.FRAMEBUFFER, root.fbo)
+		s.ctx.Viewport(0, 0, root.w, root.h)
 		s.ctx.ClearColor(0.0, 0.0, 0.0, 0.0)
 		s.ctx.Clear(api.COLOR_BUFFER_BIT)
 		s.ctx.BindFramebuffer(api.FRAMEBUFFER, 0)

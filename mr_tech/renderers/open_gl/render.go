@@ -401,7 +401,7 @@ func (w *RenderOpenGL) SetHorizonFog(r, g, b, sunR, sunG, sunB, start, end, dens
 
 // resolveFlashOrigin clamps a flash offset to keep its origin in front of obstructing solid geometry.
 func resolveFlashOrigin(raycaster *model.Volumes, mapMetrics *metrics.Map, flashX, flashY float32) (float32, float32) {
-	inv0, inv1, inv2, _, inv4, inv5, inv6, _, _, _, _, _, inv12, inv13, inv14, _ := mapMetrics.GetInvViewMatrix()
+	inv0, inv1, inv2, inv4, inv5, inv6, inv12, inv13, inv14 := mapMetrics.GetOrigin()
 
 	offGLX := flashX*inv0 + flashY*inv4
 	offGLY := flashX*inv1 + flashY*inv5

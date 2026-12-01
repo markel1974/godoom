@@ -56,6 +56,7 @@ type ViewMatrix struct {
 	arms            []*SpringLimb
 	armsIdx         int
 	armSniper       *SpringLimb
+	root            *SpringLimb
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with the preset camera arms.
@@ -63,9 +64,10 @@ func NewViewMatrix() *ViewMatrix {
 	vi := &ViewMatrix{
 		front: aabb.NewFrustum(),
 		rear:  aabb.NewFrustum(),
+		root:  NewSpringLimb(DefaultFirstPersonConfig()),
 	}
 	vi.arms = []*SpringLimb{
-		NewSpringLimb(DefaultFirstPersonConfig()),
+		vi.root,
 		NewSpringLimb(DefaultOverShoulderConfig()),
 		NewSpringLimb(DefaultThirdPersonConfig()),
 		NewSpringLimb(DefaultWideChaseConfig()),
@@ -247,7 +249,10 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	if dt <= 0.0 {
 		dt = 1.0 / 60.0
 	}
-	vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
+	vi.root.UpdateFromPlayer(dt, player, vi.raycaster)
+	if vi.arm != vi.root {
+		vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
+	}
 }
 
 // IsSniper reports whether the precision sniper camera arm is currently active.

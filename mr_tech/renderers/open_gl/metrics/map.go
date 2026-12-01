@@ -211,6 +211,11 @@ func (m *Map) GetMainViewPtr() *float32 {
 	return m.mainViewPtr
 }
 
+func (m *Map) GetOrigin() (float32, float32, float32, float32, float32, float32, float32, float32, float32) {
+	inv := &m.invView
+	return inv[0], inv[1], inv[2], inv[4], inv[5], inv[6], inv[12], inv[13], inv[14]
+}
+
 // SetOrthoSize sets the orthographic size, near plane, and far plane values and updates the room projection matrix.
 func (m *Map) SetOrthoSize(orthoSize, zNearRoom, zFarRoom float32) {
 	m.orthoSize = orthoSize
@@ -390,114 +395,3 @@ func (m *Map) createProjView(vi *engine.ViewMatrix, scaleX float32, scaleY float
 	// Matrix inversion (Useful for dynamic Skyboxes or advanced Frustum Culling)
 	MatrixInverse4x4Ptr(&m.invView, &m.view)
 }
-
-/*
-// UpdateUniforms2d updates the 2D projection and view matrices based on the provided view matrix and scaling factors.
-// Returns the updated projection matrix, view matrix, and the inverse view matrix.
-func (m *Map) UpdateUniforms2d(vi *model.ViewMatrix, scaleX float32, scaleY float32) ([16]float32, [16]float32, [16]float32) {
-	pitchShear := float32(-vi.GetPitch())
-	sinA, cosA := vi.GetAngleFull()
-	// Base Forward (Z) and Right (X) vectors from Yaw only
-	fX, fZ := float32(cosA), float32(-sinA)
-	rX, rZ := float32(sinA), float32(cosA)
-	// Roll
-	roll := float32(vi.GetRoll())
-	sinR, cosR := float32(math.Sin(float64(roll))), float32(math.Cos(float64(roll)))
-	// Rotate Right (X) and Up (Y) vectors around the Forward (Z) axis
-	// Original local Up was (0, 1, 0)
-	// Original local Right was (rX, 0, rZ)
-	// New Right vector (X)
-	newRx := rX * cosR
-	newRy := sinR
-	newRz := rZ * cosR
-	// New Up vector (Y)
-	newUx := -rX * sinR
-	newUy := cosR
-	newUz := -rZ * sinR
-
-	viX, viY, viZ := vi.GetView()
-	ex, ey, ez := float32(viX), float32(viZ), float32(-viY)
-	// Translation uses the new oriented vectors to shift the world
-	tx := -(newRx*ex + newRy*ey + newRz*ez)
-	ty := -(newUx*ex + newUy*ey + newUz*ez)
-	// Up/Right rotate around Forward, Dir is unchanged
-	tz := -((-fX)*ex + (-fZ)*ez)
-	zFarRoom := m.GetRoomZFar()
-	zNearRoom := m.GetRoomZNear()
-	m.proj = [16]float32{
-		-scaleX, 0, 0, 0,
-		0, scaleY, 0, 0,
-		0, pitchShear, (zFarRoom + zNearRoom) / (zNearRoom - zFarRoom), -1,
-		0, 0, (2 * zFarRoom * zNearRoom) / (zNearRoom - zFarRoom), 0,
-	}
-	// Updated View Matrix (Column-Major)
-	m.view = [16]float32{
-		newRx, newUx, -fX, 0, // Col 0
-		newRy, newUy, 0, 0, // Col 1
-		newRz, newUz, -fZ, 0, // Col 2
-		tx, ty, tz, 1, // Col 3
-	}
-	var invView [16]float32
-	if inv, ok := MatrixInverse4x4(m.view); ok {
-		invView = inv
-	}
-	return m.proj, m.view, invView
-}
-*/
-
-/*
-// CreateSpaces2d generates transformation matrices for 2D projections, including room space, flashlight space, and main view.
-func (m *MapMetrics) CreateSpaces2d(vi *model.ViewMatrix, flashOffsetX, flashOffsetY float32) ([16]float32, [16]float32, [16]float32) {
-	// Clean extraction (World Space: Z-UP)
-	// Setup Camera (Main View)
-	sinA, cosA := vi.GetAngleFull()
-	fX, fY, fZ := float32(cosA), float32(0.0), float32(-sinA)
-	rX, rY, rZ := -fZ, float32(0.0), fX
-	uX, uY, uZ := float32(0.0), float32(1.0), float32(0.0)
-	wX, wY, wZ := vi.GetView()
-	// Spatial mapping for OpenGL (X, Z, -Y)
-	camX, camY, camZ := float32(wX), float32(wZ), float32(-wY)
-	mainView := [16]float32{
-		rX, uX, -fX, 0,
-		rY, uY, -fY, 0,
-		rZ, uZ, -fZ, 0,
-		-dot(rX, rY, rZ, camX, camY, camZ),
-		-dot(uX, uY, uZ, camX, camY, camZ),
-		dot(fX, fY, fZ, camX, camY, camZ), 1,
-	}
-	// Local ShadowLight Space (LookAt calculation)
-	pitchShear := float32(-vi.GetPitch())
-	flashDirY := pitchShear / (ndcRange * float32(model.VFov))
-	posViewX, posViewY, posViewZ := flashOffsetX, flashOffsetY, float32(0.0)
-	targetX, targetY, targetZ := float32(0.0), flashDirY*float32(m.flash.GetZFar()), -float32(m.flash.GetZFar())
-	// Forward, Right, Up for the flashlight
-	ffX, ffY, ffZ := normalize(targetX-posViewX, targetY-posViewY, targetZ-posViewZ)
-	rrX, rrY, rrZ := normalize(cross(ffX, ffY, ffZ, 0.0, 1.0, 0.0))
-	uuX, uuY, uuZ := cross(rrX, rrY, rrZ, ffX, ffY, ffZ) // Already normalized
-	// Local Translation
-	tLocX := -dot(rrX, rrY, rrZ, posViewX, posViewY, posViewZ)
-	tLocY := -dot(uuX, uuY, uuZ, posViewX, posViewY, posViewZ)
-	tLocZ := dot(ffX, ffY, ffZ, posViewX, posViewY, posViewZ)
-	flashViewLocal := [16]float32{
-		rrX, uuX, -ffX, 0,
-		rrY, uuY, -ffY, 0,
-		rrZ, uuZ, -ffZ, 0,
-		tLocX, tLocY, tLocZ, 1,
-	}
-	// Final Matrices
-	flashView := MatrixMultiply4x4(flashViewLocal, mainView)
-	flashSpace := MatrixMultiply4x4(m.flashProj, flashView)
-	return m.roomSpace, flashSpace, mainView
-}
-*/
-
-// GetFovScaleFactor retrieves the scaling factor applied to the field of view (FOV) for perspective calculations.
-//func (m *MapMetrics) GetFovScaleFactor() float32 {
-//	return m.fovScaleFactor
-//}
-
-// SetFovScaleFactor sets the field-of-view (FOV) scale factor and updates the scaled FOV value.
-//func (m *MapMetrics) SetFovScaleFactor(value float32) {
-//	m.fovScaleFactor = value
-//	m.scaleFovY = m.fovScaleFactor * float32(model.VFov)
-//}

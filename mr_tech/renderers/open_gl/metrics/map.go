@@ -309,7 +309,7 @@ func (m *Map) createProjView(glX, glY, glZ float32, sinY, cosY float32, pitch, r
 	rX, rY, rZ := rightX*cosR+upX*sinR, rightY*cosR+upY*sinR, rightZ*cosR+upZ*sinR
 	uX, uY, uZ := upX*cosR-rightX*sinR, upY*cosR-rightY*sinR, upZ*cosR-rightZ*sinR
 	// View Matrix Translation (Inverse dot product) Note: positive because OpenGL looks toward -F
-	tx, ty, tz := -(rX*glX + rY*glY + rZ*glZ), -(uX*glX + uY*glY + uZ*glZ), fX*glX+fY*glY+fZ*glZ
+	tX, tY, tZ := -(rX*glX + rY*glY + rZ*glZ), -(uX*glX + uY*glY + uZ*glZ), fX*glX+fY*glY+fZ*glZ
 
 	// Pure Projection Matrix (No Pitch Shearing)
 	zFarRoom := m.roomZFar
@@ -344,12 +344,25 @@ func (m *Map) createProjView(glX, glY, glZ float32, sinY, cosY float32, pitch, r
 	m.view[9] = uZ
 	m.view[10] = -fZ
 	m.view[11] = 0
-	m.view[12] = tx
-	m.view[13] = ty
-	m.view[14] = tz
+	m.view[12] = tX
+	m.view[13] = tY
+	m.view[14] = tZ
 	m.view[15] = 1
+
 	// Matrix inversion (Useful for dynamic Skyboxes or advanced Frustum Culling)
-	MatrixInverse4x4Ptr(&m.invView, &m.view)
+	//MatrixInverse4x4Ptr(&m.invView, &m.view)
+	m0, m1, m2 := m.view[0], m.view[1], m.view[2]
+	m4, m5, m6 := m.view[4], m.view[5], m.view[6]
+	m8, m9, m10 := m.view[8], m.view[9], m.view[10]
+
+	m.invView[0], m.invView[1], m.invView[2], m.invView[3] = m0, m4, m8, 0
+	m.invView[4], m.invView[5], m.invView[6], m.invView[7] = m1, m5, m9, 0
+	m.invView[8], m.invView[9], m.invView[10], m.invView[11] = m2, m6, m10, 0
+
+	m.invView[12] = -(m0*tX + m1*tY + m2*tZ)
+	m.invView[13] = -(m4*tX + m5*tY + m6*tZ)
+	m.invView[14] = -(m8*tX + m9*tY + m10*tZ)
+	m.invView[15] = 1
 }
 
 // updateRoomProj updates the room projection matrix based on orthographic size, near, and far room depth values.
@@ -371,7 +384,18 @@ func (m *Map) updateRoomProj(orthoSize, zNearRoom, zFarRoom float32) {
 	m.roomProj[13] = 0
 	m.roomProj[14] = -(zFarRoom + zNearRoom) / diffZ
 	m.roomProj[15] = 1
-	MatrixMultiply4x4Ptr(m.roomSpacePtr, m.roomProjPtr, m.roomViewPtr)
+
+	for col := range 4 {
+		for row := range 4 {
+			sum := float32(0.0)
+			for i := range 4 {
+				sum += m.roomProj[i*4+row] * m.roomView[col*4+i]
+			}
+			m.roomSpace[col*4+row] = sum
+		}
+	}
+
+	//MatrixMultiply4x4Ptr(m.roomSpacePtr, m.roomProjPtr, m.roomViewPtr)
 }
 
 // updateRoomView updates the transformation matrix for the room view based on the specified light camera position.
@@ -393,6 +417,19 @@ func (m *Map) updateRoomView(lX, lY, lZ float32) {
 	m.roomView[13] = lY
 	m.roomView[14] = -lZ
 	m.roomView[15] = 1
+
+	//inline matrix multiply
+	for col := range 4 {
+		for row := range 4 {
+			sum := float32(0.0)
+			for i := range 4 {
+				sum += m.roomProj[i*4+row] * m.roomView[col*4+i]
+			}
+			m.roomSpace[col*4+row] = sum
+		}
+	}
+
+	//MatrixMultiply4x4Ptr(m.roomSpacePtr, m.roomProjPtr, m.roomViewPtr)
+
 	m.roomReady = true
-	MatrixMultiply4x4Ptr(m.roomSpacePtr, m.roomProjPtr, m.roomViewPtr)
 }

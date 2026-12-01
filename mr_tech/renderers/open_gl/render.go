@@ -56,8 +56,6 @@ type RenderOpenGL struct {
 	height     int32
 	baseScaleX float32
 	baseScaleY float32
-	scaleX     float32
-	scaleY     float32
 
 	dcOpaque      *draws.DrawCommandsRender
 	dcAdditive    *draws.DrawCommandsRender
@@ -195,26 +193,26 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	if zoom <= 0 {
 		zoom = 1.0
 	}
-	w.scaleX = w.baseScaleX * zoom
-	w.scaleY = w.baseScaleY * zoom
+	scaleX := w.baseScaleX * zoom
+	scaleY := w.baseScaleY * zoom
 
 	w.post.EnsureAllocated()
 
 	w.tex.BindBuckets()
 
-	roomCX, _, roomCZ := w.player.GetEntity().GetCenter()
+	roomCX, roomCY, roomCZ := w.player.GetEntity().GetCenter()
 
-	w.mapMetrics.SetCenterSnapped(float32(roomCX), float32(roomCZ), w.mapMetrics.GetLightCamY(), w.depth.GetRoomTileRes())
+	w.mapMetrics.SetCenterSnapped(float32(roomCX), float32(roomCY), float32(roomCZ), w.depth.GetRoomTileRes())
 
-	w.mapMetrics.Update(w.vi, w.scaleX, w.scaleY)
+	w.mapMetrics.Update(w.vi, scaleX, scaleY)
 
-	w.handler.UpdateSunAndFog(w.scaleX, w.scaleY, w.builder.GetFrameLights())
+	w.handler.UpdateSunAndFog(scaleX, scaleY, w.builder.GetFrameLights())
 
-	rawFlashX, rawFlashY, flashSensitivity := w.vi.GetSway32()
+	flashRawX, flashRawY, flashSensitivity := w.vi.GetSway32()
 
-	flashX, flashY := resolveFlashOrigin(w.engine.GetVolumes(), w.mapMetrics, rawFlashX, rawFlashY)
+	flashOffsetX, flashOffsetY := resolveFlashOrigin(w.engine.GetVolumes(), w.mapMetrics, flashRawX, flashRawY)
 
-	w.flashlightMetrics.UpdateWithAim(w.mapMetrics.GetViewPtr(), flashX, flashY, rawFlashX, rawFlashY, flashSensitivity)
+	w.flashlightMetrics.UpdateWithAim(w.mapMetrics, flashOffsetX, flashOffsetY, flashRawX, flashRawY, flashSensitivity)
 
 	shadowLights, shadowLightsCount := w.builder.GetShadowLights()
 
@@ -237,7 +235,7 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	// OMBRE
 	w.depth.RenderWithTiles(w.dcOpaque, w.builder.GetShadowTiles())
 	// MAIN OPAQUE (Z-Prepass + Single-Pass Forward with Early-Z)
-	w.main.Render(w.dcOpaque, float32(w.vi.GetLightIntensity()), flashX, flashY, flashSensitivity)
+	w.main.Render(w.dcOpaque, float32(w.vi.GetLightIntensity()), flashOffsetX, flashOffsetY, flashSensitivity)
 	// HW OCCLUSION
 	if w.hwOcc.HasDrawTests() {
 		w.occlusion.Render(w.hwOcc.Render)
@@ -258,7 +256,7 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	// MAIN TRANSPARENT (Back-to-Front Sorted Translucent Pass)
 	if w.dcTransparent.HasCommands() {
 		w.tex.BindBuckets()
-		w.main.RenderTransparent(w.dcTransparent, float32(w.vi.GetLightIntensity()), flashX, flashY, flashSensitivity)
+		w.main.RenderTransparent(w.dcTransparent, float32(w.vi.GetLightIntensity()), flashOffsetX, flashOffsetY, flashSensitivity)
 	}
 	// MAIN ADDITIVE
 	if w.dcAdditive.HasCommands() {

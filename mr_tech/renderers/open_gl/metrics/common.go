@@ -8,9 +8,6 @@ import (
 // ndcRange represents the normalized device coordinate range used for various scaling and projection calculations.
 const ndcRange = 2.0
 
-//var _emptyMatrix [16]float32
-//var _emptyMatrixPtr = &_emptyMatrix[0]
-
 // cross calculates the cross product of two 3D vectors (a and b) and returns the resulting vector components.
 func crossProduct(ax, ay, az, bx, by, bz float32) (float32, float32, float32) {
 	return ay*bz - az*by, az*bx - ax*bz, ax*by - ay*bx
@@ -30,10 +27,10 @@ func dotProduct(ax, ay, az, bx, by, bz float32) float32 {
 // MatrixMultiply4x4 multiplies two 4x4 matrices represented as flat arrays and returns the resulting matrix.
 func MatrixMultiply4x4(a [16]float32, b [16]float32) [16]float32 {
 	var out [16]float32
-	for col := 0; col < 4; col++ {
-		for row := 0; row < 4; row++ {
+	for col := range 4 {
+		for row := range 4 {
 			sum := float32(0.0)
-			for i := 0; i < 4; i++ {
+			for i := range 4 {
 				sum += a[i*4+row] * b[col*4+i]
 			}
 			out[col*4+row] = sum
@@ -42,21 +39,45 @@ func MatrixMultiply4x4(a [16]float32, b [16]float32) [16]float32 {
 	return out
 }
 
+/*
+// MatrixMultiply4x4Ptr multiplies two column-major 4x4 float32 matrices and writes the result to out.
+// out, a, and b must point to at least 16 contiguous float32 values.
 func MatrixMultiply4x4Ptr(out, a, b *float32) {
 	pOut := unsafe.Pointer(out)
 	pA := unsafe.Pointer(a)
 	pB := unsafe.Pointer(b)
 
-	for col := uintptr(0); col < 4; col++ {
+	for col := range uintptr(4) {
 		colOffset := col * 4
-		for row := uintptr(0); row < 4; row++ {
+		for row := range uintptr(4) {
 			var sum float32
-			for i := uintptr(0); i < 4; i++ {
+			for i := range uintptr(4) {
 				aVal := *(*float32)(unsafe.Add(pA, (i*4+row)*4))
 				bVal := *(*float32)(unsafe.Add(pB, (colOffset+i)*4))
 				sum += aVal * bVal
 			}
 			*(*float32)(unsafe.Add(pOut, (colOffset+row)*4)) = sum
+		}
+	}
+}
+*/
+
+// MatrixMultiply4x4Ptr multiplies two column-major 4x4 float32 matrices and writes the result to out.
+// out, a, and b must each point to at least 16 contiguous float32 values; out should not overlap a or b.
+func MatrixMultiply4x4Ptr(out, a, b *float32) {
+	o := unsafe.Slice(out, 16)
+	pa := unsafe.Slice(a, 16)
+	pb := unsafe.Slice(b, 16)
+	var colOffset int
+	var sum float32
+	for col := range 4 {
+		colOffset = col * 4
+		for row := range 4 {
+			sum = 0
+			for i := range 4 {
+				sum += pa[i*4+row] * pb[colOffset+i]
+			}
+			o[colOffset+row] = sum
 		}
 	}
 }
@@ -98,7 +119,7 @@ func MatrixInverse4x4Ptr(inv, m *[16]float32) bool {
 		return false
 	}
 	invDet := 1.0 / det
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		inv[i] *= invDet
 	}
 	return true

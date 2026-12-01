@@ -218,6 +218,9 @@ func (m *Map) GetOrigin() (float32, float32, float32, float32, float32, float32,
 
 // SetOrthoSize sets the orthographic size, near plane, and far plane values and updates the room projection matrix.
 func (m *Map) SetOrthoSize(orthoSize, zNearRoom, zFarRoom float32) {
+	if orthoSize <= 0 {
+		orthoSize = 1.0
+	}
 	m.orthoSize = orthoSize
 	m.roomZNear = zNearRoom
 	m.roomZFar = zFarRoom
@@ -236,38 +239,39 @@ func (m *Map) SetCenter(cx float32, cz float32, lightCamY float32) {
 }
 
 // SetCenterSnapped quantizes (cx, cz) to the room shadow tile texel grid and skips redundant matrix rebuilds.
-func (m *Map) SetCenterSnapped(cx float32, cz float32, lightCamY float32, tileRes float32) {
+func (m *Map) SetCenterSnapped(cx, cy, cz float32, tileRes float32) {
 	if tileRes < 32 {
 		tileRes = 1024
 	}
 	ortho := m.orthoSize
-	if ortho <= 0 {
-		ortho = 1.0
-	}
 	texel := (2.0 * ortho) / tileRes
 	if texel <= 1e-4 {
 		texel = 1.0
 	}
 	snapX := float32(math.Floor(float64(cx/texel)+0.5)) * texel
 	snapZ := float32(math.Floor(float64(cz/texel)+0.5)) * texel
-	m.SetCenter(snapX, snapZ, lightCamY)
+	m.SetCenter(snapX, snapZ, m.lightCamY)
 }
 
 // Update updates the room space and projection-view matrices using the provided view matrix and scaling factors.
 func (m *Map) Update(vi *engine.ViewMatrix, scaleX float32, scaleY float32) {
-	m.createRoomSpace(vi)
-	m.createProjView(vi, scaleX, scaleY)
-}
-
-// CreateRoomSpace configures the main view matrix using the provided ViewMatrix instance to establish room spatial mapping.
-func (m *Map) createRoomSpace(vi *engine.ViewMatrix) {
 	// Setup Camera (Main View)
 	viX, viY, viZ := vi.GetView()
 	glX, glY, glZ := float32(viX), float32(viZ), float32(-viY) // Spatial mapping for OpenGL (X, Z, -Y)
-	sinA, cosA := vi.GetAngleFull()
-	fX, fY, fZ := float32(cosA), float32(0.0), float32(-sinA)
-	rX, rY, rZ := -fZ, float32(0.0), fX
-	uX, uY, uZ := float32(0.0), float32(1.0), float32(0.0)
+	angleSinY, angleCosY := vi.GetAngleFull()
+	sinY, cosY := float32(angleSinY), float32(angleCosY)
+	pitch := -vi.GetPitch()
+	roll := vi.GetRoll()
+
+	m.createRoomSpace(glX, glY, glZ, sinY, cosY)
+	m.createProjView(glX, glY, glZ, sinY, cosY, pitch, roll, scaleX, scaleY)
+}
+
+// CreateRoomSpace configures the main view matrix using the provided ViewMatrix instance to establish room spatial mapping.
+func (m *Map) createRoomSpace(glX, glY, glZ float32, sinY, cosY float32) {
+	var fX, fY, fZ float32 = cosY, 0.0, -sinY
+	var rX, rY, rZ float32 = -fZ, 0.0, fX
+	var uX, uY, uZ float32 = 0.0, 1.0, 0.0
 
 	m.mainView[0] = rX
 	m.mainView[1] = uX
@@ -289,68 +293,68 @@ func (m *Map) createRoomSpace(vi *engine.ViewMatrix) {
 
 // CreateProjView computes and updates projection, view, and inverse view matrices for 3D rendering.
 // It uses the provided view matrix and scaling factors for calculations and returns the matrices.
-func (m *Map) createProjView(vi *engine.ViewMatrix, scaleX float32, scaleY float32) {
-	// Acquire angles
-	angleSinY, angleCosY := vi.GetAngleFull()
-	pitch := -vi.GetPitch()
-	roll := vi.GetRoll()
-	// Acquire Spatial Mapping and Translation.
-	viX, viY, viZ := vi.GetView()
-	glX, glY, glZ := float32(viX), float32(viZ), float32(-viY) // Spatial mapping for OpenGL (X, Z, -Y)
-	sinY, cosY := float32(angleSinY), float32(angleCosY)
+func (m *Map) createProjView(glX, glY, glZ float32, sinY, cosY float32, pitch, roll float64, scaleX float32, scaleY float32) {
 	// Sine and Cosine of Pitch and Roll
 	sinP, cosP := float32(math.Sin(pitch)), float32(math.Cos(pitch))
 	sinR, cosR := float32(math.Sin(roll)), float32(math.Cos(roll))
 	// Calculate camera base vectors
 	// Start from pure Yaw orientation mapped for OpenGL, and apply Pitch (up/down)
 	// Forward vector (The direction the camera is looking)
-	fX := cosY * cosP
-	fY := sinP
-	fZ := -sinY * cosP
+	fX, fY, fZ := cosY*cosP, sinP, -sinY*cosP
 	// Temporary Up vector (Tilted by Pitch, but without Roll)
-	upX := -cosY * sinP
-	upY := cosP
-	upZ := sinY * sinP
+	upX, upY, upZ := -cosY*sinP, cosP, sinY*sinP
 	// Temporary Right vector (Always parallel to the floor before Roll)
-	rightX := sinY
-	rightY := float32(0)
-	rightZ := cosY
+	rightX, rightY, rightZ := sinY, float32(0), cosY
 	// Apply Roll (Bobbing/Tilt), rotate Right and Up vectors around the Forward axis
-	rX := rightX*cosR + upX*sinR
-	rY := rightY*cosR + upY*sinR
-	rZ := rightZ*cosR + upZ*sinR
-	uX := upX*cosR - rightX*sinR
-	uY := upY*cosR - rightY*sinR
-	uZ := upZ*cosR - rightZ*sinR
-	// View Matrix Translation (Inverse dot product)
-	tx := -(rX*glX + rY*glY + rZ*glZ)
-	ty := -(uX*glX + uY*glY + uZ*glZ)
-	tz := fX*glX + fY*glY + fZ*glZ // Note: positive because OpenGL looks toward -F
+	rX, rY, rZ := rightX*cosR+upX*sinR, rightY*cosR+upY*sinR, rightZ*cosR+upZ*sinR
+	uX, uY, uZ := upX*cosR-rightX*sinR, upY*cosR-rightY*sinR, upZ*cosR-rightZ*sinR
+	// View Matrix Translation (Inverse dot product) Note: positive because OpenGL looks toward -F
+	tx, ty, tz := -(rX*glX + rY*glY + rZ*glZ), -(uX*glX + uY*glY + uZ*glZ), fX*glX+fY*glY+fZ*glZ
+
 	// Pure Projection Matrix (No Pitch Shearing)
 	zFarRoom := m.roomZFar
 	zNearRoom := m.roomZNear
-	m.proj[0], m.proj[1], m.proj[2], m.proj[3] = scaleX, 0, 0, 0
-	m.proj[4], m.proj[5], m.proj[6], m.proj[7] = 0, scaleY, 0, 0
-	m.proj[8], m.proj[9], m.proj[10], m.proj[11] = 0, 0, (zFarRoom+zNearRoom)/(zNearRoom-zFarRoom), -1
-	m.proj[12], m.proj[13], m.proj[14], m.proj[15] = 0, 0, (2*zFarRoom*zNearRoom)/(zNearRoom-zFarRoom), 0
+	m.proj[0] = scaleX
+	m.proj[1] = 0
+	m.proj[2] = 0
+	m.proj[3] = 0
+	m.proj[4] = 0
+	m.proj[5] = scaleY
+	m.proj[6] = 0
+	m.proj[7] = 0
+	m.proj[8] = 0
+	m.proj[9] = 0
+	m.proj[10] = (zFarRoom + zNearRoom) / (zNearRoom - zFarRoom)
+	m.proj[11] = -1
+	m.proj[12] = 0
+	m.proj[13] = 0
+	m.proj[14] = (2 * zFarRoom * zNearRoom) / (zNearRoom - zFarRoom)
+	m.proj[15] = 0
+
 	// View Matrix (Standard OpenGL Column-Major Layout)
-	m.view[0], m.view[1], m.view[2], m.view[3] = rX, uX, -fX, 0
-	m.view[4], m.view[5], m.view[6], m.view[7] = rY, uY, -fY, 0
-	m.view[8], m.view[9], m.view[10], m.view[11] = rZ, uZ, -fZ, 0
-	m.view[12], m.view[13], m.view[14], m.view[15] = tx, ty, tz, 1
+	m.view[0] = rX
+	m.view[1] = uX
+	m.view[2] = -fX
+	m.view[3] = 0
+	m.view[4] = rY
+	m.view[5] = uY
+	m.view[6] = -fY
+	m.view[7] = 0
+	m.view[8] = rZ
+	m.view[9] = uZ
+	m.view[10] = -fZ
+	m.view[11] = 0
+	m.view[12] = tx
+	m.view[13] = ty
+	m.view[14] = tz
+	m.view[15] = 1
 	// Matrix inversion (Useful for dynamic Skyboxes or advanced Frustum Culling)
 	MatrixInverse4x4Ptr(&m.invView, &m.view)
 }
 
 // updateRoomProj updates the room projection matrix based on orthographic size, near, and far room depth values.
 func (m *Map) updateRoomProj(orthoSize, zNearRoom, zFarRoom float32) {
-	if orthoSize == 0 {
-		orthoSize = 1.0
-	}
 	diffZ := zFarRoom - zNearRoom
-	if diffZ == 0 {
-		diffZ = 1.0
-	}
 	m.roomProj[0] = 1.0 / orthoSize
 	m.roomProj[1] = 0
 	m.roomProj[2] = 0

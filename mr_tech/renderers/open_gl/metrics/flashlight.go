@@ -89,20 +89,20 @@ func (m *Flashlight) ResolveAim(flashOffsetX, flashOffsetY, flashSensitivity flo
 }
 
 // Update recalculates the shadow-space matrix using the main view matrix and flashlight offset values.
-func (m *Flashlight) Update(mainView *float32, flashOffsetX, flashOffsetY, flashSensitivity float32) {
+func (m *Flashlight) Update(mainView *Map, flashOffsetX, flashOffsetY, flashSensitivity float32) {
 	m.hasAim = false
 	m.createShadowSpace(mainView, flashOffsetX, flashOffsetY, flashOffsetX, flashOffsetY, flashSensitivity)
 }
 
 // UpdateWithAim recalculates the shadow-space matrix from origin (posX, posY, 0) while aiming using (aimX, aimY).
-func (m *Flashlight) UpdateWithAim(mainView *float32, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
+func (m *Flashlight) UpdateWithAim(mainView *Map, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
 	m.aimX, m.aimY, m.aimZ = m.ComputeAim(aimOffsetX, aimOffsetY, flashSensitivity)
 	m.hasAim = true
 	m.createShadowSpace(mainView, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity)
 }
 
 // createShadowSpace computes the shadow-space matrix by integrating view and projection matrices for shadow mapping.
-func (m *Flashlight) createShadowSpace(mainView *float32, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
+func (m *Flashlight) createShadowSpace(mainView *Map, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
 	// Local ShadowLight Space aligned identically to main shader's flashSpotDir
 	posViewX, posViewY, posViewZ := posOffsetX, posOffsetY, float32(0.0)
 	aimX, aimY, aimZ := m.ComputeAim(aimOffsetX, aimOffsetY, flashSensitivity)
@@ -137,7 +137,7 @@ func (m *Flashlight) createShadowSpace(mainView *float32, posOffsetX, posOffsetY
 	m.shadowViewLocal[14] = tLocZ
 	m.shadowViewLocal[15] = 1
 
-	MatrixMultiply4x4Ptr(m.shadowViewPtr, m.shadowViewLocalPtr, mainView)
+	MatrixMultiply4x4Ptr(m.shadowViewPtr, m.shadowViewLocalPtr, mainView.GetViewPtr())
 	MatrixMultiply4x4Ptr(m.shadowSpacePtr, m.shadowProjPtr, m.shadowViewPtr)
 }
 

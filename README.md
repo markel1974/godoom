@@ -2,8 +2,6 @@
 
 > **Treat a game as source code, not as its runtime — the way a compiler treats its source files.**
 
-🎮 **[Play Live in Browser on itch.io (WebAssembly / WebGL2)](https://itch.io)**
-
 Can a 3D game be reverse-engineered, without infringing copyright, understood as a source representation, and transformed into a sufficiently general Intermediate Representation that allows it to execute on a runtime for which it was never designed?
 
 `mr_tech` is an experimental attempt to answer this question.

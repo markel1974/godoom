@@ -3,6 +3,7 @@ package metrics
 import (
 	"math"
 	"testing"
+	"unsafe"
 
 	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/engine"
@@ -213,11 +214,25 @@ func TestAtmosphereFogAutoBoundsAndShaderParams(t *testing.T) {
 	cal := model.NewCalibration(calCfg, nil)
 
 	fog := NewAtmosphereFog()
-	fog.ConfigureFromCalibration(cal)
-	en, col, sunCol, params, hParams := fog.GetShaderParams()
-	if en != 1 {
-		t.Fatalf("expected fog enabled = 1, got %d", en)
+	if fog.IsEnabled() {
+		t.Fatalf("expected new AtmosphereFog disabled by default")
 	}
+	initStart, initInvRange, _, _ := fog.GetOptions()
+	_, _, initZFar, _ := fog.GetSize()
+	if initZFar != 4096.0 || initStart <= 0 || initInvRange <= 0 {
+		t.Fatalf("expected NewAtmosphereFog to initialize non-zero auto bounds: start=%v invRange=%v zFar=%v", initStart, initInvRange, initZFar)
+	}
+
+	fog.ConfigureFromCalibration(cal)
+	if !fog.IsEnabled() {
+		t.Fatalf("expected fog enabled = true")
+	}
+	colPtr, sunColPtr, paramsPtr, hParamsPtr := fog.GetShaderParams()
+	col := unsafe.Slice(colPtr, 4)
+	sunCol := unsafe.Slice(sunColPtr, 4)
+	params := unsafe.Slice(paramsPtr, 4)
+	hParams := unsafe.Slice(hParamsPtr, 4)
+
 	if hParams[2] != 8000.0 {
 		t.Fatalf("expected zFar = 8000, got %v", hParams[2])
 	}
@@ -235,12 +250,22 @@ func TestAtmosphereFogAutoBoundsAndShaderParams(t *testing.T) {
 
 	fog.SetRange(500, 2500, 1.5, 0.8)
 	fog.SetHeightParams(10, 0.02)
-	_, _, _, p2, h2 := fog.GetShaderParams()
+	_, _, p2Ptr, h2Ptr := fog.GetShaderParams()
+	p2 := unsafe.Slice(p2Ptr, 4)
+	h2 := unsafe.Slice(h2Ptr, 4)
 	if p2[0] != 500 || math.Abs(float64(p2[1]-1.0/2000.0)) > 1e-7 || p2[2] != 1.5 || p2[3] != 0.8 {
 		t.Fatalf("explicit fog params mismatch: %+v", p2)
 	}
 	if h2[0] != 10 || h2[1] != 0.02 {
 		t.Fatalf("fog height params mismatch: %+v", h2)
+	}
+
+	allocs := testing.AllocsPerRun(50, func() {
+		fog.Update(8000.0)
+		_, _, _, _ = fog.GetShaderParams()
+	})
+	if allocs > 0 {
+		t.Fatalf("AtmosphereFog Update/GetShaderParams allocated %.2f objects/op, want 0", allocs)
 	}
 }
 

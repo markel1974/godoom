@@ -83,37 +83,6 @@ type zPrepassProgram struct {
 	locInstanceMode int32
 }
 
-/*
-func writeMat4Words(dst []uint32, off int, ptr *float32) {
-	//if ptr == nil {
-	//	clear(dst[off : off+16])
-	//	dst[off+0] = math.Float32bits(1)
-	//	dst[off+5] = math.Float32bits(1)
-	//	dst[off+10] = math.Float32bits(1)
-	//	dst[off+15] = math.Float32bits(1)
-	//	return
-	//}
-	copy(dst[off:off+16], unsafe.Slice((*uint32)(unsafe.Pointer(ptr)), 16))
-}
-
-func writeVec4Floats(dst []uint32, off int, x, y, z, w float32) {
-	s := dst[off : off+4 : off+4]
-	s[0] = math.Float32bits(x)
-	s[1] = math.Float32bits(y)
-	s[2] = math.Float32bits(z)
-	s[3] = math.Float32bits(w)
-}
-
-func writeVec4Ints(dst []uint32, off int, x, y, z, w int32) {
-	s := dst[off : off+4 : off+4]
-	s[0] = uint32(x)
-	s[1] = uint32(y)
-	s[2] = uint32(z)
-	s[3] = uint32(w)
-}
-
-*/
-
 // Main represents the central structure for managing rendering states and operations.
 type Main struct {
 	ctx                 api.IContext
@@ -449,11 +418,6 @@ func (s *Main) compileZPrepassProgram(dst *zPrepassProgram, progName, vertID str
 	return nil
 }
 
-// Prepare configures the rendering pipeline, updates buffer data, and manages double buffering for rendering operations.
-//func (s *Main) Prepare(vPtr unsafe.Pointer, vSize int, vCount int32, iPtr unsafe.Pointer, iSize int, iCount int32) {
-//	s.PrepareFrame(vPtr, vSize, 0, iPtr, iSize, 0, 0, 0)
-//}
-
 // PrepareFrame uploads vertices and indices into the active double-buffered VAO/VBO/EBO, skipping unchanged static prefixes or identical frames.
 func (s *Main) PrepareFrame(vPtr unsafe.Pointer, vSize int, staticVertBytes int, iPtr unsafe.Pointer, iSize int, staticIdxBytes int, staticGen uint64, frameGen uint64) {
 	idx := (s.frameIdx + 1) % mainDoubleBuffer
@@ -529,24 +493,14 @@ func (s *Main) uploadUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX
 	numShadowLights := s.uboPackShadowLight()
 	buf := s.perFrameBuf
 
-	var viewPtr, invViewPtr, projPtr, roomSpacePtr, flashSpacePtr *float32
-	if s.metrics != nil {
-		viewPtr = s.metrics.GetViewPtr()
-		invViewPtr = s.metrics.GetInvViewPtr()
-		projPtr = s.metrics.GetProjPtr()
-		roomSpacePtr = s.metrics.GetRoomSpacePtr()
-	}
-	if s.flashlightMetrics != nil {
-		flashSpacePtr = s.flashlightMetrics.GetShadowSpacePtr()
-	}
-	copy(buf[pfOffView:pfOffView+16], unsafe.Slice((*uint32)(unsafe.Pointer(viewPtr)), 16))
-	copy(buf[pfOffInvView:pfOffInvView+16], unsafe.Slice((*uint32)(unsafe.Pointer(invViewPtr)), 16))
-	copy(buf[pfOffProjection:pfOffProjection+16], unsafe.Slice((*uint32)(unsafe.Pointer(projPtr)), 16))
-	copy(buf[pfOffRoomSpace:pfOffRoomSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(roomSpacePtr)), 16))
-	copy(buf[pfOffFlashSpace:pfOffFlashSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(flashSpacePtr)), 16))
+	copy(buf[pfOffView:pfOffView+16], unsafe.Slice((*uint32)(unsafe.Pointer(s.metrics.GetViewPtr())), 16))
+	copy(buf[pfOffInvView:pfOffInvView+16], unsafe.Slice((*uint32)(unsafe.Pointer(s.metrics.GetInvViewPtr())), 16))
+	copy(buf[pfOffProjection:pfOffProjection+16], unsafe.Slice((*uint32)(unsafe.Pointer(s.metrics.GetProjPtr())), 16))
+	copy(buf[pfOffRoomSpace:pfOffRoomSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(s.metrics.GetRoomSpacePtr())), 16))
+	copy(buf[pfOffFlashSpace:pfOffFlashSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(s.flashlightMetrics.GetShadowSpacePtr())), 16))
 
 	sunEnabled := uint32(0)
-	if s.sunCSM != nil && s.sunCSM.IsEnabled() {
+	if s.sunCSM.IsEnabled() {
 		sunEnabled = 1
 		for c := range metrics.SunCascadeCount {
 			off := pfOffSunSpaces + c*16
@@ -588,11 +542,8 @@ func (s *Main) uploadUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX
 	buf[pfOffLightingParams+3] = math.Float32bits(clusterNear)
 
 	enableFlash := uint32(0)
-	var flashIntensity float32
-	if s.flash != nil {
-		flashIntensity = float32(s.flash.GetIntensity())
-	}
-	if flashIntensity > 0.001 && s.flashlightMetrics != nil {
+	flashIntensity := float32(s.flash.GetIntensity())
+	if flashIntensity > 0.001 {
 		enableFlash = 1
 		posX, posY, posZ, dirX, dirY, dirZ := s.flashlightMetrics.Resolve(flashX, flashY, flashSensitivity)
 		buf[pfOffFlashPosInt+0] = math.Float32bits(posX)
@@ -622,15 +573,13 @@ func (s *Main) uploadUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX
 		buf[pfOffFlashConeCluster+3] = 0
 	}
 	fogEnabled := uint32(0)
-	if s.atmosphereFog != nil {
-		if s.atmosphereFog.IsEnabled() {
-			fogEnabled = 1
-			fogCol, fogSunCol, fogParams, fogHeight := s.atmosphereFog.GetShaderParams()
-			copy(buf[pfOffFogColor:pfOffFogColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogCol)), 4))
-			copy(buf[pfOffFogSunColor:pfOffFogSunColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogSunCol)), 4))
-			copy(buf[pfOffFogParams:pfOffFogParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogParams)), 4))
-			copy(buf[pfOffFogHeightParams:pfOffFogHeightParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogHeight)), 4))
-		}
+	if s.atmosphereFog.IsEnabled() {
+		fogEnabled = 1
+		fogCol, fogSunCol, fogParams, fogHeight := s.atmosphereFog.GetShaderParams()
+		copy(buf[pfOffFogColor:pfOffFogColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogCol)), 4))
+		copy(buf[pfOffFogSunColor:pfOffFogSunColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogSunCol)), 4))
+		copy(buf[pfOffFogParams:pfOffFogParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogParams)), 4))
+		copy(buf[pfOffFogHeightParams:pfOffFogHeightParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogHeight)), 4))
 	}
 
 	buf[pfOffFlags+0] = s.shadows
@@ -664,9 +613,6 @@ func (s *Main) uploadUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX
 
 // uboPackShadowLight packs shadow light data into the uniform buffer layout and returns the number of packed lights.
 func (s *Main) uboPackShadowLight() uint32 {
-	if s.shadowLightsMetrics == nil || s.metrics == nil {
-		return 0
-	}
 	numShadowLights := s.shadowLightsMetrics.GetLightCount()
 	if numShadowLights > metrics.ShadowLightsCount {
 		numShadowLights = metrics.ShadowLightsCount
@@ -738,7 +684,7 @@ func (s *Main) Render(dc *draws.DrawCommandsRender, ambient float32, flashX, fla
 	streamVAO := s.mainVAO[s.frameIdx]
 	s.ctx.BindVertexArray(streamVAO)
 
-	//Z-Prepass populates front-most depth before running heavy lighting/shadows.
+	// Z-Prepass populates front-most depth before running heavy lighting/shadows.
 	if dc.HasSolidPrepass() || dc.HasCutoutPrepass() {
 		s.ctx.ColorMask(false, false, false, false)
 		s.ctx.DepthMask(true)

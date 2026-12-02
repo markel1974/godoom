@@ -101,7 +101,7 @@ func TestFlashlightStaysAttachedToPlayerHandAcrossAllCameraArms(t *testing.T) {
 
 	baseShadow := readMat16(fl.GetShadowSpacePtr())
 	baseWorldOriginX, baseWorldOriginY, baseWorldOriginZ := handMetrics.TransformPointToWorld(posOffX, posOffY, 0.0)
-	aimLocalX, aimLocalY, aimLocalZ := fl.ComputeAim(aimOffX, aimOffY, swaySens)
+	aimLocalX, aimLocalY, aimLocalZ := fl.computeAim(aimOffX, aimOffY, swaySens)
 	baseWorldTargetX, baseWorldTargetY, baseWorldTargetZ := handMetrics.TransformPointToWorld(
 		aimLocalX*flashAimDistance,
 		aimLocalY*flashAimDistance,
@@ -134,8 +134,8 @@ func TestFlashlightStaysAttachedToPlayerHandAcrossAllCameraArms(t *testing.T) {
 			}
 		}
 
-		// 2. Active-camera origin ResolveOrigin must map back to the exact same world hand point.
-		ox, oy, oz := fl.ResolveOrigin(posOffX, posOffY)
+		// 2. Active-camera origin and aim from Resolve must map back to the exact same world hand ray.
+		ox, oy, oz, ax, ay, az := fl.Resolve(posOffX, posOffY, swaySens)
 		wx, wy, wz := camMetrics.TransformPointToWorld(ox, oy, oz)
 		if math.Abs(float64(wx-baseWorldOriginX)) > 1e-2 ||
 			math.Abs(float64(wy-baseWorldOriginY)) > 1e-2 ||
@@ -145,7 +145,6 @@ func TestFlashlightStaysAttachedToPlayerHandAcrossAllCameraArms(t *testing.T) {
 		}
 
 		// 3. Replicating shader math normalize((u_flashDir * 512.0) - u_flashPosView) must point along player's hand ray.
-		ax, ay, az := fl.ResolveAim(aimOffX, aimOffY, swaySens)
 		txW, tyW, tzW := camMetrics.TransformPointToWorld(ax*flashAimDistance, ay*flashAimDistance, az*flashAimDistance)
 		dxW, dyW, dzW := normalize(txW-wx, tyW-wy, tzW-wz)
 		if math.Abs(float64(dxW-baseDirWorldX)) > 1e-3 ||
@@ -204,26 +203,24 @@ func TestUpdateWithAimSameFrameAndZeroAllocs(t *testing.T) {
 	camMetrics.Update(vi, scaleX, scaleY)
 	handMetrics.UpdateFromPlayer(pl, scaleX, scaleY)
 
-	flAim := NewFlashlight(pl.GetFlash())
-	flAim.Rebuild(1280, 720)
+	flFresh := NewFlashlight(pl.GetFlash())
+	flFresh.Rebuild(1280, 720)
 	flHand := NewFlashlight(pl.GetFlash())
 	flHand.Rebuild(1280, 720)
 
-	flAim.UpdateWithAim(camMetrics, 5.0, -2.0, 8.0, -3.0, 0.5)
-	flHand.UpdateWithHand(camMetrics, camMetrics, 5.0, -2.0, 8.0, -3.0, 0.5)
-
-	oxA, oyA, ozA := flAim.ResolveOrigin(5.0, -2.0)
-	oxH, oyH, ozH := flHand.ResolveOrigin(5.0, -2.0)
-	if oxA != oxH || oyA != oyH || ozA != ozH || ozA != 0 {
-		t.Fatalf("first-person origin mismatch: aim=(%v,%v,%v) hand=(%v,%v,%v)", oxA, oyA, ozA, oxH, oyH, ozH)
+	// Legacy fallback before UpdateWithHand uses passed offset at z=0 and computeAim.
+	wantAimX, wantAimY, wantAimZ := flFresh.computeAim(5.0, -2.0, 0.5)
+	oxF, oyF, ozF, axF, ayF, azF := flFresh.Resolve(5.0, -2.0, 0.5)
+	if oxF != 5.0 || oyF != -2.0 || ozF != 0 || axF != wantAimX || ayF != wantAimY || azF != wantAimZ {
+		t.Fatalf("fallback Resolve mismatch: got (%v,%v,%v,%v,%v,%v)", oxF, oyF, ozF, axF, ayF, azF)
 	}
 
-	mA := readMat16(flAim.GetShadowSpacePtr())
-	mH := readMat16(flHand.GetShadowSpacePtr())
-	for i := range 16 {
-		if mA[i] != mH[i] {
-			t.Fatalf("first-person shadow matrix mismatch at %d: %v vs %v", i, mA[i], mH[i])
-		}
+	// When camera == hand (first-person), UpdateWithHand keeps exact origin and z=0 without round-trip drift.
+	flHand.UpdateWithHand(camMetrics, camMetrics, 5.0, -2.0, 8.0, -3.0, 0.5)
+	oxH, oyH, ozH, axH, ayH, azH := flHand.Resolve(5.0, -2.0, 0.5)
+	wantHandX, wantHandY, wantHandZ := flHand.computeAim(8.0, -3.0, 0.5)
+	if oxH != 5.0 || oyH != -2.0 || ozH != 0 || axH != wantHandX || ayH != wantHandY || azH != wantHandZ {
+		t.Fatalf("first-person Resolve mismatch: got (%v,%v,%v,%v,%v,%v)", oxH, oyH, ozH, axH, ayH, azH)
 	}
 
 	// Verify UpdateWithHand and UpdateFromPlayer do not allocate per frame.

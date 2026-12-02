@@ -19,16 +19,14 @@ const (
 // AtmosphereFog stores horizon fog settings for atmospheric rendering.
 // It controls fog color, sun scattering, range, density, and height-based attenuation.
 type AtmosphereFog struct {
-	enabled  bool
-	color    [4]float32
-	sunColor [4]float32
-	options  [4]float32
-	sizes    [4]float32
-
-	end       float32
-	autoStart bool
-	autoEnd   bool
-
+	enabled     bool
+	color       [4]float32
+	sunColor    [4]float32
+	options     [4]float32
+	sizes       [4]float32
+	end         float32
+	autoStart   bool
+	autoEnd     bool
 	colorPtr    *float32
 	sunColorPtr *float32
 	optionsPtr  *float32
@@ -59,14 +57,12 @@ func NewAtmosphereFog() *AtmosphereFog {
 	fog.sunColorPtr = &fog.sunColor[0]
 	fog.optionsPtr = &fog.options[0]
 	fog.sizesPtr = &fog.sizes[0]
+	fog.Update(4096.0)
 	return fog
 }
 
-// ConfigureFromCalibration applies fog settings from cal, using defaults for invalid ranges and ignoring nil input.
+// ConfigureFromCalibration applies fog settings from cal, using defaults for invalid ranges.
 func (f *AtmosphereFog) ConfigureFromCalibration(cal *model.Calibration) {
-	if cal == nil {
-		return
-	}
 	f.enabled = cal.EnableHorizonFog
 	if cal.FogColor[0] > 0 || cal.FogColor[1] > 0 || cal.FogColor[2] > 0 {
 		f.color[0], f.color[1], f.color[2], f.color[3] = float32(cal.FogColor[0]), float32(cal.FogColor[1]), float32(cal.FogColor[2]), 0.0

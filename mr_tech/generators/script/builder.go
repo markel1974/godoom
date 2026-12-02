@@ -48,7 +48,7 @@ func (p *Builder) Build(res common.IResources, id string) (*config.Root, error) 
 	}
 	zp := NewPlayer(0, 0, 0)
 	player := zp.Build()
-	_ = common.NewPlayer(player)
+	player.Object = common.NewPlayer(player)
 
 	cal := config.NewConfigCalibration()
 	cal.AspectRatio = AspectRatio

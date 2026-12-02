@@ -409,7 +409,7 @@ func (q3 *BSPReader) Retrieve() (*config.Root, error) {
 	player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
-	_ = common.NewPlayer(player)
+	player.Object = common.NewPlayer(player)
 	root.Player = player
 
 	return root, nil

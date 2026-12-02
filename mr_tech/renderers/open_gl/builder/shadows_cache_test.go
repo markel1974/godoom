@@ -103,8 +103,8 @@ func TestShadowsEarlyReuseInvalidatesOnMoveDeformAndAnimatedTick(t *testing.T) {
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	animThing := config.NewConfigItem("anim_behind", geometry.XYZ{X: -210, Y: 0, Z: 0}, 0, 10, 0)
 	animThing.Radius, animThing.Height, animThing.GForce = 16, 24, 9.8*50
@@ -286,8 +286,8 @@ func TestShadowsStaticVolumeAssign(t *testing.T) {
 		makeBoxSector("center", 0, 0, 60, 0, 160, matSolid),
 	}
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	crate := config.NewConfigItem("crate", geometry.XYZ{X: 20, Y: 0, Z: 0}, 0, 10, 0)
 	crate.Radius, crate.Height, crate.GForce = 16, 24, 9.8*50
@@ -507,12 +507,12 @@ func TestShadowsRoomTileReusedAcrossIdleBobbingAndTexelSnap(t *testing.T) {
 	matSolid := config.NewConfigMaterial("solid", []string{"ROOM_BOB"}, config.MaterialKindSolid)
 	secs := []*config.Sector{makeBoxSector("room", 0, 0, 200, 0, 160, matSolid)}
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
 	p.Flash.Intensity = 0
 	p.Bobbing.IdleAmpX = 0.9
 	p.Bobbing.IdleAmpY = 0.9
 	p.Bobbing.IdleDrift = 3.0
+	p.Object = common.NewPlayer(p)
 
 	root := config.NewConfigRoot(calCfg, secs, p, nil, geometry.XYZ{X: 1, Y: 1, Z: 1}, texH)
 	en := engine.NewEngine()

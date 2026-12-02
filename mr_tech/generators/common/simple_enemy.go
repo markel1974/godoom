@@ -35,19 +35,15 @@ func framesToSeconds(frames int) float64 {
 // Enemy represents an entity with various states, animations, health, and timers for interaction and combat behavior.
 type Enemy struct {
 	*config.Thing
-	state   EnemyState
-	actions *config.Actions
-	//activeAnimation         config.EnemyState
+	state           EnemyState
+	actions         *config.Actions
 	health          float64
 	shootCooldown   float64
 	shotIntervalMin float64
 	painTimer       float64
 	shootTimer      float64
-	//actions                 *config.Actions
-	//lastAnimation           []int
-	self       config.IThingConfig
-	animations *SimpleAnimation
-	//animationDurationFrames int
+	self            config.IThingConfig
+	animations      *SimpleAnimation
 }
 
 // NewEnemy initializes and returns a new Enemy instance with default state, health, and animations.
@@ -62,19 +58,13 @@ func NewEnemyFromConfig(thingCfg *config.Thing) *Enemy {
 		shotIntervalMax = 4
 	)
 	e := &Enemy{
-		Thing:   thingCfg,
-		state:   EnemyStateUnknown,
-		actions: thingCfg.Actions,
-		//activeAnimation: config.EnemyStateUnknown,
+		Thing:           thingCfg,
+		state:           EnemyStateUnknown,
+		actions:         thingCfg.Actions,
 		health:          100,
 		shotIntervalMin: float64(rand.Intn(shotIntervalMax-shotIntervalMin+1) + shotIntervalMin),
 		animations:      nil,
-		//lastAnimation:   make([]int, config.EnemyStateLast),
-		//actions:         thingCfg.Actions,
 	}
-	//for i := range e.lastAnimation {
-	//	e.lastAnimation[i] = -1
-	//}
 	thingCfg.OnBind = e.OnBind
 	thingCfg.OnThinking = e.OnThinking
 	thingCfg.OnCollision = e.OnCollision
@@ -93,9 +83,6 @@ func (e *Enemy) OnCollision(other config.IThingConfig, impactEnergy float64) {
 	if e.state == EnemyStateDead {
 		return
 	}
-	//selfEntity := e.self.GetEntity()
-	//impactEnergy := selfEntity.ComputeKineticImpact(other.GetEntity())
-	//fmt.Println("impact energy:", impactEnergy)
 	const painfulEnergy = 10.0
 	if impactEnergy >= painfulEnergy {
 		e.handleHit()
@@ -228,9 +215,7 @@ func (e *Enemy) doShoot(self config.IThingConfig, selfX, selfY, selfZ, dz, angle
 	spawnY := selfY + math.Sin(angle)*weaponForward
 	spawnZ := selfZ + entity.GetDepth()*0.5
 	spawnPos := geometry.XYZ{X: spawnX, Y: spawnY, Z: spawnZ}
-	// dz deve essere: quota bersaglio - quota spawn
 	aimPitch := math.Atan2(dz, playerDist2d)
-	// Stessa convenzione del player: pitch positivo = verso il basso
 	pitchRad := -aimPitch
 	dirX := math.Cos(angle) * math.Cos(pitchRad)
 	dirY := math.Sin(angle) * math.Cos(pitchRad)

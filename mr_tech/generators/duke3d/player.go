@@ -26,7 +26,6 @@ func NewPlayer(posX, posY, angle float64) *Player {
 func (p *Player) Build() *config.Player {
 	playerPos := geometry.XYZ{X: p.posX, Y: p.posY, Z: 0}
 	player := config.NewConfigPlayer(playerPos, p.angle, PlayerMass, PlayerSpeed, PlayerRadius, PlayerHeight)
-	_ = common.NewPlayer(player)
 	player.GForce = GForce
 	player.JumpForce = JumpForce
 	player.Impulse = 0.1 //mod
@@ -54,6 +53,8 @@ func (p *Player) Build() *config.Player {
 	player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
+
+	player.Object = common.NewPlayer(player)
 
 	return player
 }

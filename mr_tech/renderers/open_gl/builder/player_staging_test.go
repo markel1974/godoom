@@ -122,10 +122,11 @@ func TestPushQThingsAlwaysStagesPlayerWhenOccludedOrOutsideFrustum(t *testing.T)
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 4}, 0.0, 40, 1800, 2.5, 66.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
 	p.JumpForce = p.GForce * 8
 	p.Impulse = 0.13
+
+	p.Object = common.NewPlayer(p)
 
 	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, scale, texH)
 	en := engine.NewEngine()
@@ -205,7 +206,7 @@ func TestPlayerBobbingAndLandingBounceActiveThroughCoordinator(t *testing.T) {
 
 	// Start player high above floor so landing triggers vertical spring bounce, then walk for head bobbing.
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 150}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
+
 	p.GForce = 9.8 * 50
 	p.JumpForce = p.GForce * 8
 	p.Impulse = 0.13
@@ -218,6 +219,8 @@ func TestPlayerBobbingAndLandingBounceActiveThroughCoordinator(t *testing.T) {
 	p.Bobbing.ImpactScale = 0.02
 	p.Bobbing.SpringTension = 0.20
 	p.Bobbing.SpringDamping = 0.80
+
+	p.Object = common.NewPlayer(p)
 
 	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, scale, texH)
 	en := engine.NewEngine()

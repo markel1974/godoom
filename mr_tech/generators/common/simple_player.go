@@ -32,11 +32,7 @@ func NewPlayer(cfg *config.Player) *Player {
 func (e *Player) OnBind(self config.IThingConfig) {
 	e.self = self
 	e.animation = NewSimpleAnimation(self, e.actions)
-	if e.animation.HasState(config.EnemyStateWalk) {
-		e.animation.SetState(config.EnemyStateWalk)
-	} else {
-		e.animation.SetState(config.EnemyStateRun)
-	}
+	e.animation.SetState(config.EnemyStateWalk)
 }
 
 // OnCollision handles collision events between the player and another object, identified by their configurations.
@@ -60,8 +56,38 @@ func (e *Player) OnImpact(other config.IThingConfig, id string, force, closestDi
 	fmt.Println("Player IMPACT!!!!")
 }
 
+func (e *Player) GetState() config.EnemyState {
+	return e.animation.GetState()
+}
+
 // SetState updates the player's animation to the specified state.
 func (e *Player) SetState(state config.EnemyState) {
+	if state == config.EnemyStateWalk {
+		if e.animation.HasState(config.EnemyStateWalk) {
+			e.animation.SetState(config.EnemyStateWalk)
+			return
+		}
+		e.animation.SetState(config.EnemyStateRun)
+		return
+	}
+
+	if state == config.EnemyStateIdle {
+		if e.animation.HasState(config.EnemyStateIdle) {
+			e.animation.SetState(config.EnemyStateIdle)
+			return
+		}
+		e.animation.SetState(config.EnemyStateMelee)
+		return
+	}
+
+	if state == config.EnemyStateShoot {
+		if e.animation.HasState(config.EnemyStateShoot) {
+			e.animation.SetState(config.EnemyStateShoot)
+			return
+		}
+		e.animation.SetState(config.EnemyStateMelee)
+		return
+	}
 	e.animation.SetState(state)
 }
 

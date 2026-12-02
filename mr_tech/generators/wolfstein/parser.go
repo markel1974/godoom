@@ -198,9 +198,6 @@ func (wp *Parser) Parse(texProvider *Textures, width int, height int, md []uint1
 
 	p := NewPlayer(playerPos.X, playerPos.Y, 0)
 	player := p.Build()
-	//player := config.NewConfigPlayer(playerPos, 0, 60, 900, 20, playerHeight)
-	root.Player = player
-	_ = common.NewPlayer(root.Player)
 
 	player.GForce = GForce
 	player.JumpForce = 1800
@@ -226,6 +223,11 @@ func (wp *Parser) Parse(texProvider *Textures, width int, height int, md []uint1
 	player.Bobbing.SpringTension = 0.20 // Molla più rigida (ritorno rapido)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
+
+	player.Object = common.NewPlayer(root.Player)
+
+	root.Player = player
+
 	return root, nil
 }
 

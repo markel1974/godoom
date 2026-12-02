@@ -374,7 +374,7 @@ func (b *Things) threedoToThing(fileName string, kind config.ThingType, pos geom
 // buildPlayer initializes and returns a configured Player instance with specified position and predefined attributes.
 func (b *Things) createPlayer(pos geometry.XYZ) *config.Player {
 	player := config.NewConfigPlayer(pos, 1.0, playerMass, playerSpeed, playerRadius, playerHeight)
-	_ = common.NewPlayer(player)
+
 	player.JumpForce = JumpForce
 	player.GForce = GForce
 	player.Impulse = 0.13 //mod
@@ -402,6 +402,8 @@ func (b *Things) createPlayer(pos geometry.XYZ) *config.Player {
 	player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
+
+	player.Object = common.NewPlayer(player)
 
 	return player
 }

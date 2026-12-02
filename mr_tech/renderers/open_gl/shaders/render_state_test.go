@@ -860,7 +860,7 @@ func makeRotatedViewMatrix(t *testing.T) *engine.ViewMatrix {
 		}(),
 	}
 	p := config.NewConfigPlayer(geometry.XYZ{X: 15, Y: 25, Z: 40}, 0.75, 40, 1800, 2.5, 66.0)
-	_ = common.NewPlayer(p)
+	p.Object = common.NewPlayer(p)
 	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, geometry.XYZ{X: 1, Y: 1, Z: 1}, texH)
 	en := engine.NewEngine()
 	if err := en.Setup(root); err != nil {

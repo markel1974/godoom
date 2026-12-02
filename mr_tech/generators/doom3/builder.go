@@ -316,7 +316,7 @@ func (br *Builder) createPlayer(playerPos geometry.XYZ, playerAngle float64) *co
 	player.Bobbing.IdleAmpY = 0.9  //mod 0.9
 	player.Bobbing.IdleDrift = 3.0 //2.0 - 0.01
 
-	_ = common.NewPlayer(player)
+	player.Object = common.NewPlayer(player)
 
 	return player
 }

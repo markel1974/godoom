@@ -88,7 +88,7 @@ func TestShadowsBuilderUsesSunCSMTilesWhenEnabled(t *testing.T) {
 		makeBoxSector("street", 0, 0, 400, 0, 180, matSolid),
 	}
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0, 40, 1800, 16, 60)
-	_ = common.NewPlayer(p)
+	p.Object = common.NewPlayer(p)
 
 	crate := config.NewConfigItem("car", geometry.XYZ{X: 120, Y: 10, Z: 0}, 0, 10, 0)
 	crate.Radius, crate.Height, crate.GForce = 16, 24, 9.8*50

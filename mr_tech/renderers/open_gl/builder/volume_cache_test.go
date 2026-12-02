@@ -168,8 +168,8 @@ func TestBuilderVolumeStaticCacheAnimInvalidationAndThingCache(t *testing.T) {
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	itemCfg := config.NewConfigItem("medikit", geometry.XYZ{X: 120, Y: 0, Z: 20}, 0, 10, 0)
 	itemCfg.Radius = 16
@@ -478,8 +478,8 @@ func TestBuilderVolumeRigidInstancingAndTransparentSorting(t *testing.T) {
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	// Measure player-only HUD/streaming vertex count first so we prove walls and rigid props add 0 streaming verts.
 	baseRoot := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, scale, texH)
@@ -500,8 +500,8 @@ func TestBuilderVolumeRigidInstancingAndTransparentSorting(t *testing.T) {
 	baseStreamVerts := baseBv.GetStreamingVertexCount()
 
 	p2 := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p2)
 	p2.GForce = 9.8 * 50
+	p2.Object = common.NewPlayer(p2)
 
 	crateA := config.NewConfigItem("crate_a", geometry.XYZ{X: 160, Y: -24, Z: 0}, 0, 10, 0)
 	crateA.Radius = 16
@@ -624,8 +624,8 @@ func TestBuilderVolumeStaticAtlasCoalescesVolumesAndDetachesDirty(t *testing.T) 
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, scale, texH)
 	en := engine.NewEngine()
@@ -811,8 +811,8 @@ func TestBuilderVolumeStreamingUsesChunkedStaticAtlas(t *testing.T) {
 		makeBoxSector("3", 1700, 120, 40, 0, 160, matWall),
 	}
 	p := config.NewConfigPlayer(geometry.XYZ{X: 100, Y: 120, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	root := config.NewConfigRoot(cal, secs, p, nil, geometry.XYZ{X: 1, Y: 1, Z: 1}, texH)
 	en := engine.NewEngine()
@@ -927,8 +927,8 @@ func TestPerLightShadowFrustumCullingIncludesOffCameraCastersAndCachesTiles(t *t
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	crateFront := config.NewConfigItem("crate_front", geometry.XYZ{X: 210, Y: 0, Z: 0}, 0, 10, 0)
 	crateFront.Radius, crateFront.Height, crateFront.GForce = 16, 24, 9.8*50
@@ -1133,8 +1133,8 @@ func TestComputeShadowsSkipsRedundantInstUploadAndOrphansOnMove(t *testing.T) {
 
 	secs := []*config.Sector{makeBoxSector("room", 0, 0, 400, 0, 160, matSolid)}
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	crateModel := makeRigidCrateModel(matCrate)
 	crateA := config.NewConfigItem("crate_a", geometry.XYZ{X: 160, Y: -20, Z: 0}, 0, 10, 0)
@@ -1268,8 +1268,8 @@ func TestBuilderVolumeNilGuardsAndHWOcclusion(t *testing.T) {
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, scale, texH)
 	en := engine.NewEngine()
@@ -1352,8 +1352,8 @@ func TestOffCameraResolveMeshDetachesStaticAtlasInvalidatesReuse(t *testing.T) {
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	root := config.NewConfigRoot(cal, []*config.Sector{sec}, p, nil, scale, texH)
 	en := engine.NewEngine()

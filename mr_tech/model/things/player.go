@@ -123,17 +123,23 @@ func (pr *Player) SetWeapon(weapon *Weapon) {
 
 // Jump attempts to make the enemy leap with the given horizontal movement and vertical scaling, reporting success.
 func (pr *Player) Jump(leapX float64, leapY float64, zFactor float64) bool {
-	return pr.Base.Jump(pr, leapX, leapY, zFactor)
+	if pr.Base.Jump(pr, leapX, leapY, zFactor) {
+		pr.cfg.Object.SetState(config.EnemyStateJump)
+		return true
+	}
+	return false
 }
 
 // FireHitscan performs a raycast to detect the first intersecting object within a specified direction and range.
 func (pr *Player) FireHitscan(id string, pos geometry.XYZ, force float64, dirX, dirY, dirZ float64) {
 	pr.Base.FireHitscan(pr, id, pos, force, dirX, dirY, dirZ)
+	pr.cfg.Object.SetState(config.EnemyStateAttack)
 }
 
 // LaunchObject spawns a bullet at the specified position, angle, and pitch using predefined physical parameters.
 func (pr *Player) LaunchObject(throwableIndex int, onCollision config.CollisionFunc, onImpact config.ImpactFunc, pos geometry.XYZ, angle, pitch, speed float64) {
 	pr.things.CreateThrowable(pr, throwableIndex, onCollision, onImpact, pr.GetLocation(), pos, angle, pitch, speed)
+	pr.cfg.Object.SetState(config.EnemyStateAttack)
 }
 
 // PostMessage sends the provided ThingEvent to the Player's inbox channel for processing.
@@ -243,6 +249,10 @@ func (pr *Player) Move(impulse float64, up, down, left, right bool) {
 		dirX := fx / mag
 		dirY := fy / mag
 		pr.MoveTowards(dirX, dirY, pr.maxSpeed*impulse, pr.maxSpeed)
+
+		pr.cfg.Object.SetState(config.EnemyStateWalk)
+	} else {
+		pr.cfg.Object.SetState(config.EnemyStateIdle)
 	}
 }
 
@@ -264,10 +274,12 @@ func (pr *Player) SetDucking() {
 	pr.ducking = !pr.ducking
 	if pr.ducking {
 		entity.SetSize(entity.GetWidth(), entity.GetHeight(), entity.GetDepth()*0.5)
+		pr.cfg.Object.SetState(config.EnemyStateKneel)
 		//p.pos.Z -= p.entity.GetDepth() * 0.25
 	} else {
 		//p.pos.Z += p.entity.GetDepth() * 0.25
 		entity.SetSize(entity.GetWidth(), entity.GetHeight(), entity.GetDepth()*2.0)
+		pr.cfg.Object.SetState(config.EnemyStateIdle)
 	}
 }
 
@@ -345,6 +357,7 @@ func (pr *Player) StageThinking(playerX float64, playerY float64, playerZ float6
 	//
 }
 
+// afterApply updates post-physics player state, including landing bobbing response and weapon timing.
 func (pr *Player) afterApply() {
 	entity := pr.GetEntity()
 	// Trigger: Atterraggio rilevato dal solver
@@ -354,23 +367,21 @@ func (pr *Player) afterApply() {
 		pr.bobbing.InjectVerticalImpulse(pr.preImpactVz)
 	}
 	dt := entity.GetDt()
-	pr.bobbing.Compute(dt, pr.maxSpeed, entity.GetVx(), entity.GetVy())
+	vX, vY := entity.GetVx(), entity.GetVy()
+	pr.bobbing.Compute(dt, pr.maxSpeed, vX, vY)
 	if pr.weapon != nil {
 		pr.weapon.Update(dt)
+	}
+	if math.Abs(vX) <= 50 && math.Abs(vY) <= 50 {
+		if pr.cfg.Object.GetState() == config.EnemyStateRun || pr.cfg.Object.GetState() == config.EnemyStateWalk {
+			pr.cfg.Object.SetState(config.EnemyStateIdle)
+		}
 	}
 }
 
 // StageApply processes the physics-related updates for the entity, including ground detection and velocity adjustments.
 func (pr *Player) StageApply() {
 	pr.Base.StageApply()
-}
-
-// getEyeHeight computes the eye height of the player by considering their base height and ducking state.
-func (pr *Player) getEyeHeight(ent *rigid_body.Entity) float64 {
-	if pr.ducking {
-		return ent.GetDepth() * 0.25
-	}
-	return ent.GetDepth() * 0.80
 }
 
 // Throw creates and spawns a projectile at a position based on the player's orientation and camera position.
@@ -383,6 +394,7 @@ func (pr *Player) Throw(throwableIndex int, speed float64) {
 	spawnZ := camZ - (pr.getEyeHeight(entity) * 0.5)
 	spawnPos := geometry.XYZ{X: spawnX, Y: spawnY, Z: spawnZ}
 	pr.LaunchObject(throwableIndex, pr.onCollision, pr.onImpact, spawnPos, pr.angle, -pr.pitch, speed)
+	pr.cfg.Object.SetState(config.EnemyStateShoot)
 }
 
 // Fire triggers a hitscan shot aligned with the active camera reticle target (when resolved) or along player look.
@@ -399,10 +411,12 @@ func (pr *Player) Fire(id string) bool {
 	if target, ok := pr.aimResolver(); ok {
 		dirX, dirY, dirZ := pr.aimDirTo(spawnPos, target)
 		pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
+		pr.cfg.Object.SetState(config.EnemyStateShoot)
 		return true
 	}
 	dirX, dirY, dirZ := pr.forwardAimDir()
 	pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
+	pr.cfg.Object.SetState(config.EnemyStateShoot)
 	return true
 }
 
@@ -419,23 +433,6 @@ func (pr *Player) FireAt(id string, target geometry.XYZ) bool {
 	dirX, dirY, dirZ := pr.aimDirTo(spawnPos, target)
 	pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
 	return true
-}
-
-func (pr *Player) forwardAimDir() (float64, float64, float64) {
-	pitchRad := -pr.pitch
-	return pr.angleCos * math.Cos(pitchRad), pr.angleSin * math.Cos(pitchRad), math.Sin(pitchRad)
-}
-
-func (pr *Player) aimDirTo(origin, target geometry.XYZ) (float64, float64, float64) {
-	dx := target.X - origin.X
-	dy := target.Y - origin.Y
-	dz := target.Z - origin.Z
-	distSq := dx*dx + dy*dy + dz*dz
-	if distSq > 1e-8 {
-		invDist := 1.0 / math.Sqrt(distSq)
-		return dx * invDist, dy * invDist, dz * invDist
-	}
-	return pr.forwardAimDir()
 }
 
 // Reload initiates a reload of the player's weapon.
@@ -505,4 +502,31 @@ func (pr *Player) Use() bool {
 		return act.Activate(pr)
 	}
 	return false
+}
+
+// getEyeHeight computes the eye height of the player by considering their base height and ducking state.
+func (pr *Player) getEyeHeight(ent *rigid_body.Entity) float64 {
+	if pr.ducking {
+		return ent.GetDepth() * 0.25
+	}
+	return ent.GetDepth() * 0.80
+}
+
+// aimDirTo returns the normalized direction from origin to target, or the player's forward aim if too close.
+func (pr *Player) aimDirTo(origin, target geometry.XYZ) (float64, float64, float64) {
+	dx := target.X - origin.X
+	dy := target.Y - origin.Y
+	dz := target.Z - origin.Z
+	distSq := dx*dx + dy*dy + dz*dz
+	if distSq > 1e-8 {
+		invDist := 1.0 / math.Sqrt(distSq)
+		return dx * invDist, dy * invDist, dz * invDist
+	}
+	return pr.forwardAimDir()
+}
+
+// forwardAimDir returns the player's normalized forward aim direction from current yaw and pitch.
+func (pr *Player) forwardAimDir() (float64, float64, float64) {
+	pitchRad := -pr.pitch
+	return pr.angleCos * math.Cos(pitchRad), pr.angleSin * math.Cos(pitchRad), math.Sin(pitchRad)
 }

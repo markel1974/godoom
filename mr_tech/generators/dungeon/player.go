@@ -26,7 +26,7 @@ func NewPlayer(posX, posY, angle float64) *Player {
 func (p *Player) Build() *config.Player {
 	playerPos := geometry.XYZ{X: p.posX, Y: p.posY, Z: 0}
 	player := config.NewConfigPlayer(playerPos, 0, PlayerMass, PlayerSpeed, PlayerRadius, PlayerHeight)
-	_ = common.NewPlayer(player)
+	player.Object = common.NewPlayer(player)
 	player.GForce = GForce
 	player.JumpForce = JumpForce
 	player.Impulse = 0.1 //mod

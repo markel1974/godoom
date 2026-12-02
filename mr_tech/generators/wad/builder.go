@@ -386,7 +386,7 @@ func (bld *Builder) buildPlayer(level *Level) *config.Player {
 	}
 
 	player := config.NewConfigPlayer(geometry.XYZ{X: pX, Y: pY, Z: 0}, pAngle, playerMass, playerSpeed, playerRadius, playerHeight)
-	_ = common.NewPlayer(player)
+
 	player.GForce = GForce
 	player.JumpForce = GForce * 8
 	player.Impulse = 0.13 //mod
@@ -416,6 +416,8 @@ func (bld *Builder) buildPlayer(level *Level) *config.Player {
 	player.Bobbing.SpringTension = 0.20 // Molla più rigida (ritorno rapido)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
+
+	player.Object = common.NewPlayer(player)
 
 	return player
 }

@@ -4,9 +4,18 @@ import (
 	"github.com/markel1974/godoom/mr_tech/geometry"
 )
 
+type IPlayer interface {
+	GetState() EnemyState
+
+	SetState(state EnemyState)
+
+	HasState(state EnemyState) bool
+}
+
 // Player represents a specialized game entity with inherited attributes and behaviors from the Thing type.
 type Player struct {
 	*Thing
+	Object          IPlayer
 	Bobbing         *Bobbing `json:"bobbing"`
 	Flash           *Flash   `json:"flash"`
 	DefaultWeaponId string   `json:"defaultWeaponId"`

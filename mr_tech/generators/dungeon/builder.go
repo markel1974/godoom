@@ -180,7 +180,7 @@ func (b *Builder) createCube(x float64, y float64, max float64, floor float64, c
 func (b *Builder) generateSimple(t *Textures, maxX int, maxY int) (*config.Root, error) {
 	p := NewPlayer(0, 0, 0)
 	player2 := p.Build()
-	_ = common.NewPlayer(player2)
+	player2.Object = common.NewPlayer(player2)
 	cal := config.NewConfigCalibration()
 	cal.AspectRatio = AspectRatio
 
@@ -216,7 +216,7 @@ func (b *Builder) generateSimple(t *Textures, maxX int, maxY int) (*config.Root,
 func (b *Builder) generateDungeon(t *Textures, gridWidth int, gridHeight int, cellSize float64) (*config.Root, error) {
 	p := NewPlayer(0, 0, 0)
 	player := p.Build()
-	_ = common.NewPlayer(player)
+	player.Object = common.NewPlayer(player)
 	cal := config.NewConfigCalibration()
 	cal.AspectRatio = AspectRatio
 

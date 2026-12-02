@@ -455,7 +455,7 @@ func (q2 *BSPReader) Retrieve() (*config.Root, error) {
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
 
-	_ = common.NewPlayer(player)
+	player.Object = common.NewPlayer(player)
 
 	root.Player = player
 

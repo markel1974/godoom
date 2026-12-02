@@ -71,8 +71,8 @@ func setupShadowBenchScene(b *testing.B, crateCount int) (*benchShadowCtx, *engi
 	}
 
 	p := config.NewConfigPlayer(geometry.XYZ{X: 0, Y: 0, Z: 20}, 0.0, 40, 1800, 16.0, 60.0)
-	_ = common.NewPlayer(p)
 	p.GForce = 9.8 * 50
+	p.Object = common.NewPlayer(p)
 
 	var ths []*config.Thing
 	crateModel := makeRigidCrateModel(matCrate)

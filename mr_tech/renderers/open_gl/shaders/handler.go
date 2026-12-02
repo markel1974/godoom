@@ -242,7 +242,7 @@ func (h *Handler) UpdateSunAndFog(scaleX, scaleY float32, fs IFrameLights) {
 	zNear := h.mapMetrics.GetRoomZNear()
 	zFar := h.mapMetrics.GetRoomZFar()
 	h.sunCSM.Update(h.mapMetrics, scaleX, scaleY, zNear, zFar)
-	h.atmosphereFog.UpdateZFar(zFar)
+	h.atmosphereFog.Update(zFar)
 }
 
 // SetSunEnabled toggles outdoor Sun + CSM shadow rendering and invalidates stale shadow atlas tiles.

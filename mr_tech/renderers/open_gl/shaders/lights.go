@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	lightsDoubleBuffer = 2
+	lightsRingBuffers = 3
 
 	// Clustered forward 3D grid dimensions (16x9x16 = 2304 clusters).
 	ClusterGridX = 16
@@ -72,7 +72,8 @@ type Lights struct {
 	ctx                api.IContext
 	prg                uint32
 	table              [LightLocLast]int32
-	uboLights          [lightsDoubleBuffer]uint32
+	uboLights          [lightsRingBuffers]uint32
+	uboCap             int
 	viewLights         []float32
 	viewLightsPtr      unsafe.Pointer
 	frameIdx           int
@@ -140,12 +141,13 @@ func (s *Lights) Setup(h *Handler) error {
 // Init initializes the UBO and clustered forward lookup texture resources.
 func (s *Lights) Init() error {
 	size := 1024 * int(s.stride)
+	s.uboCap = size
 
-	s.ctx.GenBuffers(lightsDoubleBuffer, &s.uboLights[0])
+	s.ctx.GenBuffers(lightsRingBuffers, &s.uboLights[0])
 
-	for i := range lightsDoubleBuffer {
+	for i := range lightsRingBuffers {
 		s.ctx.BindBuffer(api.UNIFORM_BUFFER, s.uboLights[i])
-		s.ctx.BufferData(api.UNIFORM_BUFFER, size, s.ctx.Ptr(nil), api.DYNAMIC_DRAW)
+		s.ctx.BufferData(api.UNIFORM_BUFFER, size, nil, api.DYNAMIC_DRAW)
 	}
 
 	s.ctx.BindBuffer(api.UNIFORM_BUFFER, 0)
@@ -191,7 +193,7 @@ func (s *Lights) Compile(_ IAssets) error {
 // inverse falloff into spot_params.zw, and uploads the inactive UBO buffer cleanly.
 func (s *Lights) Prepare(frameLights unsafe.Pointer, lightSize int32, numLights int32) {
 	s.activeLights = numLights
-	s.frameIdx = (s.frameIdx + 1) % lightsDoubleBuffer
+	s.frameIdx = (s.frameIdx + 1) % lightsRingBuffers
 	s.clustersReady = false
 	if numLights <= 0 || frameLights == nil {
 		s.activeLights = 0
@@ -351,6 +353,10 @@ func (s *Lights) Prepare(frameLights unsafe.Pointer, lightSize int32, numLights 
 	}
 
 	s.ctx.BindBuffer(api.UNIFORM_BUFFER, s.uboLights[s.frameIdx])
+	if uploadBytes > s.uboCap {
+		s.uboCap = max(uploadBytes*2, 1024*int(s.stride))
+	}
+	s.ctx.BufferData(api.UNIFORM_BUFFER, s.uboCap, nil, api.DYNAMIC_DRAW)
 	// Scrittura asincrona sull'UBO inattivo
 	s.ctx.BufferSubData(api.UNIFORM_BUFFER, 0, uploadBytes, s.viewLightsPtr)
 	s.ctx.BindBuffer(api.UNIFORM_BUFFER, 0)

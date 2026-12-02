@@ -18,7 +18,7 @@ import (
 type MainLoc int
 
 const (
-	mainDoubleBuffer = 2
+	mainRingBuffers = 3
 
 	uboBindingLights       = 0
 	uboBindingPerFrame     = 1
@@ -90,11 +90,11 @@ type Main struct {
 	cutoutPrg           mainProgram
 	zPrepassSolid       zPrepassProgram
 	zPrepassCutout      zPrepassProgram
-	mainVAO             [mainDoubleBuffer]uint32
-	mainVBO             [mainDoubleBuffer]uint32
-	mainEBO             [mainDoubleBuffer]uint32
-	uboPerFrame         [mainDoubleBuffer]uint32
-	uboShadowLights     [mainDoubleBuffer]uint32
+	mainVAO             [mainRingBuffers]uint32
+	mainVBO             [mainRingBuffers]uint32
+	mainEBO             [mainRingBuffers]uint32
+	uboPerFrame         [mainRingBuffers]uint32
+	uboShadowLights     [mainRingBuffers]uint32
 	perFrameBuf         []uint32
 	perFramePtr         unsafe.Pointer
 	shadowLightsBuf     []uint32
@@ -105,14 +105,14 @@ type Main struct {
 	perFrameFlashX      float32
 	perFrameFlashY      float32
 	perFrameFlashSens   float32
-	vboBytesCap         [mainDoubleBuffer]int
-	eboBytesCap         [mainDoubleBuffer]int
-	vboStaticGen        [mainDoubleBuffer]uint64
-	vboStaticBytes      [mainDoubleBuffer]int
-	vboFrameGen         [mainDoubleBuffer]uint64
-	eboStaticGen        [mainDoubleBuffer]uint64
-	eboStaticBytes      [mainDoubleBuffer]int
-	eboFrameGen         [mainDoubleBuffer]uint64
+	vboBytesCap         [mainRingBuffers]int
+	eboBytesCap         [mainRingBuffers]int
+	vboStaticGen        [mainRingBuffers]uint64
+	vboStaticBytes      [mainRingBuffers]int
+	vboFrameGen         [mainRingBuffers]uint64
+	eboStaticGen        [mainRingBuffers]uint64
+	eboStaticBytes      [mainRingBuffers]int
+	eboFrameGen         [mainRingBuffers]uint64
 	frameIdx            int
 	emissiveIntensity   float32
 	stride              int32
@@ -210,13 +210,13 @@ func (s *Main) Init() error {
 	vboBytesSize := 131072 * int(s.stride)
 	eboBytesSize := 262144 * 4
 
-	s.ctx.GenVertexArrays(mainDoubleBuffer, &s.mainVAO[0])
-	s.ctx.GenBuffers(mainDoubleBuffer, &s.mainVBO[0])
-	s.ctx.GenBuffers(mainDoubleBuffer, &s.mainEBO[0])
-	s.ctx.GenBuffers(mainDoubleBuffer, &s.uboPerFrame[0])
-	s.ctx.GenBuffers(mainDoubleBuffer, &s.uboShadowLights[0])
+	s.ctx.GenVertexArrays(mainRingBuffers, &s.mainVAO[0])
+	s.ctx.GenBuffers(mainRingBuffers, &s.mainVBO[0])
+	s.ctx.GenBuffers(mainRingBuffers, &s.mainEBO[0])
+	s.ctx.GenBuffers(mainRingBuffers, &s.uboPerFrame[0])
+	s.ctx.GenBuffers(mainRingBuffers, &s.uboShadowLights[0])
 
-	for i := 0; i < mainDoubleBuffer; i++ {
+	for i := 0; i < mainRingBuffers; i++ {
 		s.vboBytesCap[i] = vboBytesSize
 		s.eboBytesCap[i] = eboBytesSize
 
@@ -418,73 +418,75 @@ func (s *Main) compileZPrepassProgram(dst *zPrepassProgram, progName, vertID str
 	return nil
 }
 
-// PrepareFrame uploads vertices and indices into the active double-buffered VAO/VBO/EBO, skipping unchanged static prefixes or identical frames.
+// PrepareFrame uploads vertices and indices into the active triple-buffered VAO/VBO/EBO,
+// skipping identical frames, preserving unchanged non-empty static prefixes, and orphaning on full uploads from offset 0.
 func (s *Main) PrepareFrame(vPtr unsafe.Pointer, vSize int, staticVertBytes int, iPtr unsafe.Pointer, iSize int, staticIdxBytes int, staticGen uint64, frameGen uint64) {
-	idx := (s.frameIdx + 1) % mainDoubleBuffer
+	idx := (s.frameIdx + 1) % mainRingBuffers
 	s.frameIdx = idx
 	s.perFrameReady = false
 
 	s.ctx.BindVertexArray(s.mainVAO[idx])
-
-	s.ctx.BindBuffer(api.ARRAY_BUFFER, s.mainVBO[idx])
-	if vSize > s.vboBytesCap[idx] {
-		newCap := vSize * 2
-		s.ctx.BufferData(api.ARRAY_BUFFER, newCap, nil, api.DYNAMIC_DRAW)
-		s.vboBytesCap[idx] = newCap
-		s.vboStaticGen[idx] = 0
-		s.vboStaticBytes[idx] = 0
-		s.vboFrameGen[idx] = 0
-	}
-	if vSize > 0 {
-		if frameGen != 0 && s.vboFrameGen[idx] == frameGen {
-			// Entire vertex buffer in this double-buffer slot is already current.
-		} else if staticGen != 0 && s.vboStaticGen[idx] == staticGen && s.vboStaticBytes[idx] == staticVertBytes && staticVertBytes <= vSize {
-			if dynBytes := vSize - staticVertBytes; dynBytes > 0 {
-				s.ctx.BufferSubData(api.ARRAY_BUFFER, staticVertBytes, dynBytes, unsafe.Add(vPtr, staticVertBytes))
-			}
-			s.vboFrameGen[idx] = frameGen
-		} else {
-			s.ctx.BufferSubData(api.ARRAY_BUFFER, 0, vSize, vPtr)
-			s.vboStaticGen[idx] = staticGen
-			s.vboStaticBytes[idx] = staticVertBytes
-			s.vboFrameGen[idx] = frameGen
-		}
-	} else {
-		s.vboStaticGen[idx] = 0
-		s.vboStaticBytes[idx] = 0
-		s.vboFrameGen[idx] = frameGen
-	}
-
-	s.ctx.BindBuffer(api.ELEMENT_ARRAY_BUFFER, s.mainEBO[idx])
-	if iSize > s.eboBytesCap[idx] {
-		newCap := iSize * 2
-		s.ctx.BufferData(api.ELEMENT_ARRAY_BUFFER, newCap, nil, api.DYNAMIC_DRAW)
-		s.eboBytesCap[idx] = newCap
-		s.eboStaticGen[idx] = 0
-		s.eboStaticBytes[idx] = 0
-		s.eboFrameGen[idx] = 0
-	}
-	if iSize > 0 {
-		if frameGen != 0 && s.eboFrameGen[idx] == frameGen {
-			// Entire index buffer in this double-buffer slot is already current.
-		} else if staticGen != 0 && s.eboStaticGen[idx] == staticGen && s.eboStaticBytes[idx] == staticIdxBytes && staticIdxBytes <= iSize {
-			if dynBytes := iSize - staticIdxBytes; dynBytes > 0 {
-				s.ctx.BufferSubData(api.ELEMENT_ARRAY_BUFFER, staticIdxBytes, dynBytes, unsafe.Add(iPtr, staticIdxBytes))
-			}
-			s.eboFrameGen[idx] = frameGen
-		} else {
-			s.ctx.BufferSubData(api.ELEMENT_ARRAY_BUFFER, 0, iSize, iPtr)
-			s.eboStaticGen[idx] = staticGen
-			s.eboStaticBytes[idx] = staticIdxBytes
-			s.eboFrameGen[idx] = frameGen
-		}
-	} else {
-		s.eboStaticGen[idx] = 0
-		s.eboStaticBytes[idx] = 0
-		s.eboFrameGen[idx] = frameGen
-	}
-
+	s.uploadStreamBuffer(
+		api.ARRAY_BUFFER, s.mainVBO[idx],
+		&s.vboBytesCap[idx], &s.vboStaticGen[idx], &s.vboStaticBytes[idx], &s.vboFrameGen[idx],
+		vPtr, vSize, staticVertBytes, staticGen, frameGen,
+	)
+	s.uploadStreamBuffer(
+		api.ELEMENT_ARRAY_BUFFER, s.mainEBO[idx],
+		&s.eboBytesCap[idx], &s.eboStaticGen[idx], &s.eboStaticBytes[idx], &s.eboFrameGen[idx],
+		iPtr, iSize, staticIdxBytes, staticGen, frameGen,
+	)
 	s.ctx.BindVertexArray(0)
+}
+
+// uploadStreamBuffer updates one ring-buffered stream VBO or EBO, orphaning before full offset-0 uploads to prevent GPU stalls.
+func (s *Main) uploadStreamBuffer(
+	target uint32,
+	buf uint32,
+	bytesCap *int,
+	slotStaticGen *uint64,
+	slotStaticBytes *int,
+	slotFrameGen *uint64,
+	ptr unsafe.Pointer,
+	size int,
+	staticBytes int,
+	staticGen uint64,
+	frameGen uint64,
+) {
+	s.ctx.BindBuffer(target, buf)
+	orphaned := false
+	if size > *bytesCap {
+		newCap := size * 2
+		s.ctx.BufferData(target, newCap, nil, api.DYNAMIC_DRAW)
+		*bytesCap = newCap
+		*slotStaticGen = 0
+		*slotStaticBytes = 0
+		*slotFrameGen = 0
+		orphaned = true
+	}
+	if size <= 0 {
+		*slotStaticGen = 0
+		*slotStaticBytes = 0
+		*slotFrameGen = frameGen
+		return
+	}
+	if frameGen != 0 && *slotFrameGen == frameGen {
+		return
+	}
+	if staticGen != 0 && staticBytes > 0 && *slotStaticGen == staticGen && *slotStaticBytes == staticBytes && staticBytes <= size {
+		if dynBytes := size - staticBytes; dynBytes > 0 {
+			s.ctx.BufferSubData(target, staticBytes, dynBytes, unsafe.Add(ptr, staticBytes))
+		}
+		*slotFrameGen = frameGen
+		return
+	}
+	if !orphaned {
+		s.ctx.BufferData(target, *bytesCap, nil, api.DYNAMIC_DRAW)
+	}
+	s.ctx.BufferSubData(target, 0, size, ptr)
+	*slotStaticGen = staticGen
+	*slotStaticBytes = staticBytes
+	*slotFrameGen = frameGen
 }
 
 // uploadUBOs fills and uploads per-frame uniform buffers for camera, lighting, fog, and shadow state.
@@ -593,11 +595,13 @@ func (s *Main) uploadUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX
 
 	if ubo := s.uboPerFrame[s.frameIdx]; ubo != 0 {
 		s.ctx.BindBuffer(api.UNIFORM_BUFFER, ubo)
+		s.ctx.BufferData(api.UNIFORM_BUFFER, perFrameBlockBytes, nil, api.DYNAMIC_DRAW)
 		s.ctx.BufferSubData(api.UNIFORM_BUFFER, 0, perFrameBlockBytes, s.perFramePtr)
 	}
 	if numShadowLights > 0 {
 		if ubo := s.uboShadowLights[s.frameIdx]; ubo != 0 {
 			s.ctx.BindBuffer(api.UNIFORM_BUFFER, ubo)
+			s.ctx.BufferData(api.UNIFORM_BUFFER, shadowLightsBlockBytes, nil, api.DYNAMIC_DRAW)
 			s.ctx.BufferSubData(api.UNIFORM_BUFFER, 0, int(numShadowLights)*shadowLightEntryBytes, s.shadowLightsPtr)
 		}
 	}

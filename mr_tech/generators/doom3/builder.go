@@ -259,7 +259,7 @@ func (br *Builder) Setup(res common.IResources, pk4Path string, lev int) (*confi
 	texManager.AddDirect(crosshair.GetTexture())
 	root.AddUIElement(crosshair.Create())
 
-	root.Player = br.createPlayer(root.Things, true, playerPos, playerAngle)
+	root.Player = br.createPlayer(root.Things, false, playerPos, playerAngle)
 
 	return root, nil
 }

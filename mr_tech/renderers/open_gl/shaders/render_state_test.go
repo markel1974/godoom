@@ -468,7 +468,8 @@ func TestMainPrepareFrameVAOBindingNoClearAndPartialUploads(t *testing.T) {
 	ctx.eboBindVAO = nil
 	ctx.subDataCalls = nil
 
-	// Frame 1 -> slot 1, staticGen=1, frameGen=1 -> full upload from offset 0.
+	// Frame 1 -> slot 1, staticGen=1, frameGen=1 -> full upload from offset 0 with VBO+EBO orphaning.
+	ctx.bufferDataCalls = 0
 	m.PrepareFrame(vPtr, 1000, 800, iPtr, 400, 300, 1, 1)
 	if ctx.clearCalls != 0 {
 		t.Fatalf("PrepareFrame must not call Clear on unbound FBO, got clearCalls=%d", ctx.clearCalls)
@@ -479,38 +480,60 @@ func TestMainPrepareFrameVAOBindingNoClearAndPartialUploads(t *testing.T) {
 	if ctx.boundVAO != 0 {
 		t.Fatalf("expected VAO 0 after PrepareFrame, got %d", ctx.boundVAO)
 	}
+	if ctx.bufferDataCalls != 2 {
+		t.Fatalf("expected 2 orphan BufferData calls on frame 1 offset-0 upload, got %d", ctx.bufferDataCalls)
+	}
 	if len(ctx.subDataCalls) != 2 || ctx.subDataCalls[0].offset != 0 || ctx.subDataCalls[0].size != 1000 || ctx.subDataCalls[1].offset != 0 || ctx.subDataCalls[1].size != 400 {
 		t.Fatalf("unexpected frame 1 uploads: %+v", ctx.subDataCalls)
 	}
 
-	// Frame 2 -> slot 0, staticGen=1, frameGen=1 -> slot 0 also initializes cleanly from 0.
+	// Frame 2 -> slot 2, staticGen=1, frameGen=1 -> slot 2 initializes from 0 with orphaning.
 	ctx.subDataCalls = nil
+	ctx.bufferDataCalls = 0
 	m.PrepareFrame(vPtr, 1000, 800, iPtr, 400, 300, 1, 1)
-	if len(ctx.subDataCalls) != 2 || ctx.subDataCalls[0].offset != 0 || ctx.subDataCalls[1].offset != 0 {
-		t.Fatalf("unexpected frame 2 uploads: %+v", ctx.subDataCalls)
+	if ctx.bufferDataCalls != 2 || len(ctx.subDataCalls) != 2 || ctx.subDataCalls[0].offset != 0 || ctx.subDataCalls[1].offset != 0 {
+		t.Fatalf("unexpected frame 2 uploads: bufData=%d subData=%+v", ctx.bufferDataCalls, ctx.subDataCalls)
 	}
 
-	// Frame 3 -> slot 1, identical frameGen=1 -> zero BufferSubData calls.
+	// Frame 3 -> slot 0, staticGen=1, frameGen=1 -> slot 0 initializes from 0 with orphaning.
 	ctx.subDataCalls = nil
+	ctx.bufferDataCalls = 0
 	m.PrepareFrame(vPtr, 1000, 800, iPtr, 400, 300, 1, 1)
-	if len(ctx.subDataCalls) != 0 {
-		t.Fatalf("expected 0 BufferSubData calls for unchanged frame, got %+v", ctx.subDataCalls)
+	if ctx.bufferDataCalls != 2 || len(ctx.subDataCalls) != 2 || ctx.subDataCalls[0].offset != 0 || ctx.subDataCalls[1].offset != 0 {
+		t.Fatalf("unexpected frame 3 uploads: bufData=%d subData=%+v", ctx.bufferDataCalls, ctx.subDataCalls)
 	}
 
-	// Frame 4 -> slot 0, staticGen=1 unchanged, frameGen=2 -> upload only dynamic tail [staticBytes..size).
+	// Frame 4 -> wraps back to slot 1, identical frameGen=1 -> zero BufferData/BufferSubData calls.
 	ctx.subDataCalls = nil
+	ctx.bufferDataCalls = 0
+	m.PrepareFrame(vPtr, 1000, 800, iPtr, 400, 300, 1, 1)
+	if ctx.bufferDataCalls != 0 || len(ctx.subDataCalls) != 0 {
+		t.Fatalf("expected 0 GL buffer calls for unchanged frame, got bufData=%d subData=%+v", ctx.bufferDataCalls, ctx.subDataCalls)
+	}
+
+	// Frame 5 -> slot 2, staticGen=1 unchanged, frameGen=2 -> upload only dynamic tail [staticBytes..size) without orphaning.
+	ctx.subDataCalls = nil
+	ctx.bufferDataCalls = 0
 	m.PrepareFrame(vPtr, 1080, 800, iPtr, 448, 300, 1, 2)
-	if len(ctx.subDataCalls) != 2 ||
+	if ctx.bufferDataCalls != 0 || len(ctx.subDataCalls) != 2 ||
 		ctx.subDataCalls[0].offset != 800 || ctx.subDataCalls[0].size != 280 ||
 		ctx.subDataCalls[1].offset != 300 || ctx.subDataCalls[1].size != 148 {
-		t.Fatalf("expected dynamic-tail-only uploads, got %+v", ctx.subDataCalls)
+		t.Fatalf("expected dynamic-tail-only uploads without orphaning, got bufData=%d subData=%+v", ctx.bufferDataCalls, ctx.subDataCalls)
 	}
 
-	// Frame 5 -> slot 1, oversized buffer forcing BufferData reallocation -> must upload full [0..vSize).
+	// Frame 6 -> slot 0, staticBytes==0 (all static in atlas) -> full offset-0 upload MUST orphan both buffers.
+	ctx.subDataCalls = nil
+	ctx.bufferDataCalls = 0
+	m.PrepareFrame(vPtr, 280, 0, iPtr, 148, 0, 1, 3)
+	if ctx.bufferDataCalls != 2 || len(ctx.subDataCalls) != 2 || ctx.subDataCalls[0].offset != 0 || ctx.subDataCalls[1].offset != 0 {
+		t.Fatalf("expected full offset-0 orphan+upload when staticBytes==0, got bufData=%d subData=%+v", ctx.bufferDataCalls, ctx.subDataCalls)
+	}
+
+	// Frame 7 -> slot 1, oversized vertex buffer forcing BufferData resize -> must upload full [0..vSize) and partial EBO.
 	oversized := m.vboBytesCap[1] + 256
 	ctx.subDataCalls = nil
 	ctx.bufferDataCalls = 0
-	m.PrepareFrame(vPtr, oversized, 800, iPtr, 448, 300, 1, 3)
+	m.PrepareFrame(vPtr, oversized, 800, iPtr, 448, 300, 1, 4)
 	if ctx.bufferDataCalls != 1 {
 		t.Fatalf("expected 1 BufferData resize call, got %d", ctx.bufferDataCalls)
 	}

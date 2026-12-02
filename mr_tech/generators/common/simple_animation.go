@@ -6,8 +6,9 @@ import (
 	"github.com/markel1974/godoom/mr_tech/config"
 )
 
+// SimpleAnimation manages state-based action selection and playback for an entity.
+// It tracks the current animation state and helps avoid immediate repeats.
 type SimpleAnimation struct {
-	animations              *config.Actions
 	lastAnimation           []int
 	activeAnimation         config.EnemyState
 	actions                 *config.Actions
@@ -15,19 +16,26 @@ type SimpleAnimation struct {
 	self                    config.IThingConfig
 }
 
+// NewSimpleAnimation creates a SimpleAnimation for the given entity config and action set.
 func NewSimpleAnimation(self config.IThingConfig, actions *config.Actions) *SimpleAnimation {
 	e := &SimpleAnimation{
 		self:            self,
-		animations:      nil,
+		actions:         actions,
 		lastAnimation:   make([]int, config.EnemyStateLast),
 		activeAnimation: config.EnemyStateUnknown,
-		actions:         actions,
 	}
 	for i := range e.lastAnimation {
 		e.lastAnimation[i] = -1
 	}
-	//e.SetState(config.EnemyStateWalk)
 	return e
+}
+
+// HasState checks if a specific animation state is defined and valid for the enemy's animation configuration.
+func (e *SimpleAnimation) HasState(state config.EnemyState) bool {
+	if e.actions == nil || e.actions.Content[state] == nil || len(e.actions.Content[state].Indices) == 0 {
+		return false
+	}
+	return true
 }
 
 // SetState updates the enemy's current state and triggers the corresponding animation unless the state is unchanged or dead.
@@ -135,12 +143,4 @@ func (e *SimpleAnimation) play(category config.EnemyState, eAnim *config.EnemyAn
 	}
 	e.self.SetAction(action)
 	return durationFrames, action, true
-}
-
-// hasAnimationState checks if a specific animation state is defined and valid for the enemy's animation configuration.
-func (e *SimpleAnimation) HasState(state config.EnemyState) bool {
-	if e.actions == nil || e.actions.Content[state] == nil || len(e.actions.Content[state].Indices) == 0 {
-		return false
-	}
-	return true
 }

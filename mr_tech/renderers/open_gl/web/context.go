@@ -20,7 +20,17 @@ const (
 
 const fnMultiDrawElements = `
 (function() {
+    var ext = null;
+    var checked = false;
     return function(gl, mode, counts, type, offsets, drawcount) {
+        if (!checked) {
+            ext = gl.getExtension('WEBGL_multi_draw');
+            checked = true;
+        }
+        if (ext) {
+            ext.multiDrawElementsWEBGL(mode, counts, 0, type, offsets, 0, drawcount);
+            return;
+        }
         for (let i = 0; i < drawcount; ++i) {
             gl.drawElements(mode, counts[i], type, offsets[i]);
         }

@@ -86,7 +86,7 @@ type Lights struct {
 	depth              *Depth
 	mapMetrics         *metrics.Map
 	debugLights        int
-	clusterTex         uint32
+	clusterTex         [lightsRingBuffers]uint32
 	clusterBuf         []uint16
 	clusterCounts      [ClusterCount]uint16
 	clusterActive      [ClusterCount]uint16
@@ -140,7 +140,7 @@ func (s *Lights) Setup(h *Handler) error {
 
 // Init initializes the UBO and clustered forward lookup texture resources.
 func (s *Lights) Init() error {
-	size := 1024 * int(s.stride)
+	size := maxUBOLights * int(s.stride)
 	s.uboCap = size
 
 	s.ctx.GenBuffers(lightsRingBuffers, &s.uboLights[0])
@@ -153,13 +153,16 @@ func (s *Lights) Init() error {
 	s.ctx.BindBuffer(api.UNIFORM_BUFFER, 0)
 
 	s.ctx.ActiveTexture(api.TEXTURE0 + api.TexUnitClusterData)
-	s.ctx.GenTextures(1, &s.clusterTex)
-	s.ctx.BindTexture(api.TEXTURE_2D, s.clusterTex)
-	s.ctx.TexImage2D(api.TEXTURE_2D, 0, int32(api.RGBA16UI), ClusterTexWidth, ClusterTexHeight, 0, api.RGBA_INTEGER, api.UNSIGNED_SHORT, s.ctx.Ptr(s.clusterBuf))
-	s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_MIN_FILTER, api.NEAREST)
-	s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_MAG_FILTER, api.NEAREST)
-	s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_WRAP_S, api.CLAMP_TO_EDGE)
-	s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_WRAP_T, api.CLAMP_TO_EDGE)
+	s.ctx.GenTextures(lightsRingBuffers, &s.clusterTex[0])
+	clusterBufPtr := s.ctx.Ptr(s.clusterBuf)
+	for i := range lightsRingBuffers {
+		s.ctx.BindTexture(api.TEXTURE_2D, s.clusterTex[i])
+		s.ctx.TexImage2D(api.TEXTURE_2D, 0, int32(api.RGBA16UI), ClusterTexWidth, ClusterTexHeight, 0, api.RGBA_INTEGER, api.UNSIGNED_SHORT, clusterBufPtr)
+		s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_MIN_FILTER, api.NEAREST)
+		s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_MAG_FILTER, api.NEAREST)
+		s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_WRAP_S, api.CLAMP_TO_EDGE)
+		s.ctx.TexParameteri(api.TEXTURE_2D, api.TEXTURE_WRAP_T, api.CLAMP_TO_EDGE)
+	}
 	s.ctx.BindTexture(api.TEXTURE_2D, 0)
 	return nil
 }
@@ -354,7 +357,7 @@ func (s *Lights) Prepare(frameLights unsafe.Pointer, lightSize int32, numLights 
 
 	s.ctx.BindBuffer(api.UNIFORM_BUFFER, s.uboLights[s.frameIdx])
 	if uploadBytes > s.uboCap {
-		s.uboCap = max(uploadBytes*2, 1024*int(s.stride))
+		s.uboCap = max(uploadBytes*2, maxUBOLights*int(s.stride))
 	}
 	s.ctx.BufferData(api.UNIFORM_BUFFER, s.uboCap, nil, api.DYNAMIC_DRAW)
 	// Scrittura asincrona sull'UBO inattivo
@@ -439,7 +442,7 @@ func ClusterID(cx, cy, cz int) int {
 
 // GetClusterState returns the last built clustered forward state and lookup texture ID.
 func (s *Lights) GetClusterState() (tex uint32, near float32, logScale float32, globalCount uint32) {
-	return s.clusterTex, s.clusterNear, s.clusterLogScale, s.globalCount
+	return s.clusterTex[s.frameIdx], s.clusterNear, s.clusterLogScale, s.globalCount
 }
 
 // GetClusterCell reads the packed (offset, count) entry for cluster (cx, cy, cz) from the CPU staging buffer.
@@ -457,16 +460,17 @@ func (s *Lights) GetClusterPoolEntry(slot int) uint16 {
 
 // PrepareClusters builds the 16x9x16 log-Z clustered forward light grid and uploads it into u_clusterData.
 func (s *Lights) PrepareClusters() (tex uint32, near float32, logScale float32, globalCount uint32) {
+	tex = s.clusterTex[s.frameIdx]
 	if s.activeLights <= 0 {
 		s.globalCount = 0
 		if s.clusterNear < 0.5 {
 			s.clusterNear = 0.5
 		}
 		s.clustersReady = true
-		return s.clusterTex, s.clusterNear, 0, 0
+		return tex, s.clusterNear, 0, 0
 	}
 	if s.clustersReady {
-		return s.clusterTex, s.clusterNear, s.clusterLogScale, s.globalCount
+		return tex, s.clusterNear, s.clusterLogScale, s.globalCount
 	}
 
 	proj := s.mapMetrics.GetProjMatrix()
@@ -474,18 +478,18 @@ func (s *Lights) PrepareClusters() (tex uint32, near float32, logScale float32, 
 	zFar := s.mapMetrics.GetRoomZFar()
 
 	usedPool := s.PrepareClustersWithProjPtr(proj, zNear, zFar)
-	if s.clusterTex != 0 {
+	if tex != 0 {
 		poolTexels := (usedPool + 3) / 4
 		poolRows := (poolTexels + ClusterTexWidth - 1) / ClusterTexWidth
 		totalRows := min(clusterHeaderRows+poolRows, ClusterTexHeight)
 		s.ctx.ActiveTexture(api.TEXTURE0 + api.TexUnitClusterData)
-		s.ctx.BindTexture(api.TEXTURE_2D, s.clusterTex)
+		s.ctx.BindTexture(api.TEXTURE_2D, tex)
 		needed := min(totalRows*ClusterTexWidth*4, len(s.clusterBuf))
 		s.ctx.TexSubImage2D(api.TEXTURE_2D, 0, 0, 0, ClusterTexWidth, int32(totalRows), api.RGBA_INTEGER, api.UNSIGNED_SHORT, s.ctx.Ptr(s.clusterBuf[:needed]))
 		s.ctx.BindTexture(api.TEXTURE_2D, 0)
 	}
 	s.clustersReady = true
-	return s.clusterTex, s.clusterNear, s.clusterLogScale, s.globalCount
+	return tex, s.clusterNear, s.clusterLogScale, s.globalCount
 }
 
 // PrepareClustersWithProj bins active view-space lights into the 16x9x16 clustered grid using proj, zNear, zFar.

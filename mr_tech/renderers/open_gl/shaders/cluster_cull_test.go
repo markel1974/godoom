@@ -49,8 +49,13 @@ func TestLightsDeadShaderCompileSkipped(t *testing.T) {
 	if err := l.Init(); err != nil {
 		t.Fatalf("Lights.Init failed: %v", err)
 	}
-	if l.clusterTex == 0 {
-		t.Fatalf("expected Lights.Init to allocate cluster lookup texture")
+	for i := range l.clusterTex {
+		if l.clusterTex[i] == 0 {
+			t.Fatalf("expected Lights.Init to allocate cluster lookup texture slot %d", i)
+		}
+	}
+	if wantCap := maxUBOLights * 64; l.uboCap != wantCap {
+		t.Fatalf("expected Lights.Init uboCap=%d, got %d", wantCap, l.uboCap)
 	}
 	if err := l.SetupSamplers(); err != nil {
 		t.Fatalf("Lights.SetupSamplers with prg=0 failed: %v", err)

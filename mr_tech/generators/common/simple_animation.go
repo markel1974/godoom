@@ -26,7 +26,7 @@ func NewSimpleAnimation(self config.IThingConfig, actions *config.Actions) *Simp
 	for i := range e.lastAnimation {
 		e.lastAnimation[i] = -1
 	}
-	e.SetState(config.EnemyStateWalk)
+	//e.SetState(config.EnemyStateWalk)
 	return e
 }
 
@@ -42,7 +42,7 @@ func (e *SimpleAnimation) SetState(state config.EnemyState) int {
 		e.self.SetRagdollMode()
 		entity := e.self.GetEntity()
 		if entity.KeepUpright() {
-			if e.hasState(state) {
+			if e.HasState(state) {
 				// Models with keyframed death animations or sprites flatten internally;
 				// disabling KeepUpright on them would double-rotate them on the floor.
 				entity.LockUpright()
@@ -56,7 +56,7 @@ func (e *SimpleAnimation) SetState(state config.EnemyState) int {
 		e.self.SetMaxStep(0)
 		//fmt.Println("No animations for state:", e.self.GetId(), state)
 	}
-	if !e.hasState(state) {
+	if !e.HasState(state) {
 		if state == config.EnemyStateDead {
 			e.activeAnimation = state
 			//e.self.VerticesSetRagdoll()
@@ -138,7 +138,7 @@ func (e *SimpleAnimation) play(category config.EnemyState, eAnim *config.EnemyAn
 }
 
 // hasAnimationState checks if a specific animation state is defined and valid for the enemy's animation configuration.
-func (e *SimpleAnimation) hasState(state config.EnemyState) bool {
+func (e *SimpleAnimation) HasState(state config.EnemyState) bool {
 	if e.actions == nil || e.actions.Content[state] == nil || len(e.actions.Content[state].Indices) == 0 {
 		return false
 	}

@@ -32,6 +32,11 @@ func NewPlayer(cfg *config.Player) *Player {
 func (e *Player) OnBind(self config.IThingConfig) {
 	e.self = self
 	e.animation = NewSimpleAnimation(self, e.actions)
+	if e.animation.HasState(config.EnemyStateWalk) {
+		e.animation.SetState(config.EnemyStateWalk)
+	} else {
+		e.animation.SetState(config.EnemyStateRun)
+	}
 }
 
 // OnCollision handles collision events between the player and another object, identified by their configurations.
@@ -50,10 +55,17 @@ func (e *Player) OnCollision(other config.IThingConfig, impactEnergy float64) {
 	*/
 }
 
+// OnImpact handles an impact event with another entity, including force, distance, and direction details.
 func (e *Player) OnImpact(other config.IThingConfig, id string, force, closestDist, dirX, dirY, dirZ float64) {
 	fmt.Println("Player IMPACT!!!!")
 }
 
+// SetState updates the player's animation to the specified enemy state.
 func (e *Player) SetState(state config.EnemyState) {
 	e.animation.SetState(state)
+}
+
+// HasState reports whether the player's animation supports the specified state.
+func (e *Player) HasState(state config.EnemyState) bool {
+	return e.animation.HasState(state)
 }

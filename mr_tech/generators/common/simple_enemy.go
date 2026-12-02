@@ -35,17 +35,19 @@ func framesToSeconds(frames int) float64 {
 // Enemy represents an entity with various states, animations, health, and timers for interaction and combat behavior.
 type Enemy struct {
 	*config.Thing
-	state                   EnemyState
-	activeAnimation         config.EnemyState
-	health                  float64
-	shootCooldown           float64
-	shotIntervalMin         float64
-	painTimer               float64
-	shootTimer              float64
-	actions                 *config.Actions
-	lastAnimation           []int
-	self                    config.IThingConfig
-	animationDurationFrames int
+	state   EnemyState
+	actions *config.Actions
+	//activeAnimation         config.EnemyState
+	health          float64
+	shootCooldown   float64
+	shotIntervalMin float64
+	painTimer       float64
+	shootTimer      float64
+	//actions                 *config.Actions
+	//lastAnimation           []int
+	self       config.IThingConfig
+	animations *SimpleAnimation
+	//animationDurationFrames int
 }
 
 // NewEnemy initializes and returns a new Enemy instance with default state, health, and animations.
@@ -60,17 +62,19 @@ func NewEnemyFromConfig(thingCfg *config.Thing) *Enemy {
 		shotIntervalMax = 4
 	)
 	e := &Enemy{
-		Thing:           thingCfg,
-		state:           EnemyStateUnknown,
-		activeAnimation: config.EnemyStateUnknown,
+		Thing:   thingCfg,
+		state:   EnemyStateUnknown,
+		actions: thingCfg.Actions,
+		//activeAnimation: config.EnemyStateUnknown,
 		health:          100,
 		shotIntervalMin: float64(rand.Intn(shotIntervalMax-shotIntervalMin+1) + shotIntervalMin),
-		lastAnimation:   make([]int, config.EnemyStateLast),
-		actions:         thingCfg.Actions,
+		animations:      nil,
+		//lastAnimation:   make([]int, config.EnemyStateLast),
+		//actions:         thingCfg.Actions,
 	}
-	for i := range e.lastAnimation {
-		e.lastAnimation[i] = -1
-	}
+	//for i := range e.lastAnimation {
+	//	e.lastAnimation[i] = -1
+	//}
 	thingCfg.OnBind = e.OnBind
 	thingCfg.OnThinking = e.OnThinking
 	thingCfg.OnCollision = e.OnCollision
@@ -81,6 +85,7 @@ func NewEnemyFromConfig(thingCfg *config.Thing) *Enemy {
 // OnBind associates the Enemy instance with its configuration, enabling interaction and behavior initialization.
 func (e *Enemy) OnBind(self config.IThingConfig) {
 	e.self = self
+	e.animations = NewSimpleAnimation(e.self, e.actions)
 }
 
 // OnCollision defines the optional behavior when this Enemy collides with another object.
@@ -133,7 +138,7 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 	switch e.state {
 	case EnemyStateUnknown:
 		e.state = EnemyStateIdle
-		e.setAnimationState(config.EnemyStateIdle)
+		e.animations.SetState(config.EnemyStateIdle)
 		return
 
 	case EnemyStateIdle:
@@ -142,7 +147,7 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 		wakeDistance := e.self.GetWakeUpDistance()
 		if dist3dSq < (wakeDistance * wakeDistance) {
 			e.state = EnemyStateChase
-			e.setAnimationState(config.EnemyStateRun)
+			e.animations.SetState(config.EnemyStateRun)
 		}
 		return
 
@@ -153,7 +158,7 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 		wakeDistance := e.self.GetWakeUpDistance()
 		if dist3dSq > (wakeDistance * wakeDistance) {
 			e.state = EnemyStateIdle
-			e.setAnimationState(config.EnemyStateIdle)
+			e.animations.SetState(config.EnemyStateIdle)
 			return
 		}
 		if dist2dSq > 0.000001 {
@@ -174,10 +179,10 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 		if entity.IsOnGround() {
 			e.handleJump(e.self, pCenterZ, selfZ, math.Sqrt(dist2dSq), dx, dy)
 		}
-		if e.hasAnimationState(config.EnemyStateShoot) {
+		if e.animations.HasState(config.EnemyStateShoot) {
 			if e.shootCooldown <= 0 {
 				e.state = EnemyStateAttack
-				durationFrames := e.setAnimationState(config.EnemyStateShoot)
+				durationFrames := e.animations.SetState(config.EnemyStateShoot)
 				e.shootTimer = framesToSeconds(durationFrames) + 0.1
 			}
 		}
@@ -195,7 +200,7 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 			e.doShoot(e.self, selfX, selfY, selfZ, dz, angle, playerDist2d)
 			e.shootCooldown = e.shotIntervalMin
 			e.state = EnemyStateChase
-			e.setAnimationState(config.EnemyStateRun)
+			e.animations.SetState(config.EnemyStateRun)
 		}
 		return
 
@@ -205,7 +210,7 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 		if e.painTimer <= 0 {
 			e.painTimer = 0
 			e.state = EnemyStateChase
-			e.setAnimationState(config.EnemyStateRun)
+			e.animations.SetState(config.EnemyStateRun)
 		}
 		return
 
@@ -213,146 +218,6 @@ func (e *Enemy) OnThinking(pCenterX, pCenterY, pCenterZ float64) {
 		return
 	default:
 	}
-}
-
-// hasAnimationState checks if a specific animation state is defined and valid for the enemy's animation configuration.
-func (e *Enemy) hasAnimationState(state config.EnemyState) bool {
-	if e.actions == nil || e.actions.Content[state] == nil || len(e.actions.Content[state].Indices) == 0 {
-		return false
-	}
-	return true
-}
-
-// setState updates the enemy's current state and triggers the corresponding animation unless the state is unchanged or dead.
-func (e *Enemy) setAnimationState(state config.EnemyState) int {
-	if e.activeAnimation == state {
-		return e.animationDurationFrames
-	}
-	if e.activeAnimation == config.EnemyStateDead {
-		return 0
-	}
-	if state == config.EnemyStateDead {
-		e.self.SetRagdollMode()
-		entity := e.self.GetEntity()
-		if entity.KeepUpright() {
-			if e.hasAnimationState(state) {
-				// Models with keyframed death animations or sprites flatten internally;
-				// disabling KeepUpright on them would double-rotate them on the floor.
-				entity.LockUpright()
-			} else {
-				entity.SetKeepUpright(false)
-			}
-		}
-
-		entity.SetOnGround(false)
-		entity.WakeUp()
-		e.self.SetMaxStep(0)
-		//fmt.Println("No animations for state:", e.self.GetId(), state)
-	}
-	if !e.hasAnimationState(state) {
-		if state == config.EnemyStateDead {
-			e.activeAnimation = state
-			//e.self.VerticesSetRagdoll()
-			//e.self.GetEntity().SetKeepUpright(false)
-			//e.self.SetMaxStep(0)
-		}
-		//fmt.Println("No animations for state:", e.self.GetId(), state)
-		return 0
-	}
-	durationFrames, _, ok := e.playAnimation(state, e.actions.Content[state])
-	if !ok {
-		return 0
-	}
-	e.activeAnimation = state
-	e.animationDurationFrames = durationFrames
-	//fmt.Println("State changed to:", e.self.GetId(), state, action)
-	return durationFrames
-}
-
-// playAnimation selects an animation and returns its duration in frames.
-func (e *Enemy) playAnimation(category config.EnemyState, eAnim *config.EnemyAnimation) (int, int, bool) {
-	chooseAnimation := func(state config.EnemyState, animations *config.EnemyAnimation) (int, int, bool) {
-		if len(animations.Indices) == 0 {
-			//fmt.Println("No animations for state:", e.self.GetId(), state)
-			return 0, 0, false
-		}
-		if len(animations.Indices) == 1 {
-			duration := 0
-			if len(animations.Duration) > 0 {
-				duration = animations.Duration[0]
-			}
-			e.lastAnimation[state] = animations.Indices[0]
-			return animations.Indices[0], duration, true
-		}
-		last := e.lastAnimation[state]
-		hasLast := last >= 0
-
-		// Conta le animazioni candidate, escludendo l'ultima scelta.
-		candidateCount := 0
-		for _, idx := range animations.Indices {
-			if hasLast && idx == last {
-				continue
-			}
-			candidateCount++
-		}
-		// Se sono tutte uguali all'ultima scelta, usa la prima posizione.
-		if candidateCount == 0 {
-			e.lastAnimation[state] = animations.Indices[0]
-			duration := 0
-			if len(animations.Duration) > 0 {
-				duration = animations.Duration[0]
-			}
-			return animations.Indices[0], duration, true
-		}
-		target := rand.Intn(candidateCount)
-		for pos, idx := range animations.Indices {
-			if hasLast && idx == last {
-				continue
-			}
-			if target == 0 {
-				duration := 0
-				if pos < len(animations.Duration) {
-					duration = animations.Duration[pos]
-				}
-				e.lastAnimation[state] = idx
-				return idx, duration, true
-			}
-			target--
-		}
-		return 0, 0, false
-	}
-
-	action, durationFrames, ok := chooseAnimation(category, eAnim)
-	if !ok {
-		return 0, 0, false
-	}
-	e.self.SetAction(action)
-	return durationFrames, action, true
-}
-
-// handleLaunch handles the logic for launching a throwable object, including positioning and aiming calculations.
-func (e *Enemy) handleLaunch(self config.IThingConfig, selfX, selfY, selfZ float64, dz, angle, playerDist2d float64) {
-	const (
-		throwableIndex = 2
-		throwableSpeed = 100.0
-	)
-
-	//durationFrames := e.setState(config.EnemyStateShoot)
-	//e.shootTimer = framesToSeconds(durationFrames)
-	//e.shootCooldown = e.shotIntervalMin
-
-	entity := self.GetEntity()
-
-	weaponForward := entity.GetWidth()
-	spawnX := selfX + math.Cos(angle)*weaponForward
-	spawnY := selfY + math.Sin(angle)*weaponForward
-	spawnZ := selfZ + entity.GetDepth()*0.5
-
-	bulletPos := geometry.XYZ{X: spawnX, Y: spawnY, Z: spawnZ}
-
-	aimPitch := math.Atan2(dz, playerDist2d)
-
-	self.LaunchObject(throwableIndex, e.OnCollision, e.OnImpact, bulletPos, angle, aimPitch, throwableSpeed)
 }
 
 // doShoot sets the enemy to a shooting state, computes projectile trajectory, and performs a hitscan-based weapon attack.
@@ -400,7 +265,7 @@ func (e *Enemy) handleJump(self config.IThingConfig, playerZ, thingZ, playerDist
 func (e *Enemy) handleHit() bool {
 	if e.health > 0 {
 		e.state = EnemyStatePain
-		durationFrames := e.setAnimationState(config.EnemyStatePain)
+		durationFrames := e.animations.SetState(config.EnemyStatePain)
 		e.painTimer = framesToSeconds(durationFrames)
 		if e.painTimer < 0.35 {
 			e.painTimer = 0.35
@@ -411,6 +276,6 @@ func (e *Enemy) handleHit() bool {
 	e.painTimer = 0
 	e.shootTimer = 0
 	e.state = EnemyStateDead
-	e.setAnimationState(config.EnemyStateDead)
+	e.animations.SetState(config.EnemyStateDead)
 	return false
 }

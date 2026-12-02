@@ -359,20 +359,28 @@ func (pr *Player) StageThinking(playerX float64, playerY float64, playerZ float6
 
 // afterApply updates post-physics player state, including landing bobbing response and weapon timing.
 func (pr *Player) afterApply() {
+	const calibrationFPS = 60.0
+
 	entity := pr.GetEntity()
-	// Trigger: Atterraggio rilevato dal solver
-	isGrounded := entity.IsOnGround()
-	if !pr.wasGrounded && isGrounded && pr.preImpactVz < 0.0 {
+
+	if !pr.wasGrounded && entity.IsOnGround() && pr.preImpactVz < 0.0 {
 		// Inietta la velocità terminale reale calcolata dall'integratore per schiacciare la molla
 		pr.bobbing.InjectVerticalImpulse(pr.preImpactVz)
 	}
+
 	dt := entity.GetDt()
+	fps := float64(rigid_body.GetFps())
+	frameMaxSpeed := pr.maxSpeed * 3.0 / calibrationFPS
 	vX, vY := entity.GetVx(), entity.GetVy()
-	pr.bobbing.Compute(dt, pr.maxSpeed, vX, vY)
+	rawSpeed := math.Sqrt(vX*vX + vY*vY)
+
+	pr.bobbing.Compute(calibrationFPS, fps, dt, frameMaxSpeed, rawSpeed)
+
 	if pr.weapon != nil {
 		pr.weapon.Update(dt)
 	}
-	if math.Abs(vX) <= 50 && math.Abs(vY) <= 50 {
+
+	if rawSpeed < frameMaxSpeed {
 		if pr.cfg.Object.GetState() == config.EnemyStateRun || pr.cfg.Object.GetState() == config.EnemyStateWalk {
 			pr.cfg.Object.SetState(config.EnemyStateIdle)
 		}
@@ -394,7 +402,7 @@ func (pr *Player) Throw(throwableIndex int, speed float64) {
 	spawnZ := camZ - (pr.getEyeHeight(entity) * 0.5)
 	spawnPos := geometry.XYZ{X: spawnX, Y: spawnY, Z: spawnZ}
 	pr.LaunchObject(throwableIndex, pr.onCollision, pr.onImpact, spawnPos, pr.angle, -pr.pitch, speed)
-	pr.cfg.Object.SetState(config.EnemyStateShoot)
+	pr.cfg.Object.SetState(config.EnemyStateAttack)
 }
 
 // Fire triggers a hitscan shot aligned with the active camera reticle target (when resolved) or along player look.
@@ -438,7 +446,10 @@ func (pr *Player) FireAt(id string, target geometry.XYZ) bool {
 // Reload initiates a reload of the player's weapon.
 func (pr *Player) Reload() bool {
 	if pr.weapon != nil {
-		return pr.weapon.Reload()
+		if pr.weapon.Reload() {
+			pr.cfg.Object.SetState(config.EnemyStateReload)
+			return true
+		}
 	}
 	return false
 }

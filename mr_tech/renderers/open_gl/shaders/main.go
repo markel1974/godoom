@@ -595,8 +595,7 @@ func (s *Main) uploadUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX
 
 	if ubo := s.uboPerFrame[s.frameIdx]; ubo != 0 {
 		s.ctx.BindBuffer(api.UNIFORM_BUFFER, ubo)
-		s.ctx.BufferData(api.UNIFORM_BUFFER, perFrameBlockBytes, nil, api.DYNAMIC_DRAW)
-		s.ctx.BufferSubData(api.UNIFORM_BUFFER, 0, perFrameBlockBytes, s.perFramePtr)
+		s.ctx.BufferData(api.UNIFORM_BUFFER, perFrameBlockBytes, s.perFramePtr, api.DYNAMIC_DRAW)
 	}
 	if numShadowLights > 0 {
 		if ubo := s.uboShadowLights[s.frameIdx]; ubo != 0 {

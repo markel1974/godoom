@@ -345,17 +345,7 @@ func (c *recordingCtx) Clear(_ uint32) {
 
 func (c *recordingCtx) ClearColor(_, _, _, _ float32) {}
 
-func (c *recordingCtx) BufferData(_ uint32, _ int, _ unsafe.Pointer, _ uint32) {
-	c.bufferDataCalls++
-}
-
-func (c *recordingCtx) BufferSubData(target uint32, offset int, size int, data unsafe.Pointer) {
-	c.subDataCalls = append(c.subDataCalls, subDataCall{
-		target: target,
-		offset: offset,
-		size:   size,
-		vao:    c.boundVAO,
-	})
+func (c *recordingCtx) recordUBO(target uint32, size int, data unsafe.Pointer) {
 	if target == api.UNIFORM_BUFFER && data != nil && size >= 4 {
 		floats := unsafe.Slice((*float32)(data), size/4)
 		c.lastUBOData = append(c.lastUBOData[:0], floats...)
@@ -367,6 +357,21 @@ func (c *recordingCtx) BufferSubData(target uint32, offset int, size int, data u
 		dst := c.uboUploads[c.boundUniformBuf]
 		c.uboUploads[c.boundUniformBuf] = append(dst[:0], words...)
 	}
+}
+
+func (c *recordingCtx) BufferData(target uint32, size int, data unsafe.Pointer, _ uint32) {
+	c.bufferDataCalls++
+	c.recordUBO(target, size, data)
+}
+
+func (c *recordingCtx) BufferSubData(target uint32, offset int, size int, data unsafe.Pointer) {
+	c.subDataCalls = append(c.subDataCalls, subDataCall{
+		target: target,
+		offset: offset,
+		size:   size,
+		vao:    c.boundVAO,
+	})
+	c.recordUBO(target, size, data)
 }
 
 func (c *recordingCtx) Str(s string) *uint8 {

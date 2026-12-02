@@ -455,12 +455,21 @@ func (q2 *BSPReader) createPlayer(things []*config.Thing, useThirdPerson bool, p
 	player.Bobbing.TiltAmp = 0.05
 
 	if useThirdPerson {
+		var ref *config.Thing
 		for _, th := range things {
-			if th.Kind == config.ThingEnemyDef && strings.HasPrefix(th.Id, "monster_soldier") && th.Element3D != nil {
-				player.Actions = th.Actions
-				player.Element3D = th.Element3D
-				break
+			if th.Kind == config.ThingEnemyDef && th.Element3D != nil {
+				if ref == nil {
+					ref = th
+				}
+				if strings.HasPrefix(th.Id, "monster_soldier") {
+					ref = th
+					break
+				}
 			}
+		}
+		if ref != nil {
+			player.Actions = ref.Actions
+			player.Element3D = ref.Element3D
 		}
 	}
 

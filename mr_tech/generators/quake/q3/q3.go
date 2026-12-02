@@ -310,6 +310,7 @@ func (q3 *BSPReader) Build(root *config.Root) error {
 	return nil
 }
 
+// loadLightmaps reads Quake 3 BSP lightmap lump data and returns 128x128 RGBA lightmaps.
 func (q3 *BSPReader) loadLightmaps() []*config.Lightmap {
 	const lmWidth = 128
 	const lmHeight = 128

@@ -52,7 +52,13 @@ Levels are not merely loaded for static visual inspection — they are **fully p
 
 The engine operates on a compiler-like pipeline, strictly decoupling asset ingestion (**Frontends**), **IR Lowering Passes** (`Compiler2d`, `Compiler3d`, `CompilerLights`), **Headless Simulation/Physics**, and **Rendering Plugins**.
 
-### Physics & Spatial Partitioning (`mr_tech/physics`)
+### Pure Polygon Soup — Zero BSP Trees at Runtime
+Unlike traditional retro or hybrid engines, **`mr_tech` completely discards BSP trees, PVS (Potentially Visible Sets), and static sector traversal at runtime**:
+* **Unified Polygon Soup IR:** Even when ingesting BSP-based games (Quake 1/2/3, Doom 3) or 2.5D sector maps (Doom, Duke3D, Jedi Knight), the frontends strip away engine-specific spatial trees and lower all world geometry into a pure, uniform **triangle soup** (`Volume` / `Faces`).
+* **100% Dynamic SAH BVH:** Visibility culling (`QueryFrustumsMask`), shadow atlas invalidation, raycasting, and physics narrow-phase queries operate exclusively on a dynamic, incrementally updated **Surface Area Heuristic (SAH) AABB tree** — enabling unrestricted real-time mesh deformation, moving brush entities, and seamless open-world streaming without precompiled visibility data.
+
+
+### Physics & Spatial Partitioning 
 Built entirely from scratch on the Go standard library with **zero heap allocations per frame** (`testing.AllocsPerRun == 0`):
 * **Dynamic SAH AABB Tree:** Slab-allocated BVH with fat margins, lock-free concurrent read queries, multi-frustum bitmask traversal, and linear + angular Conservative Advancement CCD.
 * **Cage-Based Deterministic Parallelism :** Each entity owns an isolated sensory/topological `Cage` that caches local static faces, filters concave/coplanar internal edges to eliminate ghost collisions, and isolates per-goroutine contact acquisition before deterministic ID-ordered merging.

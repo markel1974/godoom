@@ -10,26 +10,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-// PackedVec3 represents a 3D vector with x, y, and z components using compact float32 storage.
-type PackedVec3 struct {
-	x, y, z float32
-}
-
-// ToPackedVec3 converts a geometry.XYZ vector to a PackedVec3 format by casting its components to float32.
-func ToPackedVec3(v geometry.XYZ) PackedVec3 {
-	return PackedVec3{x: float32(v.X), y: float32(v.Y), z: float32(v.Z)}
-}
-
-// ToXYZ32 converts a PackedVec3 to a geometry.XYZ32 directly without intermediate float64 widening.
-func (p PackedVec3) ToXYZ32() geometry.XYZ32 {
-	return geometry.XYZ32{X: p.x, Y: p.y, Z: p.z}
-}
-
-// ToXYZ converts a PackedVec3 to a geometry.XYZ by mapping its float32 components to float64 components.
-func (p PackedVec3) ToXYZ() geometry.XYZ {
-	return geometry.XYZ{X: float64(p.x), Y: float64(p.y), Z: float64(p.z)}
-}
-
 // TemplateTag represents a label associated with an origin point and a set of axes in a 3D space.
 
 // ResolveFrameMaterials maps triangles to materials using the provided configuration and materials list, and returns the result.
@@ -106,7 +86,7 @@ func CheckUniformTopology(model *config.Model3DEntry, mats *materials.Materials)
 
 // AppendDedupVec appends a PackedVec3 to the slice if it is not already present and updates its index in the dedup map.
 // It returns the index of the PackedVec3 in the slice.
-func AppendDedupVec(vecs *[]PackedVec3, dedup map[PackedVec3]uint32, v PackedVec3) uint32 {
+func AppendDedupVec(vecs *[]geometry.XYZ32, dedup map[geometry.XYZ32]uint32, v geometry.XYZ32) uint32 {
 	if idx, ok := dedup[v]; ok {
 		return idx
 	}
@@ -125,8 +105,8 @@ type TemplateTag struct {
 // TemplateFrame represents a 3D geometry frame including vertex data, normals, topology indices, and spatial properties.
 type TemplateFrame struct {
 	faceCount   int
-	positions   []PackedVec3
-	normals     []PackedVec3
+	positions   []geometry.XYZ32
+	normals     []geometry.XYZ32
 	posIdx      [][3]uint32
 	normIdx     [][3]uint32
 	activeEdges []uint8
@@ -190,8 +170,8 @@ func NewTemplate(model *config.Model3DEntry, mats *materials.Materials) *Templat
 		scratchFaces.Add(volumes.NewFaceEmpty(nil, [3]float64{}, [3]float64{}))
 	}
 
-	posDedup := make(map[PackedVec3]uint32, maxFaces)
-	normDedup := make(map[PackedVec3]uint32, maxFaces)
+	posDedup := make(map[geometry.XYZ32]uint32, maxFaces)
+	normDedup := make(map[geometry.XYZ32]uint32, maxFaces)
 
 	for fIdx, cfgFrame := range model.Frames {
 		nTris := len(cfgFrame.Triangles)
@@ -224,8 +204,8 @@ func NewTemplate(model *config.Model3DEntry, mats *materials.Materials) *Templat
 
 		clear(posDedup)
 		clear(normDedup)
-		positions := make([]PackedVec3, 0, nTris/2+8)
-		normals := make([]PackedVec3, 0, nTris/2+8)
+		positions := make([]geometry.XYZ32, 0, nTris/2+8)
+		normals := make([]geometry.XYZ32, 0, nTris/2+8)
 		posIdx := make([][3]uint32, nTris)
 		normIdx := make([][3]uint32, nTris)
 		activeEdges := make([]uint8, nTris)
@@ -235,14 +215,14 @@ func NewTemplate(model *config.Model3DEntry, mats *materials.Materials) *Templat
 			pts := fc.GetTri().Points
 			nx0, ny0, nz0, nx1, ny1, nz1, nx2, ny2, nz2 := fc.GetVertexNormalsFlat()
 			posIdx[i] = [3]uint32{
-				AppendDedupVec(&positions, posDedup, PackedVec3{x: pts[0].X, y: pts[0].Y, z: pts[0].Z}),
-				AppendDedupVec(&positions, posDedup, PackedVec3{x: pts[1].X, y: pts[1].Y, z: pts[1].Z}),
-				AppendDedupVec(&positions, posDedup, PackedVec3{x: pts[2].X, y: pts[2].Y, z: pts[2].Z}),
+				AppendDedupVec(&positions, posDedup, geometry.XYZ32{X: pts[0].X, Y: pts[0].Y, Z: pts[0].Z}),
+				AppendDedupVec(&positions, posDedup, geometry.XYZ32{X: pts[1].X, Y: pts[1].Y, Z: pts[1].Z}),
+				AppendDedupVec(&positions, posDedup, geometry.XYZ32{X: pts[2].X, Y: pts[2].Y, Z: pts[2].Z}),
 			}
 			normIdx[i] = [3]uint32{
-				AppendDedupVec(&normals, normDedup, PackedVec3{x: nx0, y: ny0, z: nz0}),
-				AppendDedupVec(&normals, normDedup, PackedVec3{x: nx1, y: ny1, z: nz1}),
-				AppendDedupVec(&normals, normDedup, PackedVec3{x: nx2, y: ny2, z: nz2}),
+				AppendDedupVec(&normals, normDedup, geometry.XYZ32{X: nx0, Y: ny0, Z: nz0}),
+				AppendDedupVec(&normals, normDedup, geometry.XYZ32{X: nx1, Y: ny1, Z: nz1}),
+				AppendDedupVec(&normals, normDedup, geometry.XYZ32{X: nx2, Y: ny2, Z: nz2}),
 			}
 			activeEdges[i] = fc.ActiveEdgeMask()
 		}
@@ -339,7 +319,7 @@ func (tpl *Template) ApplyTemplateFrameToVolume(frameIdx int, vol *volumes.Volum
 		pi := tf.posIdx[j]
 		ni := tf.normIdx[j]
 		fc := faces.At(j)
-		fc.ApplyTemplateGeometry(pos[pi[0]].ToXYZ32(), pos[pi[1]].ToXYZ32(), pos[pi[2]].ToXYZ32(), norm[ni[0]].ToXYZ32(), norm[ni[1]].ToXYZ32(), norm[ni[2]].ToXYZ32(), tf.activeEdges[j])
+		fc.ApplyTemplateGeometry(pos[pi[0]], pos[pi[1]], pos[pi[2]], norm[ni[0]], norm[ni[1]], norm[ni[2]], tf.activeEdges[j])
 	}
 	for _, tg := range tf.tags {
 		vol.SetVertexTag(tg.idx, tg.origin, tg.axis)

@@ -29,7 +29,7 @@ type Additive struct {
 	ctx           api.IContext
 	prg           uint32
 	table         [ShaderAdditiveLocLast]int32
-	fogLocs       fogUniformLocs
+	fogLocs       *FogUniformLocs
 	main          *Main
 	metrics       *metrics.Map
 	atmosphereFog *metrics.AtmosphereFog
@@ -38,7 +38,8 @@ type Additive struct {
 // NewAdditive creates and returns a new instance of Additive initialized with the provided graphics context.
 func NewAdditive() *Additive {
 	a := &Additive{
-		prg: 0,
+		prg:     0,
+		fogLocs: &FogUniformLocs{},
 	}
 	for i := range a.table {
 		a.table[i] = -1
@@ -111,7 +112,7 @@ func (s *Additive) Compile(a IAssets) error {
 	s.table[ShaderAdditiveLocTime] = s.ctx.GetUniformLocation(s.prg, s.ctx.Str("u_time\x00"))
 	s.table[ShaderAdditiveLocTexture] = s.ctx.GetUniformLocation(s.prg, s.ctx.Str("u_texture\x00"))
 	s.table[ShaderAdditiveLocInstanceMode] = s.ctx.GetUniformLocation(s.prg, s.ctx.Str("u_instanceMode\x00"))
-	s.fogLocs = resolveFogUniformLocs(s.ctx, s.prg)
+	s.fogLocs = NewFogUniformLocs(s.ctx, s.prg)
 
 	return nil
 }
@@ -138,7 +139,7 @@ func (s *Additive) RenderAdditive(renderGeometry func()) {
 	s.ctx.UniformMatrix4fv(s.GetUniform(ShaderAdditiveLocView), 1, false, view)
 	s.ctx.UniformMatrix4fv(s.GetUniform(ShaderAdditiveLocProjection), 1, false, proj)
 	s.ctx.Uniform1f(s.GetUniform(ShaderAdditiveLocTime), interval)
-	bindFogUniforms(s.ctx, s.atmosphereFog, s.fogLocs)
+	s.fogLocs.BindAtmosphereFog(s.atmosphereFog)
 
 	s.ctx.DepthMask(false)
 	s.ctx.Enable(api.DEPTH_TEST)

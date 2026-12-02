@@ -48,7 +48,7 @@ type Liquid struct {
 	ctx             api.IContext
 	prg             uint32
 	table           [ShaderLiquidLocLast]int32
-	fogLocs         fogUniformLocs
+	fogLocs         *FogUniformLocs
 	boundSunEnabled int32
 	boundFogEnabled int32
 	hasEnvMap       int32
@@ -68,6 +68,7 @@ func NewLiquid() *Liquid {
 		envMaxLod:       5.0,
 		boundSunEnabled: -1,
 		boundFogEnabled: -1,
+		fogLocs:         &FogUniformLocs{},
 	}
 	for i := range l.table {
 		l.table[i] = -1
@@ -207,7 +208,7 @@ func (s *Liquid) Compile(a IAssets) error {
 	s.table[ShaderLiquidLocHasEnvMap] = s.ctx.GetUniformLocation(s.prg, s.ctx.Str("u_hasEnvMap\x00"))
 	s.table[ShaderLiquidLocSunEnabled] = s.ctx.GetUniformLocation(s.prg, s.ctx.Str("u_sunEnabled\x00"))
 	s.table[ShaderLiquidLocSunDirView] = s.ctx.GetUniformLocation(s.prg, s.ctx.Str("u_sunDirView\x00"))
-	s.fogLocs = resolveFogUniformLocs(s.ctx, s.prg)
+	s.fogLocs = NewFogUniformLocs(s.ctx, s.prg)
 
 	s.boundSunEnabled = -1
 	s.boundFogEnabled = -1
@@ -316,8 +317,8 @@ func (s *Liquid) Render(renderGeometry func()) {
 	s.ctx.DepthFunc(api.LESS)
 }
 
+// bindLiquidFogUniforms binds enabled atmosphere fog values to the liquid shader and clears fog when no source exists.
 func (s *Liquid) bindLiquidFogUniforms() {
-	fogEn := int32(0)
 	if s.atmosphereFog == nil {
 		if s.fogLocs.enabled >= 0 && s.boundFogEnabled != 0 {
 			s.ctx.Uniform1i(s.fogLocs.enabled, 0)
@@ -325,15 +326,12 @@ func (s *Liquid) bindLiquidFogUniforms() {
 		}
 		return
 	}
-	var fogCol, fogSunCol [3]float32
-	var fogParams [4]float32
-	var fogHeight [3]float32
-	fogEn, fogCol, fogSunCol, fogParams, fogHeight = s.atmosphereFog.GetShaderParams()
-	if s.fogLocs.enabled >= 0 && fogEn != s.boundFogEnabled {
-		s.ctx.Uniform1i(s.fogLocs.enabled, fogEn)
-		s.boundFogEnabled = fogEn
-	}
-	if fogEn == 1 {
-		bindFogValueUniforms(s.ctx, s.fogLocs, fogCol, fogSunCol, fogParams, fogHeight)
+	if s.atmosphereFog.IsEnabled() {
+		fogEn := int32(1)
+		if s.fogLocs.enabled >= 0 && fogEn != s.boundFogEnabled {
+			s.ctx.Uniform1i(s.fogLocs.enabled, fogEn)
+			s.boundFogEnabled = fogEn
+		}
+		s.fogLocs.BindValues(s.atmosphereFog)
 	}
 }

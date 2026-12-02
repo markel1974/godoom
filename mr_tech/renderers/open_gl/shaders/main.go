@@ -83,6 +83,7 @@ type zPrepassProgram struct {
 	locInstanceMode int32
 }
 
+/*
 func writeMat4Words(dst []uint32, off int, ptr *float32) {
 	//if ptr == nil {
 	//	clear(dst[off : off+16])
@@ -110,6 +111,8 @@ func writeVec4Ints(dst []uint32, off int, x, y, z, w int32) {
 	s[2] = uint32(z)
 	s[3] = uint32(w)
 }
+
+*/
 
 // Main represents the central structure for managing rendering states and operations.
 type Main struct {
@@ -535,11 +538,23 @@ func (s *Main) packShadowLightsUBO() int32 {
 		dvx, dvy, dvz := s.metrics.TransformDirectionNormalizedToView(l.DirX, l.DirY, l.DirZ)
 		effRadiusSq, invScale := metrics.ComputeLightAttenuation(l.Intensity, l.Falloff)
 		base := i * shadowLightEntryWords
-		writeVec4Floats(buf, base+0, vx, vy, vz, l.Intensity)
-		writeVec4Floats(buf, base+4, dvx, dvy, dvz, l.Falloff)
-		writeVec4Floats(buf, base+8, l.R, l.G, l.B, l.Kind)
-		writeVec4Floats(buf, base+12, l.OuterCutOff, l.CutOff, effRadiusSq, invScale)
-		writeMat4Words(buf, base+16, lMatrix)
+		buf[base] = math.Float32bits(vx)
+		buf[base+1] = math.Float32bits(vy)
+		buf[base+2] = math.Float32bits(vz)
+		buf[base+3] = math.Float32bits(l.Intensity)
+		buf[base+4] = math.Float32bits(dvx)
+		buf[base+5] = math.Float32bits(dvy)
+		buf[base+6] = math.Float32bits(dvz)
+		buf[base+7] = math.Float32bits(l.Falloff)
+		buf[base+8] = math.Float32bits(l.R)
+		buf[base+9] = math.Float32bits(l.G)
+		buf[base+10] = math.Float32bits(l.B)
+		buf[base+11] = math.Float32bits(l.Kind)
+		buf[base+12] = math.Float32bits(l.OuterCutOff)
+		buf[base+13] = math.Float32bits(l.CutOff)
+		buf[base+14] = math.Float32bits(effRadiusSq)
+		buf[base+15] = math.Float32bits(invScale)
+		copy(buf[base+16:base+32], unsafe.Slice((*uint32)(unsafe.Pointer(lMatrix)), 16))
 	}
 	return int32(numShadowLights)
 }
@@ -560,17 +575,18 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 	if s.flashlightMetrics != nil {
 		flashSpacePtr = s.flashlightMetrics.GetShadowSpacePtr()
 	}
-	writeMat4Words(buf, pfOffView, viewPtr)
-	writeMat4Words(buf, pfOffInvView, invViewPtr)
-	writeMat4Words(buf, pfOffProjection, projPtr)
-	writeMat4Words(buf, pfOffRoomSpace, roomSpacePtr)
-	writeMat4Words(buf, pfOffFlashSpace, flashSpacePtr)
+	copy(buf[pfOffView:pfOffView+16], unsafe.Slice((*uint32)(unsafe.Pointer(viewPtr)), 16))
+	copy(buf[pfOffInvView:pfOffInvView+16], unsafe.Slice((*uint32)(unsafe.Pointer(invViewPtr)), 16))
+	copy(buf[pfOffProjection:pfOffProjection+16], unsafe.Slice((*uint32)(unsafe.Pointer(projPtr)), 16))
+	copy(buf[pfOffRoomSpace:pfOffRoomSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(roomSpacePtr)), 16))
+	copy(buf[pfOffFlashSpace:pfOffFlashSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(flashSpacePtr)), 16))
 
 	sunEnabled := int32(0)
 	if s.sunCSM != nil && s.sunCSM.IsEnabled() {
 		sunEnabled = 1
 		for c := range metrics.SunCascadeCount {
-			writeMat4Words(buf, pfOffSunSpaces+c*16, s.sunCSM.GetCascadeMatrixPtr(c))
+			off := pfOffSunSpaces + c*16
+			copy(buf[off:off+16], unsafe.Slice((*uint32)(unsafe.Pointer(s.sunCSM.GetCascadeMatrixPtr(c))), 16))
 		}
 		dvx, dvy, dvz := s.sunCSM.GetDirectionView(s.metrics)
 		sr, sg, sb, si := s.sunCSM.GetColorIntensity()
@@ -578,16 +594,34 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 		splits := s.sunCSM.GetCascadeSplitsView()
 		texelBias := s.sunCSM.GetCascadeDepthBias()
 
-		writeVec4Floats(buf, pfOffSunDirView, dvx, dvy, dvz, 0)
-		writeVec4Floats(buf, pfOffSunColorInt, sr, sg, sb, si)
-		writeVec4Floats(buf, pfOffSunSkyColor, skyR, skyG, skyB, 0)
-		writeVec4Floats(buf, pfOffSunGroundColor, grR, grG, grB, 0)
-		writeVec4Floats(buf, pfOffSunSplits, splits[0], splits[1], splits[2], splits[3])
-		writeVec4Floats(buf, pfOffSunBias, texelBias[0], texelBias[1], texelBias[2], texelBias[3])
+		buf[pfOffSunDirView+0] = math.Float32bits(dvx)
+		buf[pfOffSunDirView+1] = math.Float32bits(dvy)
+		buf[pfOffSunDirView+2] = math.Float32bits(dvz)
+		buf[pfOffSunDirView+3] = 0
+		buf[pfOffSunColorInt+0] = math.Float32bits(sr)
+		buf[pfOffSunColorInt+1] = math.Float32bits(sg)
+		buf[pfOffSunColorInt+2] = math.Float32bits(sb)
+		buf[pfOffSunColorInt+3] = math.Float32bits(si)
+		buf[pfOffSunSkyColor+0] = math.Float32bits(skyR)
+		buf[pfOffSunSkyColor+1] = math.Float32bits(skyG)
+		buf[pfOffSunSkyColor+2] = math.Float32bits(skyB)
+		buf[pfOffSunSkyColor+3] = 0
+		buf[pfOffSunGroundColor+0] = math.Float32bits(grR)
+		buf[pfOffSunGroundColor+1] = math.Float32bits(grG)
+		buf[pfOffSunGroundColor+2] = math.Float32bits(grB)
+		buf[pfOffSunGroundColor+3] = 0
+		copy(buf[pfOffSunSplits:pfOffSunSplits+4], unsafe.Slice((*uint32)(unsafe.Pointer(&splits[0])), 4))
+		copy(buf[pfOffSunBias:pfOffSunBias+4], unsafe.Slice((*uint32)(unsafe.Pointer(&texelBias[0])), 4))
 	}
 
-	writeVec4Floats(buf, pfOffScreenTime, float32(fbW), float32(fbH), interval, s.emissiveIntensity)
-	writeVec4Floats(buf, pfOffLightingParams, ambient, s.aoFactor, s.envMaxLod, clusterNear)
+	buf[pfOffScreenTime+0] = math.Float32bits(float32(fbW))
+	buf[pfOffScreenTime+1] = math.Float32bits(float32(fbH))
+	buf[pfOffScreenTime+2] = math.Float32bits(interval)
+	buf[pfOffScreenTime+3] = math.Float32bits(s.emissiveIntensity)
+	buf[pfOffLightingParams+0] = math.Float32bits(ambient)
+	buf[pfOffLightingParams+1] = math.Float32bits(s.aoFactor)
+	buf[pfOffLightingParams+2] = math.Float32bits(s.envMaxLod)
+	buf[pfOffLightingParams+3] = math.Float32bits(clusterNear)
 
 	enableFlash := int32(0)
 	var flashIntensity float32
@@ -597,31 +631,57 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 	if flashIntensity > 0.001 && s.flashlightMetrics != nil {
 		enableFlash = 1
 		posX, posY, posZ, dirX, dirY, dirZ := s.flashlightMetrics.Resolve(flashX, flashY, flashSensitivity)
-		writeVec4Floats(buf, pfOffFlashPosInt, posX, posY, posZ, flashIntensity)
-		writeVec4Floats(buf, pfOffFlashDirFall, dirX, dirY, dirZ, float32(s.flash.GetFalloff()))
-		writeVec4Floats(buf, pfOffFlashConeCluster, float32(s.flash.GetConeStart()), float32(s.flash.GetConeEnd()), clusterLogScale, 0)
-	} else {
-		writeVec4Floats(buf, pfOffFlashPosInt, 0, 0, 0, 0)
-		writeVec4Floats(buf, pfOffFlashDirFall, 0, 0, -1, 0)
-		writeVec4Floats(buf, pfOffFlashConeCluster, 0, 0, clusterLogScale, 0)
-	}
 
+		buf[pfOffFlashPosInt+0] = math.Float32bits(posX)
+		buf[pfOffFlashPosInt+1] = math.Float32bits(posY)
+		buf[pfOffFlashPosInt+2] = math.Float32bits(posZ)
+		buf[pfOffFlashPosInt+3] = math.Float32bits(flashIntensity)
+		buf[pfOffFlashDirFall+0] = math.Float32bits(dirX)
+		buf[pfOffFlashDirFall+1] = math.Float32bits(dirY)
+		buf[pfOffFlashDirFall+2] = math.Float32bits(dirZ)
+		buf[pfOffFlashDirFall+3] = math.Float32bits(float32(s.flash.GetFalloff()))
+		buf[pfOffFlashConeCluster+0] = math.Float32bits(float32(s.flash.GetConeStart()))
+		buf[pfOffFlashConeCluster+1] = math.Float32bits(float32(s.flash.GetConeEnd()))
+		buf[pfOffFlashConeCluster+2] = math.Float32bits(clusterLogScale)
+		buf[pfOffFlashConeCluster+3] = 0
+	} else {
+		buf[pfOffFlashPosInt+0] = 0
+		buf[pfOffFlashPosInt+1] = 0
+		buf[pfOffFlashPosInt+2] = 0
+		buf[pfOffFlashPosInt+3] = 0
+		buf[pfOffFlashDirFall+0] = 0
+		buf[pfOffFlashDirFall+1] = 0
+		buf[pfOffFlashDirFall+2] = math.Float32bits(-1)
+		buf[pfOffFlashDirFall+3] = 0
+		buf[pfOffFlashConeCluster+0] = 0
+		buf[pfOffFlashConeCluster+1] = 0
+		buf[pfOffFlashConeCluster+2] = math.Float32bits(clusterLogScale)
+		buf[pfOffFlashConeCluster+3] = 0
+	}
 	fogEnabled := int32(0)
 	if s.atmosphereFog != nil {
-		var fogCol, fogSunCol [3]float32
-		var fogParams [4]float32
-		var fogHeight [3]float32
-		fogEnabled, fogCol, fogSunCol, fogParams, fogHeight = s.atmosphereFog.GetShaderParams()
-		if fogEnabled == 1 {
-			writeVec4Floats(buf, pfOffFogColor, fogCol[0], fogCol[1], fogCol[2], 0)
-			writeVec4Floats(buf, pfOffFogSunColor, fogSunCol[0], fogSunCol[1], fogSunCol[2], 0)
-			writeVec4Floats(buf, pfOffFogParams, fogParams[0], fogParams[1], fogParams[2], fogParams[3])
-			writeVec4Floats(buf, pfOffFogHeightParams, fogHeight[0], fogHeight[1], fogHeight[2], 0)
+		if s.atmosphereFog.IsEnabled() {
+			fogEnabled = 1
+			fogCol, fogSunCol, fogParams, fogHeight := s.atmosphereFog.GetShaderParams()
+			copy(buf[pfOffFogColor:pfOffFogColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogCol[0])), 4))
+			copy(buf[pfOffFogSunColor:pfOffFogSunColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogSunCol[0])), 4))
+			copy(buf[pfOffFogParams:pfOffFogParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogParams[0])), 4))
+			copy(buf[pfOffFogHeightParams:pfOffFogHeightParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogHeight[0])), 4))
 		}
 	}
 
-	writeVec4Ints(buf, pfOffFlags, s.shadows, int32(s.debugLights), enableFlash, numShadowLights)
-	writeVec4Ints(buf, pfOffCounts, s.lights.GetActiveLightsCount(), numGlobalLights, sunEnabled, fogEnabled)
+	buf[pfOffFlags+0] = uint32(s.shadows)
+	buf[pfOffFlags+1] = uint32(s.debugLights)
+	buf[pfOffFlags+2] = uint32(enableFlash)
+	buf[pfOffFlags+3] = uint32(numShadowLights)
+
+	buf[pfOffCounts+0] = uint32(s.lights.GetActiveLightsCount())
+	buf[pfOffCounts+1] = uint32(numGlobalLights)
+	buf[pfOffCounts+2] = uint32(sunEnabled)
+	buf[pfOffCounts+3] = uint32(fogEnabled)
+
+	//writeVec4Ints(buf, pfOffFlags, s.shadows, int32(s.debugLights), enableFlash, numShadowLights)
+	//writeVec4Ints(buf, pfOffCounts, s.lights.GetActiveLightsCount(), numGlobalLights, sunEnabled, fogEnabled)
 
 	if ubo := s.uboPerFrame[s.frameIdx]; ubo != 0 {
 		s.ctx.BindBuffer(api.UNIFORM_BUFFER, ubo)

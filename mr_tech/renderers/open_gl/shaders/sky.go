@@ -241,7 +241,11 @@ func (s *Sky) renderInternal(hasTex bool, skyLayer float32, u, v float32) {
 	}
 
 	if s.atmosphereFog != nil {
-		fogEn, fogCol, fogSunCol, fogParams, _ := s.atmosphereFog.GetShaderParams()
+		fogEn := int32(0)
+		if s.atmosphereFog.IsEnabled() {
+			fogEn = 1
+		}
+		fogCol, fogSunCol, fogParams, _ := s.atmosphereFog.GetShaderParams()
 		if loc := s.GetUniform(ShaderSkyLocFogEnabled); loc >= 0 {
 			s.ctx.Uniform1i(loc, fogEn)
 		}

@@ -83,6 +83,34 @@ type zPrepassProgram struct {
 	locInstanceMode int32
 }
 
+func writeMat4Words(dst []uint32, off int, ptr *float32) {
+	if ptr == nil {
+		clear(dst[off : off+16])
+		dst[off+0] = math.Float32bits(1)
+		dst[off+5] = math.Float32bits(1)
+		dst[off+10] = math.Float32bits(1)
+		dst[off+15] = math.Float32bits(1)
+		return
+	}
+	copy(dst[off:off+16], unsafe.Slice((*uint32)(unsafe.Pointer(ptr)), 16))
+}
+
+func writeVec4Floats(dst []uint32, off int, x, y, z, w float32) {
+	s := dst[off : off+4 : off+4]
+	s[0] = math.Float32bits(x)
+	s[1] = math.Float32bits(y)
+	s[2] = math.Float32bits(z)
+	s[3] = math.Float32bits(w)
+}
+
+func writeVec4Ints(dst []uint32, off int, x, y, z, w int32) {
+	s := dst[off : off+4 : off+4]
+	s[0] = uint32(x)
+	s[1] = uint32(y)
+	s[2] = uint32(z)
+	s[3] = uint32(w)
+}
+
 // Main represents the central structure for managing rendering states and operations.
 type Main struct {
 	ctx                 api.IContext
@@ -492,34 +520,6 @@ func (s *Main) PrepareFrame(vPtr unsafe.Pointer, vSize int, staticVertBytes int,
 	s.ctx.BindVertexArray(0)
 }
 
-func writeMat4Words(dst []uint32, off int, ptr *float32) {
-	if ptr == nil {
-		clear(dst[off : off+16])
-		dst[off+0] = math.Float32bits(1)
-		dst[off+5] = math.Float32bits(1)
-		dst[off+10] = math.Float32bits(1)
-		dst[off+15] = math.Float32bits(1)
-		return
-	}
-	copy(dst[off:off+16], unsafe.Slice((*uint32)(unsafe.Pointer(ptr)), 16))
-}
-
-func writeVec4Floats(dst []uint32, off int, x, y, z, w float32) {
-	s := dst[off : off+4 : off+4]
-	s[0] = math.Float32bits(x)
-	s[1] = math.Float32bits(y)
-	s[2] = math.Float32bits(z)
-	s[3] = math.Float32bits(w)
-}
-
-func writeVec4Ints(dst []uint32, off int, x, y, z, w int32) {
-	s := dst[off : off+4 : off+4]
-	s[0] = uint32(x)
-	s[1] = uint32(y)
-	s[2] = uint32(z)
-	s[3] = uint32(w)
-}
-
 func (s *Main) packShadowLightsUBO() int32 {
 	if s.shadowLightsMetrics == nil || s.metrics == nil {
 		return 0
@@ -544,6 +544,7 @@ func (s *Main) packShadowLightsUBO() int32 {
 	return int32(numShadowLights)
 }
 
+// needsPerFrameUpload reports whether cached per-frame state is missing or differs from the provided values.
 func (s *Main) needsPerFrameUpload(tick uint64, ambient, flashX, flashY, flashSensitivity float32) bool {
 	return !s.perFrameReady ||
 		s.perFrameTick != tick ||
@@ -553,13 +554,8 @@ func (s *Main) needsPerFrameUpload(tick uint64, ambient, flashX, flashY, flashSe
 		s.perFrameFlashSens != flashSensitivity
 }
 
-func (s *Main) uploadPerFrameUBOs(
-	tick uint64,
-	fbW, fbH int32,
-	interval, ambient, flashX, flashY, flashSensitivity float32,
-	clusterNear, clusterLogScale float32,
-	numGlobalLights int32,
-) {
+// uploadPerFrameUBOs fills and uploads per-frame uniform buffers for camera, lighting, fog, and shadow state.
+func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX, flashY, flashSensitivity float32, clusterNear, clusterLogScale float32, numGlobalLights int32) {
 	s.ensureUBOBuffers()
 	numShadowLights := s.packShadowLightsUBO()
 	buf := s.perFrameBuf
@@ -610,8 +606,7 @@ func (s *Main) uploadPerFrameUBOs(
 	}
 	if flashIntensity > 0.001 && s.flashlightMetrics != nil {
 		enableFlash = 1
-		posX, posY, posZ := s.flashlightMetrics.ResolveOrigin(flashX, flashY)
-		dirX, dirY, dirZ := s.flashlightMetrics.ResolveAim(flashX, flashY, flashSensitivity)
+		posX, posY, posZ, dirX, dirY, dirZ := s.flashlightMetrics.Resolve(flashX, flashY, flashSensitivity)
 		writeVec4Floats(buf, pfOffFlashPosInt, posX, posY, posZ, flashIntensity)
 		writeVec4Floats(buf, pfOffFlashDirFall, dirX, dirY, dirZ, float32(s.flash.GetFalloff()))
 		writeVec4Floats(buf, pfOffFlashConeCluster, float32(s.flash.GetConeStart()), float32(s.flash.GetConeEnd()), clusterLogScale, 0)
@@ -658,6 +653,7 @@ func (s *Main) uploadPerFrameUBOs(
 	s.perFrameFlashSens = flashSensitivity
 }
 
+// bindZPrepassProgram activates the z-prepass program, binds per-frame uniforms, and sets streaming instance mode.
 func (s *Main) bindZPrepassProgram(zp *zPrepassProgram) {
 	s.ctx.UseProgram(zp.prg)
 	s.ctx.BindBufferBase(api.UNIFORM_BUFFER, uboBindingPerFrame, s.uboPerFrame[s.frameIdx])
@@ -666,6 +662,8 @@ func (s *Main) bindZPrepassProgram(zp *zPrepassProgram) {
 	}
 }
 
+// bindForwardPass activates the forward pass program and binds required uniform buffers.
+// bindForwardPass sets optional SSAO and instance-mode uniforms when available.
 func (s *Main) bindForwardPass(p *mainProgram, enableSSAO int32) {
 	s.ctx.UseProgram(p.prg)
 	s.ctx.BindBufferBase(api.UNIFORM_BUFFER, uboBindingLights, s.lights.GetActiveUBO())

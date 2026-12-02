@@ -75,13 +75,7 @@ func (m *Flashlight) Rebuild(width, height int32) {
 	m.updateShadowProj()
 }
 
-// ComputeAim returns the view-space aim direction components paired with u_flashDir and the shadow camera target.
-func (m *Flashlight) ComputeAim(flashOffsetX, flashOffsetY, flashSensitivity float32) (float32, float32, float32) {
-	dirX := float32(m.flash.GetOffsetX()) - (flashOffsetX * flashSensitivity)
-	dirY := float32(m.flash.GetOffsetY()) + (flashOffsetY * flashSensitivity)
-	return dirX, dirY, -1.0
-}
-
+/*
 // ResolveOrigin returns the view-space flashlight origin computed by UpdateWithHand/UpdateWithAim if active,
 // falling back to (flashOffsetX, flashOffsetY, 0) for callers using legacy Update.
 func (m *Flashlight) ResolveOrigin(flashOffsetX, flashOffsetY float32) (float32, float32, float32) {
@@ -97,25 +91,23 @@ func (m *Flashlight) ResolveAim(flashOffsetX, flashOffsetY, flashSensitivity flo
 	if m.hasAim {
 		return m.aimX, m.aimY, m.aimZ
 	}
-	return m.ComputeAim(flashOffsetX, flashOffsetY, flashSensitivity)
+	return m.computeAim(flashOffsetX, flashOffsetY, flashSensitivity)
 }
 
-// Update recalculates the shadow-space matrix using the main view matrix and flashlight offset values.
-func (m *Flashlight) Update(mainView *Map, flashOffsetX, flashOffsetY, flashSensitivity float32) {
-	m.hasAim = false
-	m.createShadowSpace(mainView, flashOffsetX, flashOffsetY, flashOffsetX, flashOffsetY, flashSensitivity)
-}
+*/
 
-// UpdateWithAim recalculates the shadow-space matrix from origin (posX, posY, 0) while aiming using (aimX, aimY)
-// inside the same view frame as mainView.
-func (m *Flashlight) UpdateWithAim(mainView *Map, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
-	m.UpdateWithHand(mainView, mainView, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity)
+func (m *Flashlight) Resolve(flashOffsetX, flashOffsetY, flashSensitivity float32) (float32, float32, float32, float32, float32, float32) {
+	if m.hasAim {
+		return m.posViewX, m.posViewY, m.posViewZ, m.aimX, m.aimY, m.aimZ
+	}
+	dirX, dirY, dirZ := m.computeAim(flashOffsetX, flashOffsetY, flashSensitivity)
+	return flashOffsetX, flashOffsetY, 0.0, dirX, dirY, dirZ
 }
 
 // UpdateWithHand anchors the flashlight shadow frustum to handView while projecting its origin and aim target
 // into the active cameraView space so switching camera arms keeps the flashlight attached to the player's hand.
 func (m *Flashlight) UpdateWithHand(cameraView, handView *Map, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
-	aimLocalX, aimLocalY, aimLocalZ := m.ComputeAim(aimOffsetX, aimOffsetY, flashSensitivity)
+	aimLocalX, aimLocalY, aimLocalZ := m.computeAim(aimOffsetX, aimOffsetY, flashSensitivity)
 	if cameraView == handView {
 		m.posViewX, m.posViewY, m.posViewZ = posOffsetX, posOffsetY, 0.0
 		m.aimX, m.aimY, m.aimZ = aimLocalX, aimLocalY, aimLocalZ
@@ -136,7 +128,7 @@ func (m *Flashlight) UpdateWithHand(cameraView, handView *Map, posOffsetX, posOf
 func (m *Flashlight) createShadowSpace(mainView *Map, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
 	// Local ShadowLight Space aligned identically to main shader's flashSpotDir
 	posViewX, posViewY, posViewZ := posOffsetX, posOffsetY, float32(0.0)
-	aimX, aimY, aimZ := m.ComputeAim(aimOffsetX, aimOffsetY, flashSensitivity)
+	aimX, aimY, aimZ := m.computeAim(aimOffsetX, aimOffsetY, flashSensitivity)
 	targetX, targetY, targetZ := aimX*flashAimDistance, aimY*flashAimDistance, aimZ*flashAimDistance
 
 	ffX, ffY, ffZ := normalize(targetX-posViewX, targetY-posViewY, targetZ-posViewZ)
@@ -218,4 +210,11 @@ func (m *Flashlight) updateShadowProj() {
 	m.shadowProj[13] = 0
 	m.shadowProj[14] = (2 * zFarFlash * zNearFlash) / diffZ
 	m.shadowProj[15] = 0
+}
+
+// ComputeAim returns the view-space aim direction components paired with u_flashDir and the shadow camera target.
+func (m *Flashlight) computeAim(flashOffsetX, flashOffsetY, flashSensitivity float32) (float32, float32, float32) {
+	dirX := float32(m.flash.GetOffsetX()) - (flashOffsetX * flashSensitivity)
+	dirY := float32(m.flash.GetOffsetY()) + (flashOffsetY * flashSensitivity)
+	return dirX, dirY, -1.0
 }

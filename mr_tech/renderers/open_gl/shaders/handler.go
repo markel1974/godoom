@@ -29,6 +29,8 @@ type Handler struct {
 
 	mapMetrics *metrics.Map
 
+	handMetrics *metrics.Map
+
 	flash               *things.Flash
 	flashlightMetrics   *metrics.Flashlight
 	shadowLightsMetrics *metrics.ShadowLights
@@ -122,7 +124,12 @@ func (h *Handler) Setup(ctx api.IContext, tex *vramtex.Textures, cal *model.Cali
 	h.mapMetrics = metrics.NewMap()
 	h.mapMetrics.SetOrthoSize(float32(h.cal.OrthoSize), float32(h.cal.ZNear), float32(h.cal.ZFar)+4.0)
 	h.mapMetrics.SetCenter(float32(h.cal.MapCenterX), float32(h.cal.MapCenterZ), float32(h.cal.LightCamY)+2.0)
+
+	h.handMetrics = metrics.NewMap()
+	h.handMetrics.SetOrthoSize(float32(h.cal.OrthoSize), float32(h.cal.ZNear), float32(h.cal.ZFar)+4.0)
+
 	h.flashlightMetrics = metrics.NewFlashlight(h.flash)
+
 	h.shadowLightsMetrics = metrics.NewShadowLights()
 	h.sunCSM = metrics.NewSunCSM()
 	h.sunCSM.ConfigureFromCalibration(h.cal)
@@ -197,6 +204,11 @@ func (h *Handler) GetCalibration() *model.Calibration {
 // GetMapMetrics returns the map metrics associated with the Handler.
 func (h *Handler) GetMapMetrics() *metrics.Map {
 	return h.mapMetrics
+}
+
+// GetHandMetrics returns the handler's hand metrics map.
+func (h *Handler) GetHandMetrics() *metrics.Map {
+	return h.handMetrics
 }
 
 // GetFlashlightMetrics retrieves the shadow metrics associated with the Handler.

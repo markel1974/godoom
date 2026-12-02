@@ -125,8 +125,7 @@ func (w *RenderOpenGL) RenderPrepare() error {
 	}
 	//w.dcOpaque.SetProfiler(w.gpuProfiler)
 	w.mapMetrics = w.handler.GetMapMetrics()
-	w.handMetrics = metrics.NewMap()
-	w.handMetrics.SetOrthoSize(float32(cal.OrthoSize), float32(cal.ZNear), float32(cal.ZFar)+4.0)
+	w.handMetrics = w.handler.GetHandMetrics()
 	w.flashlightMetrics = w.handler.GetFlashlightMetrics()
 	w.shadowLightsMetrics = w.handler.GetShadowLightsMetrics()
 	w.main = w.handler.GetMain()
@@ -208,6 +207,7 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 	w.mapMetrics.SetCenterSnapped(float32(roomCX), float32(roomCY), float32(roomCZ), w.depth.GetRoomTileRes())
 
 	w.mapMetrics.Update(w.vi, scaleX, scaleY)
+
 	w.handMetrics.UpdateFromPlayer(w.player, scaleX, scaleY)
 
 	w.handler.UpdateSunAndFog(scaleX, scaleY, w.builder.GetFrameLights())

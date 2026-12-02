@@ -414,18 +414,17 @@ func (q2 *BSPReader) Retrieve() (*config.Root, error) {
 
 	playerAngle, playerPos := q2.GetPlayerInfo()
 
-	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
+	root.Player = q2.createPlayer(root.Things, true, playerPos, playerAngle)
 
-	const useThirdPerson = true
-	if useThirdPerson {
-		for _, th := range root.Things {
-			if th.Kind == config.ThingEnemyDef && strings.HasPrefix(th.Id, "monster_soldier") && th.Element3D != nil {
-				player.Actions = th.Actions
-				player.Element3D = th.Element3D
-				break
-			}
-		}
-	}
+	//fmt.Println("TODO REACTIVATE ROOT THINGS!")
+	//root.Things = nil
+
+	return root, nil
+}
+
+// createPlayer builds a configured player at the given position and angle, optionally using a third-person model from things.
+func (q2 *BSPReader) createPlayer(things []*config.Thing, useThirdPerson bool, playerPos geometry.XYZ, playerAngle float64) *config.Player {
+	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
 
 	player.GForce = GForce
 	player.JumpForce = JumpForce
@@ -455,12 +454,16 @@ func (q2 *BSPReader) Retrieve() (*config.Root, error) {
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
 
+	if useThirdPerson {
+		for _, th := range things {
+			if th.Kind == config.ThingEnemyDef && strings.HasPrefix(th.Id, "monster_soldier") && th.Element3D != nil {
+				player.Actions = th.Actions
+				player.Element3D = th.Element3D
+				break
+			}
+		}
+	}
+
 	player.Object = common.NewPlayer(player)
-
-	root.Player = player
-
-	//fmt.Println("TODO REACTIVATE ROOT THINGS!")
-	//root.Things = nil
-
-	return root, nil
+	return player
 }

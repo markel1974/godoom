@@ -387,19 +387,13 @@ func (q1 *BSPReader) Retrieve() (*config.Root, error) {
 
 	playerAngle, playerPos := q1.GetPlayerInfo()
 
+	root.Player = q1.createPlayer(root.Things, true, playerPos, playerAngle)
+
+	return root, nil
+}
+
+func (q1 *BSPReader) createPlayer(things []*config.Thing, useThirdPerson bool, playerPos geometry.XYZ, playerAngle float64) *config.Player {
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
-
-	const useThirdPerson = true
-	if useThirdPerson {
-		for _, th := range root.Things {
-			if th.Kind == config.ThingEnemyDef && th.Id == "monster_army" && th.Element3D != nil {
-				player.Actions = th.Actions
-				player.Element3D = th.Element3D
-				break
-			}
-		}
-	}
-
 	player.GForce = GForce
 	player.JumpForce = JumpForce
 	player.Impulse = 0.18 //mod
@@ -428,9 +422,16 @@ func (q1 *BSPReader) Retrieve() (*config.Root, error) {
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
 
+	if useThirdPerson {
+		for _, th := range things {
+			if th.Kind == config.ThingEnemyDef && th.Id == "monster_army" && th.Element3D != nil {
+				player.Actions = th.Actions
+				player.Element3D = th.Element3D
+				break
+			}
+		}
+	}
+
 	player.Object = common.NewPlayer(player)
-
-	root.Player = player
-
-	return root, nil
+	return player
 }

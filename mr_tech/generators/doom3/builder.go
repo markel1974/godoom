@@ -253,13 +253,13 @@ func (br *Builder) Setup(res common.IResources, pk4Path string, lev int) (*confi
 		}
 	}
 
-	fmt.Printf("MONSTERS: %d\n", monsters)
+	//fmt.Printf("MONSTERS: %d\n", monsters)
 
 	crosshair := common.NewSimpleCrosshair()
 	texManager.AddDirect(crosshair.GetTexture())
 	root.AddUIElement(crosshair.Create())
 
-	root.Player = br.createPlayer(root.Things, playerPos, playerAngle)
+	root.Player = br.createPlayer(root.Things, true, playerPos, playerAngle)
 
 	return root, nil
 }
@@ -280,7 +280,7 @@ func (br *Builder) ToLightKind(tex, ambient, target string) config.LightKind {
 }
 
 // createPlayer initializes and returns a Player instance with specified position, angle, and predefined configurations.
-func (br *Builder) createPlayer(things []*config.Thing, playerPos geometry.XYZ, playerAngle float64) *config.Player {
+func (br *Builder) createPlayer(things []*config.Thing, useThirdPerson bool, playerPos geometry.XYZ, playerAngle float64) *config.Player {
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 20, 60)
 
 	player.GForce = GForce
@@ -303,20 +303,25 @@ func (br *Builder) createPlayer(things []*config.Thing, playerPos geometry.XYZ, 
 	player.Bobbing.IdleAmpY = 0.9  //mod 0.9
 	player.Bobbing.IdleDrift = 3.0 //2.0 - 0.01
 
-	const useThirdPerson = true
 	if useThirdPerson {
+		var ref *config.Thing
 		for _, th := range things {
-			//&& strings.HasPrefix(th.Id, "monster_soldier")
-			if th.Kind == config.ThingEnemyDef {
-				//fmt.Printf("THING: %s\n", th.Id)
-				if strings.Contains(th.Id, "monster_zsec_pistol") && th.MultiElement3D != nil {
-					player.Actions = th.Actions
-					player.MultiElement3D = th.MultiElement3D
+			if th.Kind == config.ThingEnemyDef && th.MultiElement3D != nil {
+				if ref == nil {
+					ref = th
+				}
+				if strings.Contains(th.Id, "monster_zsec_pistol") {
+					ref = th
 					break
 				}
 			}
 		}
+		if ref != nil {
+			player.Actions = ref.Actions
+			player.MultiElement3D = ref.MultiElement3D
+		}
 	}
+
 	player.Object = common.NewPlayer(player)
 
 	return player

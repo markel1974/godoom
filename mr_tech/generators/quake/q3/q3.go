@@ -369,18 +369,15 @@ func (q3 *BSPReader) Retrieve() (*config.Root, error) {
 	root.AddUIElement(crosshair.Create())
 
 	playerAngle, playerPos := q3.GetPlayerInfo()
+	root.Player = q3.createPlayer(root.Things, true, playerPos, playerAngle)
 
+	return root, nil
+}
+
+// createPlayer constructs a configured player at the given position and angle.
+// createPlayer optionally attaches third-person actions and model data from the available things.
+func (q3 *BSPReader) createPlayer(things []*config.Thing, useThirdPerson bool, playerPos geometry.XYZ, playerAngle float64) *config.Player {
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
-	const useThirdPerson = true
-	if useThirdPerson {
-		for _, th := range root.Things {
-			if th.Kind == config.ThingEnemyDef && th.MultiElement3D != nil {
-				player.Actions = th.Actions
-				player.MultiElement3D = th.MultiElement3D
-				break
-			}
-		}
-	}
 
 	player.GForce = GForce
 	player.JumpForce = JumpForce
@@ -409,8 +406,17 @@ func (q3 *BSPReader) Retrieve() (*config.Root, error) {
 	player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
-	player.Object = common.NewPlayer(player)
-	root.Player = player
 
-	return root, nil
+	if useThirdPerson {
+		for _, th := range things {
+			if th.Kind == config.ThingEnemyDef && th.MultiElement3D != nil {
+				player.Actions = th.Actions
+				player.MultiElement3D = th.MultiElement3D
+				break
+			}
+		}
+	}
+
+	player.Object = common.NewPlayer(player)
+	return player
 }

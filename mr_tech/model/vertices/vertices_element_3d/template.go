@@ -155,8 +155,8 @@ type TemplateFrame struct {
 	geomHash    uint64
 }
 
-// ElementTemplate represents a 3D model template composed of multiple frames with geometry and topology information.
-type ElementTemplate struct {
+// Template represents a 3D model template composed of multiple frames with geometry and topology information.
+type Template struct {
 	numFrames       int
 	maxFaces        int
 	uniformTopology bool
@@ -167,12 +167,12 @@ type ElementTemplate struct {
 	frames          []TemplateFrame
 }
 
-// NewElementTemplate constructs and returns a new ElementTemplate based on the provided 3D model and materials data.
+// NewTemplate constructs and returns a new Template based on the provided 3D model and materials data.
 // It initializes geometry, topology, materials, texture coordinates, and frame data for the template.
-func NewElementTemplate(model *config.Model3DEntry, mats *materials.Materials) *ElementTemplate {
+func NewTemplate(model *config.Model3DEntry, mats *materials.Materials) *Template {
 	tagMap := model.BuildTagMap()
 	uniform, baseMats, baseU, baseV, maxFaces := CheckUniformTopology(model, mats)
-	tpl := &ElementTemplate{
+	tpl := &Template{
 		numFrames:       len(model.Frames),
 		maxFaces:        maxFaces,
 		uniformTopology: uniform,
@@ -292,8 +292,18 @@ func NewElementTemplate(model *config.Model3DEntry, mats *materials.Materials) *
 	return tpl
 }
 
+// GetTagMap returns the template's tag name to index mapping.
+func (tpl *Template) GetTagMap() map[string]int {
+	return tpl.tagMap
+}
+
+// GetFaceCount returns the number of faces in the template frame at idx.
+func (tpl *Template) GetFaceCount(idx int) int {
+	return tpl.frames[idx].faceCount
+}
+
 // AllocateSlotVolume creates and returns a new dynamic volume with optional tessellation using the template's face data.
-func (tpl *ElementTemplate) AllocateSlotVolume(frameIdx int, sharedTree *aabb.Tree, sharedSolver *collisions.Solver, allowTessellate bool) *volumes.Volume {
+func (tpl *Template) AllocateSlotVolume(frameIdx int, sharedTree *aabb.Tree, sharedSolver *collisions.Solver, allowTessellate bool) *volumes.Volume {
 	vol := volumes.NewVolumeDynamicSharedSized(frameIdx, "", "thing", sharedTree, sharedSolver, tpl.maxFaces)
 	vol.SetAllowTessellate(allowTessellate)
 	for j := 0; j < tpl.maxFaces; j++ {
@@ -312,7 +322,7 @@ func (tpl *ElementTemplate) AllocateSlotVolume(frameIdx int, sharedTree *aabb.Tr
 }
 
 // ApplyTemplateFrameToVolume applies a specific frame of the template to the given volume, updating its geometry and metadata.
-func (tpl *ElementTemplate) ApplyTemplateFrameToVolume(frameIdx int, vol *volumes.Volume) {
+func (tpl *Template) ApplyTemplateFrameToVolume(frameIdx int, vol *volumes.Volume) {
 	tf := &tpl.frames[frameIdx]
 	faces := vol.GetFaces()
 	nTris := tf.faceCount

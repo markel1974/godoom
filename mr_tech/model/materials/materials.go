@@ -7,37 +7,18 @@ import (
 
 // Materials is a type that manages a collection of named materials and provides access to these materials.
 type Materials struct {
-	handler          textures.ITextures
-	container        map[string]*textures.Material
-	empty            *textures.Material
-	elementTemplates map[any]any
+	handler   textures.ITextures
+	container map[string]*textures.Material
+	empty     *textures.Material
 }
 
 // NewMaterials creates a new Materials instance with the provided textures and initializes its material map.
 func NewMaterials(handler textures.ITextures) *Materials {
 	return &Materials{
-		handler:          handler,
-		container:        make(map[string]*textures.Material),
-		empty:            textures.NewMaterial("empty", nil, int(config.MaterialKindNone)),
-		elementTemplates: make(map[any]any),
+		handler:   handler,
+		container: make(map[string]*textures.Material),
+		empty:     textures.NewMaterial("empty", nil, int(config.MaterialKindNone)),
 	}
-}
-
-// GetOrBuildTemplate returns a cached compiled model template associated with key,
-// invoking build once on cache miss.
-func (r *Materials) GetOrBuildTemplate(key any, build func() any) any {
-	if r == nil || key == nil {
-		return build()
-	}
-	if r.elementTemplates == nil {
-		r.elementTemplates = make(map[any]any)
-	}
-	if cached, ok := r.elementTemplates[key]; ok {
-		return cached
-	}
-	built := build()
-	r.elementTemplates[key] = built
-	return built
 }
 
 // Setup initializes the Materials collection and prepares it for use, returning an error if setup fails.
@@ -58,11 +39,18 @@ func (r *Materials) GetEmptyMaterial() *textures.Material {
 // GetMaterial retrieves or creates an material based on the given configuration and caches it for reuse.
 func (r *Materials) GetMaterial(ca *config.Material) *textures.Material {
 	key := ca.HashKey()
-	material, ok := r.container[key]
-	if ok {
+	material := r.container[key]
+	if material != nil {
 		return material
 	}
-	material = textures.NewMaterial(ca.Name, r.handler.GetFrames(ca.Textures), int(ca.Kind))
+	material = r.createMaterial(ca)
+	r.container[key] = material
+	return material
+}
+
+// createMaterial builds a material from the provided configuration and applies its texture, shader, and render settings.
+func (r *Materials) createMaterial(ca *config.Material) *textures.Material {
+	material := textures.NewMaterial(ca.Name, r.handler.GetFrames(ca.Textures), int(ca.Kind))
 	material.SetUV(ca.U, ca.V)
 	material.SetShader(ca.Shader)
 	material.SetBlendMode(ca.BlendMode)
@@ -107,24 +95,5 @@ func (r *Materials) GetMaterial(ca *config.Material) *textures.Material {
 	material.SetClampV(ca.ClampV)
 	material.SetVertexLitGeneric(ca.VertexLitGeneric)
 
-	/*
-		pm := physmat.NewPhysicsMaterialDefault()
-		if ca.Restitution != 0 {
-			pm.SetRestitution(ca.Restitution)
-		}
-		if ca.Friction != 0 {
-			pm.SetFriction(ca.Friction)
-		}
-		if ca.RestitutionCombine != 0 {
-			pm.SetRestitutionCombine(physmat.CombineMode(ca.RestitutionCombine))
-		}
-		if ca.FrictionCombine != 0 {
-			pm.SetFrictionCombine(physmat.CombineMode(ca.FrictionCombine))
-		}
-		material.SetPhysicsMaterial(pm)
-
-	*/
-
-	r.container[key] = material
 	return material
 }

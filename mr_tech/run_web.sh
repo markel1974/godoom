@@ -15,4 +15,4 @@ GOOS=js GOARCH=wasm go build -o html/godoom.wasm . || { echo "failed to build"; 
 echo "=> Done..."
 
 echo "=> starting server on port 8080..."
-cd html && python3 -m http.server 8080 -b 0.0.0.0
+cd html && python3 -m http.server 8090 -b 0.0.0.0

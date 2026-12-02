@@ -287,6 +287,8 @@ func (t *Things) CreatePlayer(basePath string, pos geometry.XYZ, classname strin
 					adjustedFirst := anim.FirstFrame - animCfg.LegsOffset
 					md3.Parts[0].ActionDefinitions = append(md3.Parts[0].ActionDefinitions, anim.Name)
 					md3.Parts[0].ActionIntervals = append(md3.Parts[0].ActionIntervals, [2]int{adjustedFirst, adjustedFirst + anim.NumFrames - 1})
+				} else {
+					fmt.Println("Unhandled animation name:", anim.Name)
 				}
 			}
 		}

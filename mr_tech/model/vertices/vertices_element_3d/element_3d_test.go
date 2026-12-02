@@ -396,7 +396,7 @@ func TestElement3DTemplateSharingLRUAndIsolation(t *testing.T) {
 
 	el1 := NewElement3D(cfg1, mats)
 	el2 := NewElement3D(cfg2, mats)
-	if el1.tpl == nil || el1.tpl != el2.tpl {
+	if el1.template == nil || el1.template != el2.template {
 		t.Fatalf("expected cloned Element3D instances to share compiled elementTemplate")
 	}
 	if el1.materializedAll || len(el1.slots) != maxCachedElementSlots {

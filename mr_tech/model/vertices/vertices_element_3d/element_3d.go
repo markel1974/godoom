@@ -32,9 +32,10 @@ type Element3D struct {
 	restitutionCombine int
 	frictionCombine    int
 	materials          *materials.Materials
+	templates          *Templates
 	comp               *Composer
 	vols               *volumes.Volumes
-	tpl                *ElementTemplate
+	template           *Template
 	sharedTree         *aabb.Tree
 	slots              []frameSlot
 	slotSeq            uint64
@@ -86,7 +87,7 @@ const maxCachedElementSlots = 4
 
 // NewElement3D creates and initializes a 3D vertex entry from thing model frames, actions, tags, and materials.
 // NewElement3D panics if required frame, action, or group size configuration is invalid.
-func NewElement3D(cfg *config.Thing, materials *materials.Materials) *Element3D {
+func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *Templates) *Element3D {
 	model := cfg.Element3D
 	if len(model.Frames) <= 0 {
 		panic(fmt.Sprintf("no Model3DEntry frames for thing %s", cfg.Id))
@@ -130,6 +131,7 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials) *Element3D 
 		restitutionCombine: cfg.RestitutionCombine,
 		frictionCombine:    cfg.FrictionCombine,
 		materials:          materials,
+		templates:          templates,
 		sharedTree:         sharedTree,
 		numFrames:          numFrames,
 		lastSolverFrameA:   -1,
@@ -171,11 +173,8 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials) *Element3D 
 		v.vols.SetAllowTessellate(true)
 		refVol = volume
 	} else {
-		tpl := v.materials.GetOrBuildTemplate(model, func() any {
-			return NewElementTemplate(model, v.materials)
-		}).(*ElementTemplate)
-		v.tpl = tpl
-		v.tagMap = tpl.tagMap
+		v.template = v.templates.GetTemplate(model, v.materials)
+		v.tagMap = v.template.GetTagMap()
 		v.vols = volumes.NewVolumes(0)
 		v.materializedAll = false
 
@@ -184,7 +183,7 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials) *Element3D 
 		for i := range slotCount {
 			v.slots[i] = frameSlot{
 				frameIdx: -1,
-				vol:      tpl.AllocateSlotVolume(-1, sharedTree, sharedSolver, false),
+				vol:      v.template.AllocateSlotVolume(-1, sharedTree, sharedSolver, false),
 			}
 		}
 
@@ -350,7 +349,7 @@ func (v *Element3D) getFrameVolume(frameIdx int, keepFrame int) *volumes.Volume 
 		victim = 0
 	}
 	slot := &v.slots[victim]
-	v.tpl.ApplyTemplateFrameToVolume(frameIdx, slot.vol)
+	v.template.ApplyTemplateFrameToVolume(frameIdx, slot.vol)
 	v.slotSeq++
 	slot.frameIdx = frameIdx
 	slot.seq = v.slotSeq
@@ -374,8 +373,8 @@ func (v *Element3D) ensureMaterialized() {
 		if vols.Get(i) != nil {
 			continue
 		}
-		vol := v.tpl.AllocateSlotVolume(i, v.sharedTree, v.solver, false)
-		v.tpl.ApplyTemplateFrameToVolume(i, vol)
+		vol := v.template.AllocateSlotVolume(i, v.sharedTree, v.solver, false)
+		v.template.ApplyTemplateFrameToVolume(i, vol)
 		vols.Set(i, vol)
 	}
 	v.vols = vols
@@ -599,12 +598,14 @@ func (v *Element3D) findReferenceFrameIndex() int {
 		}
 		for _, refName := range standingReferenceNames {
 			if strings.Contains(act.Name, refName) && act.Start >= 0 && act.Start < v.numFrames {
-				if v.tpl != nil && v.tpl.frames[act.Start].faceCount > 0 {
-					return act.Start
-				}
-				if v.materializedAll {
-					if vol := v.vols.Get(act.Start); vol != nil && vol.GetFaceCount() > 0 {
+				if v.template != nil {
+					if v.template.GetFaceCount(act.Start) > 0 {
 						return act.Start
+					}
+					if v.materializedAll {
+						if vol := v.vols.Get(act.Start); vol != nil && vol.GetFaceCount() > 0 {
+							return act.Start
+						}
 					}
 				}
 			}

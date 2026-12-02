@@ -28,7 +28,7 @@ type Elements struct {
 }
 
 // NewElements builds centered per-part entries and a real Volume + Solver for owner locomotion.
-func NewElements(cfg *config.Thing, materials *materials.Materials) *Elements {
+func NewElements(cfg *config.Thing, materials *materials.Materials, templates *vertices_element_3d.Templates) *Elements {
 	ownerVol := volumes.NewVolumeDynamic(0, cfg.Id+"_owner", "thing", cfg.Mass, cfg.Restitution, cfg.Friction, cfg.RestitutionCombine, cfg.FrictionCombine, cfg.GForce)
 	v := &Elements{
 		ownerVol:   ownerVol,
@@ -59,7 +59,7 @@ func NewElements(cfg *config.Thing, materials *materials.Materials) *Elements {
 		c := cfg.Clone()
 		c.Element3D = part
 		c.MultiElement3D = nil
-		entry := vertices_element_3d.NewElement3D(c, materials)
+		entry := vertices_element_3d.NewElement3D(c, materials, templates)
 		entry.SetSalt(salt)
 		partMass := cfg.Mass
 		if i > 0 {

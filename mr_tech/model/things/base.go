@@ -66,7 +66,7 @@ type Base struct {
 
 // NewBase creates a new Base instance with specified configuration, material, sector, world, and things.
 func NewBase(things IThingHandler, cfg *config.Thing) *Base {
-	return NewBaseWithVertices(things, cfg, CreateVertices(cfg, things.GetMaterials()))
+	return NewBaseWithVertices(things, cfg, _factory.Create(cfg, things.GetMaterials()))
 }
 
 // NewBaseWithVertices creates a Base instance using a caller-supplied IVertices implementation.

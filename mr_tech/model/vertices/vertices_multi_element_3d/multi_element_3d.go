@@ -9,6 +9,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/ithing"
 	"github.com/markel1974/godoom/mr_tech/model/materials"
 	"github.com/markel1974/godoom/mr_tech/model/vertices"
+	"github.com/markel1974/godoom/mr_tech/model/vertices/vertices_element_3d"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/articulated_dynamics"
@@ -66,13 +67,13 @@ type MultiElement3D struct {
 
 // NewMultiElement3D creates and initializes a 3D vertices model from the provided thing configuration and materials.
 // It sets up elements, links, joints, actions, part views, compiled bounds, and base offset.
-func NewMultiElement3D(cfg *config.Thing, materials *materials.Materials) *MultiElement3D {
+func NewMultiElement3D(cfg *config.Thing, materials *materials.Materials, templates *vertices_element_3d.Templates) *MultiElement3D {
 	v := &MultiElement3D{
 		id:            cfg.Id,
 		mass:          cfg.Mass,
 		links:         articulated_dynamics.NewLinks(),
 		joints:        articulated_dynamics.NewJoints(),
-		elements:      NewElements(cfg, materials),
+		elements:      NewElements(cfg, materials, templates),
 		actions:       NewActions(),
 		currentAction: -1,
 		partScratchQ:  aabb.NewQuaternionIdentity(),

@@ -60,12 +60,12 @@ func (e *Player) OnImpact(other config.IThingConfig, id string, force, closestDi
 	fmt.Println("Player IMPACT!!!!")
 }
 
-// SetState updates the player's animation to the specified enemy state.
+// SetState updates the player's animation to the specified state.
 func (e *Player) SetState(state config.EnemyState) {
 	e.animation.SetState(state)
 }
 
-// HasState reports whether the player's animation supports the specified state.
+// HasState reports whether the player's animation defines the given state.
 func (e *Player) HasState(state config.EnemyState) bool {
 	return e.animation.HasState(state)
 }

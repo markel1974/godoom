@@ -1,79 +1,118 @@
-# mr_tech Engine
+# mr_tech Engine (`godoom`)
 
 > **Treat a game as source code, not as its runtime — the way a compiler treats its source files.**
 
+🎮 **[Play Live in Browser on itch.io (WebAssembly / WebGL2)](https://itch.io)**
+
 Can a 3D game be reverse-engineered, without infringing copyright, understood as a source representation, and transformed into a sufficiently general Intermediate Representation (IR) that allows it to execute on a runtime for which it was never designed?
 
-**mr_tech is an experimental attempt to answer this question.**
+`mr_tech` is an experimental attempt to answer this question.
 
-The central idea is to treat a 3D game not as a runtime to be emulated, but as a **source program to be understood, translated, and executed by a different runtime**.
-
-In this model, the original game engine is not the target execution environment. Instead, the game is processed through a compiler-like pipeline:
+The central idea is to treat a 3D game not as a runtime to be emulated, but as a source program to be understood, translated, and executed by a different runtime. In this model, the original game engine is not the target execution environment. Instead, the game is processed through a compiler-like pipeline:
 
 ```text
-        3D GAME
-           │
-           ▼
-   Reverse Engineering
-           │
-           ▼
-        Frontend
-           │
-           ▼
-   Semantic Understanding
-           │
-           ▼
-    Intermediate
-    Representation
-           │
-           ▼
-       mr_tech
-        Runtime
-           │
-      ┌────┴────┐
-      ▼         ▼
-   OpenGL    Software
-   Backend   Backend
+                3D GAME (Assets, Maps, Entities, Scripts)
+                                   │
+                                   ▼
+                         Reverse Engineering
+                                   │
+                                   ▼
+             Frontends (id Tech 1–4, Build, Sith, Wolf3D)
+                                   │
+                                   ▼
+                        Semantic Understanding
+                                   │
+                                   ▼
+                 Unified Intermediate Representation (IR)
+                                   │
+                                   ▼
+                    mr_tech Headless Runtime (Zero-Deps)
+                 ┌─────────────────┴─────────────────┐
+                 ▼                                   ▼
+    Desktop OpenGL 3.3 Core               Browser WebAssembly / WebGL2
 ```
 
-A bare-metal, highly decoupled 3D rendering and physics engine written in Go. Designed with a strict system-level architecture, it exposes the raw mechanics of spatial partitioning, rigid-body kinematics, and hardware graphics pipelines without relying on high-level commercial abstractions.
+A bare-metal, zero-dependency 3D simulation and physics engine written in Go. Designed with a strict system-level architecture and zero-allocation hot paths, it exposes the raw mechanics of spatial partitioning, deterministic parallel physics, real-time mesh deformation, and hardware graphics pipelines without relying on external libraries or commercial abstractions.
+
+---
+
+## Playable Games & Frontends
+
+Levels are not merely loaded for static visual inspection — they are **fully playable**, complete with collision handling, object interactions, doors/elevators, teleporters, enemy AI, attacks, damage, ragdolls, and real-time mesh deformation:
+
+* **2.5D Raycasting, Sector & Portal Engines:** Wolfenstein 3D, Doom, Doom II (`WAD`), Duke Nukem 3D (`GRP`/`MAP`), Outlaws, Star Wars: Jedi Knight (`GOB`/`JKL`) — lowered via Constrained Delaunay Triangulation (CDT) with adaptive Shewchuk predicates and portal adjacency reconstruction.
+* **3D BSP & Patch Engines:** Quake, Quake II, Quake III Arena (`PAK`/`PK3`/`BSP`/`MDL`/`MD2`/`MD3`) — supporting lightmaps, animated light styles, internal/external brush models, and Bezier patches.
+* **Per-Pixel & Skeletal Engines:** Doom 3 (`PK4`/`PROC`/`MD5`) — supporting normal/specular maps and hierarchical bone/tag animations.
+* **Procedural & Custom Formats:** Text-based planar topology DSL and automated dungeon generators.
+* **Next Targets (In Progress):** Source Engine (Half-Life 2) & continuous open-world streaming (`WorldStreamer`).
+
+---
 
 ## Architecture
 
-The engine operates on a compiler-like pipeline, strictly decoupling geometry ingestion (frontends), logical entities, and the rendering/physics backends via an Intermediate Representation (IR).
-### Physics & Spatial Partitioning
-The engine discards static blockmaps in favor of a universal, dynamic physical world.
-* **Dynamic AABB Tree:** Provides O(log n) spatial queries and collision detection. Every entity (player, NPCs, projectiles) is a first-class node within the tree.
-* **Newtonian Kinematics:** Implements real-time rigid-body dynamics featuring momentum conservation, friction, and elastic/inelastic responses.
-* **Baumgarte Stabilization:** Resolves inter-frame positional penetration (Positional Projection) ensuring jitter-free collision response.
-* **Bidirectional Sync-Back:** The physical solver and logical spatial topology are strictly synchronized. Passive physical deltas (bounces, impacts) are automatically translated back.
+The engine operates on a compiler-like pipeline, strictly decoupling asset ingestion (**Frontends**), **IR Lowering Passes** (`Compiler2d`, `Compiler3d`, `CompilerLights`), **Headless Simulation/Physics**, and **Rendering Plugins**.
+
+### Physics & Spatial Partitioning (`mr_tech/physics`)
+Built entirely from scratch on the Go standard library with **zero heap allocations per frame** (`testing.AllocsPerRun == 0`):
+* **Dynamic SAH AABB Tree (`aabb`):** Slab-allocated BVH with fat margins, lock-free concurrent read queries, multi-frustum bitmask traversal (`QueryFrustumsMask`), and linear + angular Conservative Advancement CCD.
+* **Cage-Based Deterministic Parallelism (`collisions`):** Each entity owns an isolated sensory/topological `Cage` that caches local static faces, filters concave/coplanar internal edges (`activeEdges`) to eliminate ghost collisions, and isolates per-goroutine contact acquisition before deterministic ID-ordered merging in `Coordinator`.
+* **6-DoF Rigid-Body Dynamics (`rigid_body`):** Full 3×3 world-space inertia tensors (`R^T * I * R`), energy-preserving midpoint gyroscopic integration, PGS unilateral contact/friction solver with warm-starting, and island sleeping (`CradleCache`).
+* **Articulated Dynamics, Ragdolls & Dismemberment (`articulated_dynamics`):** Hierarchical tag-driven skeletons (`Links` + `TagAxis`) transition in-place into 6-DoF PGS ragdoll constraints upon fatal impact, supporting per-joint stress accumulation and physical limb severing.
+* **Raycast Vehicle Dynamics (`vehicle`):** Multi-wheel suspension with asymmetric bump/rebound damping, anti-roll bars, combined longitudinal/lateral Coulomb friction circle, and aerodynamic downforce.
+
+### Real-Time Deformable World (`mr_tech/model/volumes`)
+The engine discards static world geometry in favor of a **universal, real-time deformable physical world**:
+* **Unified Deformability:** Static world architecture, dynamic doors/platforms, and animated 3D characters share the same `Volume` / `Faces` representation.
+* **Conformal Adaptive Tessellation:** Ballistic and physical impacts locally subdivide triangles around the crater without creating T-junctions, incrementally updating the AABB tree, active collision edges, vertex normals/tangents, mass properties, and GPU mesh hashes.
 
 ### Entity System (Composition over Inheritance)
-Entities are designed using idiomatic Go composition, entirely decoupling game logic from the physics and rendering cores.
-* **Polymorphic Design:** A central `IThing` interface drives the game loop.
-* **Core Encapsulation:** A `ThingBase` struct centralizes the complex math for kinematic vectors and spatial sector synchronization.
-* **Behavioral Specialization:** Entities (`ThingEnemy`, `ThingItem`, `ThingProjectile`) embed `ThingBase` to inherit physics and topology natively, overriding only specific routines (like AI tracking or linear projectile motion) without polluting the core engine.
+Entities are built using idiomatic Go composition, decoupling gameplay behavior from physics and rendering:
+* **Polymorphic Core:** A central `IThing` interface and `things.Base` struct encapsulate kinematics, hitscan raycasting with ray-shrinking, mesh deformation, and spatial synchronization.
+* **Specialized Behaviors:** `Player` (supporting both **1st-person** and **3rd-person** modes across any loaded game), `Enemy`, `Door` / `Platform`, `Item`, `Weapon`, `Teleport`, and `Detached` ragdoll segments extend `Base` cleanly.
 
-### Frontends (Geometry Ingestion)
-Geometry is parsed and translated into a unified planar topology (IR).
-* **WAD Parser:** Decodes classic WAD formats to extract raw geometry, completely ignoring legacy BSP trees.
-* **Custom DSL:** A text-based parser for rapid, textual planar topology prototyping.
-* **Procedural Generator:** An automated dungeon generator (Drunkard's walk) featuring continuous elevation handling.
+### Rendering Plugins (`renderers/open_gl`)
+Headless simulation state is consumed via read-only spatial queries and monotonic epoch hashes by portable rendering backends:
+* **Desktop OpenGL 3.3 Core & WebGL2 (WASM):** Triple-buffered streaming VBO/EBO/UBO/cluster-texture ring buffers with buffer orphaning, `MultiDrawElements` batching (including `WEBGL_multi_draw`), and LRU template frame caching.
+* **Modern Forward+ Pipeline:** Z-Prepass + Early-Z, Clustered Forward Lighting (`16×9×16` log-Z grid), 4-Cascade Sun CSM with atmospheric horizon fog, Dirty-Tile Dynamic Shadow Atlas, Half-Res SSAO, selective MSAA liquid refraction, and Karis-average pyramidal Bloom.
 
-### Rendering Backends
-* **OpenGL Rasterizer:** Hardware-accelerated pipeline featuring geometry batching and custom shader implementations (including SSAO for depth enhancement on planar geometry).
-* **Software Rasterizer:** A dependency-free implementation for direct vertex buffer manipulation and raw primitive rasterization.
+---
+
+## Repository Structure
+
+```text
+mr_tech/
+├── config/         # Unified configuration AST (Root, Volumes, Things, Lights, Materials)
+├── generators/     # Game frontends (Doom, Wolf3D, Duke3D, Outlaws, Jedi, Quake 1/2/3, Doom 3, DSL)
+├── geometry/       # Adaptive Shewchuk predicates, Constrained Delaunay Triangulation (CDT), spatial clusters
+├── model/          # IR compilers (Compiler2d/3d/Lights), headless simulation loop, deformable volumes, streaming
+├── physics/        # Zero-dependency physics engine (aabb, collisions, rigid_body, articulated_dynamics, vehicle)
+└── textures/       # Palette, mipmap, and procedural texture management
+renderers/
+└── open_gl/        # Portable Desktop OpenGL 3.3 Core & Browser WebGL2 rendering plugin
+```
+
+---
+
+## Testing & Verification
+
+Run the full suite of deterministic physics, geometry, deformation, and zero-allocation regression tests:
+
+```bash
+go test ./...
+```
+
+---
 
 ## Design Philosophy
 
-This project acts as an explicit study of graphics internals, applied mathematics, and system programming. It avoids the "black-box" nature of modern 3D frameworks, offering granular, driver-level control over memory, spatial structures, and the rendering pipeline.
-▶️ **[Click here to watch the video](https://www.youtube.com/watch?v=t4Mag_FCjLc)**
+This project acts as an explicit study of compiler architecture, applied mathematics, physics simulation, and graphics internals. It avoids the "black-box" nature of modern 3D frameworks, offering granular, deterministic control over memory, concurrency, spatial structures, and the rendering pipeline.
 
-[![mr_tech — 3D games as source code](https://img.youtube.com/vi/t4Mag_FCjLc/maxresdefault.jpg)](https://www.youtube.com/watch?v=t4Mag_FCjLc)
+* [Play Live on itch.io](https://markel1974.itch.io/godoom)
+**[Click here to watch the video](https://www.youtube.com/watch?v=t4Mag_FCjLc)**
 
-![alt text](https://github.com/markel1974/godoom/blob/main/bloob/screenshot1.png?raw=true)
-![alt text](https://github.com/markel1974/godoom/blob/main/bloob/screenshot2.png?raw=true)
-![alt text](https://github.com/markel1974/godoom/blob/main/bloob/screenshot3.png?raw=true)
-![alt text](https://github.com/markel1974/godoom/blob/main/bloob/screenshot4.png?raw=true)
-![alt text](https://github.com/markel1974/godoom/blob/main/bloob/screenshot5.png?raw=true)
-![alt text](https://github.com/markel1974/godoom/blob/main/bloob/screenshot6.png?raw=true)
+
+---
+
+### `mr_tech` — 3D games as source code
+
+<!-- Keep your existing screenshot gallery links below -->

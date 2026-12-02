@@ -10,12 +10,6 @@ const (
 	// minVelocity represents the minimum velocity threshold below which motion is considered negligible.
 	minVelocity = 0.1
 
-	// minThickness represents the minimum allowable thickness value to prevent calculations with near-zero dimensions.
-	minThickness = 0.01
-
-	// safetyMargin defines a proportional buffer value, typically used to ensure numerical stability in calculations.
-	safetyMargin float64 = 0.90
-
 	floorNormalThreshold = 0.7
 
 	defaultPenetrationSlop = 0.02
@@ -26,9 +20,9 @@ const (
 	// Positional Gauss-Seidel relaxation factor applied per iteration during StageResolvePosition.
 	posCorrectionFactor = 0.75
 
-	maxTiltVel = 2.5
+	defaultMaxTiltVel = 2.5
 
-	maxYawVel = 4.5
+	defaultMaxYawVel = 4.5
 
 	sleepEpsilon = 0.005
 
@@ -145,8 +139,9 @@ type Cinematic struct {
 	airAngDamping          float64
 	gForce                 float64
 	material               *PhysicsMaterial
-	maxVelocitySq          float64
 	sleepThresholdSq       float64
+	maxTiltVel             float64
+	maxYawVel              float64
 	dt                     float64
 	terminalZVelocity      float64
 	onGround               bool
@@ -195,6 +190,8 @@ func NewCinematic(dt float64, mass, restitution, groundFriction float64, restCom
 		gForce:           gForce,
 		vMin:             minVelocity,
 		sleepThresholdSq: minVelocity * minVelocity,
+		maxTiltVel:       defaultMaxTiltVel,
+		maxYawVel:        defaultMaxYawVel,
 		mass:             mass,
 		invMass:          invMass,
 		material:         mat,
@@ -368,8 +365,21 @@ func (e *Cinematic) SetDt(dt float64) {
 		// Calculation of the integrator's asymptote
 		e.terminalZVelocity = (-e.gForce * e.dt * e.airDamping) / (1.0 - e.airDamping)
 	}
-	maxVelocity := (minThickness * safetyMargin) / e.dt
-	e.maxVelocitySq = maxVelocity * maxVelocity
+}
+
+// SetAngularVelocityLimits configures per-entity tilt (roll/pitch) and yaw speed caps (rad/s).
+func (e *Cinematic) SetAngularVelocityLimits(maxTiltVel, maxYawVel float64) {
+	if maxTiltVel >= 0.0 {
+		e.maxTiltVel = maxTiltVel
+	}
+	if maxYawVel >= 0.0 {
+		e.maxYawVel = maxYawVel
+	}
+}
+
+// GetAngularVelocityLimits returns this entity's configured tilt (roll/pitch) and yaw speed caps (rad/s).
+func (e *Cinematic) GetAngularVelocityLimits() (float64, float64) {
+	return e.maxTiltVel, e.maxYawVel
 }
 
 // Stop halts the entity's motion by setting its linear and angular velocity components to zero.
@@ -565,9 +575,9 @@ func (e *Cinematic) AddImpulseAtOffset(jx, jy, jz, rx, ry, rz float64) {
 	tz := rx*jy - ry*jx
 	// Angular velocity variation: Δω = I_world^-1 * ΔL
 	dwx, dwy, dwz := e.applyWorldInvInertia(tx, ty, tz)
-	e.wx = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.wx+dwx))
-	e.wy = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.wy+dwy))
-	e.wz = math.Max(-maxYawVel, math.Min(maxYawVel, e.wz+dwz))
+	e.wx = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, e.wx+dwx))
+	e.wy = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, e.wy+dwy))
+	e.wz = math.Max(-e.maxYawVel, math.Min(e.maxYawVel, e.wz+dwz))
 }
 
 // IsRotating reports whether the object has any non-zero angular velocity.
@@ -837,9 +847,9 @@ func (e *Cinematic) Update(ax0, ax1, ax2 float64) {
 	e.wz *= yawDamping
 
 	// Angular velocity limits.
-	e.wx = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.wx))
-	e.wy = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.wy))
-	e.wz = math.Max(-maxYawVel, math.Min(maxYawVel, e.wz))
+	e.wx = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, e.wx))
+	e.wy = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, e.wy))
+	e.wz = math.Max(-e.maxYawVel, math.Min(e.maxYawVel, e.wz))
 
 	// Angular sleep for face-aligned bodies, plus grounded yaw/upright jitter deadzone.
 	if !e.isTilted || (e.keepUpright && e.onGround && (ax0*ax0+ax1*ax1) < uprightSleepTiltSqThreshold) {
@@ -976,13 +986,13 @@ func (e *Cinematic) WarmStartImpact(e2 *Cinematic, nx, ny, nz float64, cx1, cy1,
 	if invMass1 > 0.0 {
 		u1nx, u1ny, u1nz, _ = e.rotationalMass(r1x, r1y, r1z, nx, ny, nz)
 		if !e.keepUpright {
-			if s := maxAngularImpulseScale(e.wx, jn*u1nx, maxTiltVel); s < alpha {
+			if s := maxAngularImpulseScale(e.wx, jn*u1nx, e.maxTiltVel); s < alpha {
 				alpha = s
 			}
-			if s := maxAngularImpulseScale(e.wy, jn*u1ny, maxTiltVel); s < alpha {
+			if s := maxAngularImpulseScale(e.wy, jn*u1ny, e.maxTiltVel); s < alpha {
 				alpha = s
 			}
-			if s := maxAngularImpulseScale(e.wz, jn*u1nz, maxYawVel); s < alpha {
+			if s := maxAngularImpulseScale(e.wz, jn*u1nz, e.maxYawVel); s < alpha {
 				alpha = s
 			}
 		}
@@ -990,13 +1000,13 @@ func (e *Cinematic) WarmStartImpact(e2 *Cinematic, nx, ny, nz float64, cx1, cy1,
 	if invMass2 > 0.0 {
 		u2nx, u2ny, u2nz, _ = e2.rotationalMass(r2x, r2y, r2z, nx, ny, nz)
 		if !e2.keepUpright {
-			if s := maxAngularImpulseScale(e2.wx, -jn*u2nx, maxTiltVel); s < alpha {
+			if s := maxAngularImpulseScale(e2.wx, -jn*u2nx, e2.maxTiltVel); s < alpha {
 				alpha = s
 			}
-			if s := maxAngularImpulseScale(e2.wy, -jn*u2ny, maxTiltVel); s < alpha {
+			if s := maxAngularImpulseScale(e2.wy, -jn*u2ny, e2.maxTiltVel); s < alpha {
 				alpha = s
 			}
-			if s := maxAngularImpulseScale(e2.wz, -jn*u2nz, maxYawVel); s < alpha {
+			if s := maxAngularImpulseScale(e2.wz, -jn*u2nz, e2.maxYawVel); s < alpha {
 				alpha = s
 			}
 		}
@@ -1273,6 +1283,8 @@ func (e *Cinematic) ResolveImpactAccumulated(e2 *Cinematic, nx, ny, nz float64, 
 
 	fRotBase1 := e.frictionRotBaseScale(nz)
 	fRotBase2 := e2.frictionRotBaseScale(-nz)
+	// t points along post-normal vRel_T (vRelDotT > 0), so the braking impulse candJt = -vRelDotT/effMassT is negative:
+	// e receives +candJt*t along -t (dW1 aligned with -u1t), while e2 receives -candJt*t along +t (dW2 aligned with +u2t).
 	fRotEff1 := frictionEffectiveScale(fRotBase1, e.wx, e.wy, e.wz, -u1tx, -u1ty, -u1tz)
 	fRotEff2 := frictionEffectiveScale(fRotBase2, e2.wx, e2.wy, e2.wz, u2tx, u2ty, u2tz)
 
@@ -1326,12 +1338,12 @@ func (e *Cinematic) ResolveImpactAccumulated(e2 *Cinematic, nx, ny, nz float64, 
 // ResolveElasticPenetration computes positional correction for overlapping cinematic bodies along a collision normal.
 // It returns each body's correction amount and whether a correction should be applied.
 func (e *Cinematic) ResolveElasticPenetration(other *Cinematic, otherFloor bool, nx, ny, nz float64, penetration float64) (float64, float64, bool) {
-	return e.ResolveElasticPenetrationConstrained(other, otherFloor, nx, ny, nz, penetration, true, true)
+	return e.ResolveElasticPenetrationConstrained(other, false, otherFloor, nx, ny, nz, penetration, true, true)
 }
 
 // ResolveElasticPenetrationConstrained splits positional correction between e (along +n) and other (along -n),
 // treating pinned/blocked directions (selfMovable == false or otherMovable == false) as having infinite mass.
-func (e *Cinematic) ResolveElasticPenetrationConstrained(other *Cinematic, otherFloor bool, nx, ny, nz float64, penetration float64, selfMovable, otherMovable bool) (float64, float64, bool) {
+func (e *Cinematic) ResolveElasticPenetrationConstrained(other *Cinematic, selfFloor, otherFloor bool, nx, ny, nz float64, penetration float64, selfMovable, otherMovable bool) (float64, float64, bool) {
 	depth := penetration - defaultPenetrationSlop
 	if depth <= 0.0 {
 		return 0, 0, false
@@ -1339,7 +1351,7 @@ func (e *Cinematic) ResolveElasticPenetrationConstrained(other *Cinematic, other
 	invMass1 := e.GetInvMass()
 	invMass2 := other.GetInvMass()
 	// Kinematic or static-supported bodies behave as infinite mass along blocked axes.
-	if e.kinematic || e.IsSleeping() || !selfMovable || (e.IsOnGround() && nz < -floorNormalThreshold) {
+	if e.kinematic || e.IsSleeping() || !selfMovable || ((selfFloor || e.IsOnGround()) && nz < -floorNormalThreshold) {
 		invMass1 = 0.0
 	}
 	if other.kinematic || other.IsSleeping() || !otherMovable || ((otherFloor || other.IsOnGround()) && nz > floorNormalThreshold) {
@@ -1371,7 +1383,7 @@ func (e *Cinematic) ResolveElasticPenetrationConstrained(other *Cinematic, other
 		} else {
 			e.bleedDownwardSinkingVel(nz, p1)
 		}
-	} else if nz < -supportSlopeMinNZ && e.IsOnGround() && other.vz < 0.0 {
+	} else if nz < -supportSlopeMinNZ && (selfFloor || e.IsOnGround()) && other.vz < 0.0 {
 		if (!other.isTilted || other.keepUpright) && nz < -floorNormalThreshold {
 			other.vz = 0.0
 		} else {
@@ -1430,13 +1442,13 @@ func (e *Cinematic) clampedRotationalMass(rx, ry, rz, dx, dy, dz, jDir float64) 
 	cy := rz*dx - rx*dz
 	cz := rx*dy - ry*dx
 	ux, uy, uz := e.applyWorldInvInertia(cx, cy, cz)
-	if isAxisSaturated(e.wx, jDir*ux, maxTiltVel) {
+	if isAxisSaturated(e.wx, jDir*ux, e.maxTiltVel) {
 		ux = 0.0
 	}
-	if isAxisSaturated(e.wy, jDir*uy, maxTiltVel) {
+	if isAxisSaturated(e.wy, jDir*uy, e.maxTiltVel) {
 		uy = 0.0
 	}
-	if isAxisSaturated(e.wz, jDir*uz, maxYawVel) {
+	if isAxisSaturated(e.wz, jDir*uz, e.maxYawVel) {
 		uz = 0.0
 	}
 	mass := cx*ux + cy*uy + cz*uz
@@ -1552,9 +1564,9 @@ func (e *Cinematic) ComputeStaticNormalKineticImpact(nx, ny, nz, cx1, cy1, cz1, 
 
 // addClampedAngular adds a scaled angular impulse and clamps tilt and yaw velocities to their limits.
 func (e *Cinematic) addClampedAngular(scale, ux, uy, uz float64) {
-	e.wx = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.wx+scale*ux))
-	e.wy = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.wy+scale*uy))
-	e.wz = math.Max(-maxYawVel, math.Min(maxYawVel, e.wz+scale*uz))
+	e.wx = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, e.wx+scale*ux))
+	e.wy = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, e.wy+scale*uy))
+	e.wz = math.Max(-e.maxYawVel, math.Min(e.maxYawVel, e.wz+scale*uz))
 }
 
 // frictionRotBaseScale returns the low-energy rotational attenuation factor for floor friction impulses.
@@ -1606,9 +1618,9 @@ func (e *Cinematic) applyFrictionAngular(jt, frictionRotScale, utx, uty, utz flo
 			nwz = e.wz + dWz*frictionRotScale
 		}
 	}
-	e.wx = math.Max(-maxTiltVel, math.Min(maxTiltVel, nwx))
-	e.wy = math.Max(-maxTiltVel, math.Min(maxTiltVel, nwy))
-	e.wz = math.Max(-maxYawVel, math.Min(maxYawVel, nwz))
+	e.wx = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, nwx))
+	e.wy = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, nwy))
+	e.wz = math.Max(-e.maxYawVel, math.Min(e.maxYawVel, nwz))
 }
 
 // integrateGyroscopic advances angular velocity due to gyroscopic precession using a midpoint step.

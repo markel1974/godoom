@@ -32,3 +32,24 @@ DA FARE - PULIZIA ARCHITETTURALE:
 - [ ] Estrazione package math3d da physics/aabb: separare Quaternion, Axes, Point, Plane, SAT e OBBManifold dall'infrastruttura spaziale AABB/BVH.
 - [ ] Split di cinematic.go / cage.go per separare ulteriormente integrazione/sleep, solver impatti PGS e broadphase/manifold.
 - [ ] Cache locality nei pool caldi: valutare slice/array di struct per valore al posto di puntatori in Tree.nodes ([]*Node), Bucket.currPool/prevPool ([]*Entry) e Coordinator.running ([]*Solver), disaccoppiando anche eventuali bounds di animazione dal BoundingBox fisico.
+
+
+
+3. Complessità O(N²) nel matching del Warm-Start e deduplicazione dei Bucket
+
+In Bucket.Add e Bucket.matchWarmStart (bucket.go):
+• Ogni inserimento in un bucket scansiona linearmente tutti gli elementi già presenti in currPool (for i := 0; i < b.containerCounter; i++) e poi tutti quelli di prevPool (for i := 0; i < b.prevCount; i++).
+• Nei test hai verificato TestBucketGrowAndZeroAllocs con 130 entry, ma in un mucchio caotico di detriti o durante un incidente stradale con molti corpi vicini, 130–200 entry nello stesso bucket significano ~200 × 200 = 40.000 iterazioni per singolo bucket per frame (moltiplicato per 6 bucket e per ogni corpo attivo).
+• Soluzione: Raggruppare o ordinare le entry per targetId (o mantenere un piccolo indice/hash map a zero allocazioni per targetId quando containerCounter > 16) abbatte il costo da O(N²) a O(1) ammortizzato.
+
+4. Ciclo di rilassamento posizionale e tunneling nelle pile profonde
+
+Guarda il loop posizionale in Coordinator.Step():
+go
+for si := 0; si < c.solverIterations; si++ {
+    // StageResolvePosition + ResolvePosition
+    // ClampStaticFn
+}
+Usa il codice con cautela.
+Qui accoppi il rilassamento posizionale dei corpi rigidi (StageResolvePosition) con il clamping statico (clampStaticFn) ad ogni iterazione, che è ottimo per evitare che un corpo venga schiacciato dentro un muro.
+• Il punto debole: Quando un oggetto pesante (es. un'auto in Mafia III) schiaccia una cassa contro un muro statico, il solver delle velocità (StageResolve) e quello delle posizioni (StageResolvePosition) trattano la cassa come un corpo libero senza sapere che dietro di lei c'è un muro infinito, a meno che IsBucketPenetrable non intervenga. In Bucket.Penetrable, la catena di spinta si ferma a maxPushDepth (che immagino sia 4 o 8): se hai una fila di 10 auto o 10 casse contro un muro, la catena supera maxPushDepth, Penetrable restituisce true (falso positivo di cedevolezza), e l'auto schiaccia la prima cassa compenetrandola dentro le altre.

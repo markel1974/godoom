@@ -217,6 +217,15 @@ func (c *Coordinator) wakeRunningIsland(neighbor *Solver) {
 	c.wakeIsland(neighbor, true)
 }
 
+// pushWake appends s to wakeQueue at qLen, growing coordinator capacity when needed.
+func (c *Coordinator) pushWake(qLen int, s *Solver) int {
+	if qLen >= len(c.wakeQueue) {
+		c.EnsureCapacity(qLen + 1)
+	}
+	c.wakeQueue[qLen] = s
+	return qLen + 1
+}
+
 // wakeIsland wakes root and sleeping active solvers connected through contacts or joints.
 // If addToRunning is true, it prepares woken solvers and appends them to the running set.
 func (c *Coordinator) wakeIsland(root *Solver, addToRunning bool) {
@@ -224,10 +233,7 @@ func (c *Coordinator) wakeIsland(root *Solver, addToRunning bool) {
 	if root.IsSleeping() {
 		root.WakeUp()
 	}
-	if qLen < len(c.wakeQueue) {
-		c.wakeQueue[qLen] = root
-		qLen++
-	}
+	qLen = c.pushWake(qLen, root)
 	for head := 0; head < qLen; head++ {
 		curr := c.wakeQueue[head]
 		cage := curr.cage
@@ -251,10 +257,7 @@ func (c *Coordinator) wakeIsland(root *Solver, addToRunning bool) {
 				continue
 			}
 			rSolver.WakeUp()
-			if qLen < len(c.wakeQueue) {
-				c.wakeQueue[qLen] = rSolver
-				qLen++
-			}
+			qLen = c.pushWake(qLen, rSolver)
 		}
 		for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
 			jc := c.joints[jIdx]
@@ -271,23 +274,22 @@ func (c *Coordinator) wakeIsland(root *Solver, addToRunning bool) {
 				continue
 			}
 			rSolver.WakeUp()
-			if qLen < len(c.wakeQueue) {
-				c.wakeQueue[qLen] = rSolver
-				qLen++
-			}
+			qLen = c.pushWake(qLen, rSolver)
 		}
 	}
 	if addToRunning {
 		for i := 0; i < qLen; i++ {
 			w := c.wakeQueue[i]
 			w.StagePrepare(c.session)
-			if c.runningLen < len(c.running) {
-				w.SetSolverIndex(c.runningLen)
-				c.running[c.runningLen] = w
-				c.runningLen++
+			if c.runningLen >= len(c.running) {
+				c.EnsureCapacity(c.runningLen + 1)
 			}
+			w.SetSolverIndex(c.runningLen)
+			c.running[c.runningLen] = w
+			c.runningLen++
 		}
 	}
+	clear(c.wakeQueue[:qLen])
 }
 
 // findIsland returns the root island index for x, compressing parent links along the path.

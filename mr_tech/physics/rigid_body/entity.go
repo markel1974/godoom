@@ -349,13 +349,13 @@ func (e *Entity) ResolveImpactAccumulated(e2 *Entity, nx, ny, nz float64, px, py
 // ResolveElasticPenetration separates overlapping entities using an elastic, inverse-mass-weighted correction.
 // It honors penetration slop and avoids pushing grounded entities downward.
 func (e *Entity) ResolveElasticPenetration(other *Entity, otherFloor bool, nx, ny, nz float64, penetration float64) {
-	e.ResolveElasticPenetrationConstrained(other, otherFloor, nx, ny, nz, penetration, true, true)
+	e.ResolveElasticPenetrationConstrained(other, false, otherFloor, nx, ny, nz, penetration, true, true)
 }
 
 // ResolveElasticPenetrationConstrained separates overlapping entities while preventing either body from being pushed
 // along a direction blocked by static obstacles or pinned neighbors.
-func (e *Entity) ResolveElasticPenetrationConstrained(other *Entity, otherFloor bool, nx, ny, nz float64, penetration float64, selfMovable, otherMovable bool) {
-	p1, p2, ok := e.Cinematic.ResolveElasticPenetrationConstrained(other.Cinematic, otherFloor, nx, ny, nz, penetration, selfMovable, otherMovable)
+func (e *Entity) ResolveElasticPenetrationConstrained(other *Entity, selfFloor, otherFloor bool, nx, ny, nz float64, penetration float64, selfMovable, otherMovable bool) {
+	p1, p2, ok := e.Cinematic.ResolveElasticPenetrationConstrained(other.Cinematic, selfFloor, otherFloor, nx, ny, nz, penetration, selfMovable, otherMovable)
 	if !ok {
 		return
 	}

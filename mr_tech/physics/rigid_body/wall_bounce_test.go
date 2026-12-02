@@ -86,3 +86,45 @@ func TestKeepUprightImpactAllocs(t *testing.T) {
 		t.Fatalf("expected 0 heap allocs per impact solve, got %v", allocs)
 	}
 }
+
+func TestPerEntityAngularVelocityLimitsAndHighLinearSpeed(t *testing.T) {
+	prop := NewEntity(50.0, 0.0, 0.2, int(CombineAverage), int(CombineAverage), 0.0)
+	prop.Rebuild(0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
+	prop.SetKeepUpright(false)
+	prop.SetDt(1.0 / 120.0)
+
+	defTilt, defYaw := prop.GetAngularVelocityLimits()
+	if defTilt != defaultMaxTiltVel || defYaw != defaultMaxYawVel {
+		t.Fatalf("expected default angular limits (%v, %v), got (%v, %v)", defaultMaxTiltVel, defaultMaxYawVel, defTilt, defYaw)
+	}
+
+	// Verify high linear speed (> 2080 u/s) is never capped by old minThickness/dt calculation.
+	prop.SetV(2500.0, 0.0, 0.0)
+	prop.Update()
+	if vx := prop.GetVx(); vx < 2400.0 {
+		t.Fatalf("expected high linear velocity to remain uncapped, got vx=%v", vx)
+	}
+
+	// Default entity clamps large off-center torque impulses at defaultMaxTiltVel/defaultMaxYawVel.
+	prop.AddImpulseAtOffset(0.0, 0.0, 50000.0, 5.0, 0.0, 0.0)
+	prop.AddImpulseAtOffset(0.0, 50000.0, 0.0, 5.0, 0.0, 0.0)
+	_, wyProp, wzProp := prop.GetAngularVelocity()
+	if math.Abs(wyProp) != defaultMaxTiltVel || math.Abs(wzProp) != defaultMaxYawVel {
+		t.Fatalf("expected prop spin clamped to (%v, %v), got (wy=%v, wz=%v)", defaultMaxTiltVel, defaultMaxYawVel, wyProp, wzProp)
+	}
+
+	// Entity with raised limits retains higher tilt and yaw speeds cleanly.
+	car := NewEntity(50.0, 0.0, 0.2, int(CombineAverage), int(CombineAverage), 0.0)
+	car.Rebuild(0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
+	car.SetKeepUpright(false)
+	car.SetAngularVelocityLimits(8.0, 10.0)
+	car.WakeUp()
+
+	car.AddImpulseAtOffset(0.0, 0.0, 50000.0, 5.0, 0.0, 0.0)
+	car.AddImpulseAtOffset(0.0, 50000.0, 0.0, 5.0, 0.0, 0.0)
+	car.Update()
+	_, wyCar, wzCar := car.GetAngularVelocity()
+	if math.Abs(wyCar) <= 6.0 || math.Abs(wzCar) <= 8.0 {
+		t.Fatalf("expected raised angular limits (8.0, 10.0) to allow high spin, got (wy=%v, wz=%v)", wyCar, wzCar)
+	}
+}

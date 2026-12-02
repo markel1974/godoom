@@ -50,8 +50,15 @@ type RaycastVehicle struct {
 	qChassisScratch *aabb.Quaternion
 }
 
+const (
+	// High-speed maneuvers, ramp launches, and rollovers need higher angular caps than props/ragdolls.
+	vehicleMaxTiltVel = 8.0
+	vehicleMaxYawVel  = 10.0
+)
+
 // NewRaycastVehicle creates a vehicle bound to the dynamic chassis entity with raycast terrain queries.
 func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn) *RaycastVehicle {
+	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	return &RaycastVehicle{
 		entity:               entity,
 		wheels:               make([]*Wheel, 0, 8),

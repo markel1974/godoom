@@ -196,9 +196,9 @@ func (e *Entity) applyClampedAngularDelta(dwx, dwy, dwz float64) {
 	if e.Cinematic.keepUpright {
 		return
 	}
-	e.Cinematic.wx = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.Cinematic.wx+dwx))
-	e.Cinematic.wy = math.Max(-maxTiltVel, math.Min(maxTiltVel, e.Cinematic.wy+dwy))
-	e.Cinematic.wz = math.Max(-maxYawVel, math.Min(maxYawVel, e.Cinematic.wz+dwz))
+	e.Cinematic.wx = math.Max(-e.Cinematic.maxTiltVel, math.Min(e.Cinematic.maxTiltVel, e.Cinematic.wx+dwx))
+	e.Cinematic.wy = math.Max(-e.Cinematic.maxTiltVel, math.Min(e.Cinematic.maxTiltVel, e.Cinematic.wy+dwy))
+	e.Cinematic.wz = math.Max(-e.Cinematic.maxYawVel, math.Min(e.Cinematic.maxYawVel, e.Cinematic.wz+dwz))
 }
 
 // ResolveJointPosition projects a joint constraint between two entities toward its rest anchors and angular limit.

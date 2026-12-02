@@ -133,26 +133,25 @@ type Cage struct {
 	prevKeepUpright  bool
 	forceStaticClamp bool
 
-	passDX           float64
-	passDY           float64
-	passDZ           float64
-	stepDX           float64
-	stepDY           float64
-	stepDZ           float64
-	hasSpawnOrigin   bool
-	spawnX           float64
-	spawnY           float64
-	spawnZ           float64
-	collisionGroup   uint64
-	solver           *Solver
-	slots            *Slots
-	acquireWave      uint64
-	acquiring        bool
-	staticSlotStart  int
-	staticSlotEnd    int
-	pending          *PendingDynamicContacts
-	touchPartners    [8]*Cage
-	touchPartnersLen int
+	passDX          float64
+	passDY          float64
+	passDZ          float64
+	stepDX          float64
+	stepDY          float64
+	stepDZ          float64
+	hasSpawnOrigin  bool
+	spawnX          float64
+	spawnY          float64
+	spawnZ          float64
+	collisionGroup  uint64
+	solver          *Solver
+	slots           *Slots
+	acquireWave     uint64
+	acquiring       bool
+	staticSlotStart int
+	staticSlotEnd   int
+	pending         *PendingDynamicContacts
+	touchPartners   []*Cage
 }
 
 var _counter atomic.Uint64
@@ -180,7 +179,7 @@ func NewCage(id uint64) *Cage {
 		staticContact: NewStaticFaceContact(),
 		cradle:        NewCradleCache(),
 		pending:       NewPendingDynamicContacts(16),
-		//pendingDyn:    make([]*PendingDynamicContact, 16),
+		touchPartners: make([]*Cage, 0, 8),
 	}
 	for i := 0; i < len(c.faces); i++ {
 		c.faces[i] = NewFaces()
@@ -277,7 +276,8 @@ func (s *Cage) Rebuild(maxStep float64, session uint64) {
 	s.staticSlotStart = 0
 	s.staticSlotEnd = 0
 	s.pending.Reset()
-	s.touchPartnersLen = 0
+	clear(s.touchPartners)
+	s.touchPartners = s.touchPartners[:0]
 	s.clampX, s.clampY, s.clampZ = clampBaseX, clampBaseY, clampBaseZ
 	s.staticContact.Reset()
 	s.maxStep = maxStep
@@ -878,22 +878,19 @@ func (s *Cage) buildPendingDynamic(rCage *Cage, out *PendingDynamicContact) bool
 	return true
 }
 
-// addTouchPartner records partner in s's fixed touch buffer once per step without heap allocations.
+// addTouchPartner records partner in s's touch buffer once per step, growing beyond the initial 8-slot backing if needed.
 func (s *Cage) addTouchPartner(partner *Cage) {
-	for i := 0; i < s.touchPartnersLen; i++ {
-		if s.touchPartners[i] == partner {
+	for _, existing := range s.touchPartners {
+		if existing == partner {
 			return
 		}
 	}
-	if s.touchPartnersLen < len(s.touchPartners) {
-		s.touchPartners[s.touchPartnersLen] = partner
-		s.touchPartnersLen++
-	}
+	s.touchPartners = append(s.touchPartners, partner)
 }
 
 // TouchPartnersLen returns the number of zero-penetration kinematic floor partners recorded on this cage.
 func (s *Cage) TouchPartnersLen() int {
-	return s.touchPartnersLen
+	return len(s.touchPartners)
 }
 
 // TouchPartnerAt returns the recorded kinematic touch partner at idx.

@@ -293,6 +293,8 @@ func (om *OBBManifold) ComputeStaticTriangle(self *BoundingBox, offX, offY, offZ
 		effNX, effNY, effNZ = -nx, -ny, -nz
 	}
 
+	// Odd number of clipping passes (3 edges) alternates clipA -> clipB -> clipA -> clipB,
+	// so the final clipped polygon lands in om.clipB; a 4th edge would end in om.clipA.
 	if !om.clipA.ClipEdgeHalfSpace(om.clipB, v0x, v0y, v0z, v1x, v1y, v1z, effNX, effNY, effNZ) ||
 		!om.clipB.ClipEdgeHalfSpace(om.clipA, v1x, v1y, v1z, v2x, v2y, v2z, effNX, effNY, effNZ) ||
 		!om.clipA.ClipEdgeHalfSpace(om.clipB, v2x, v2y, v2z, v0x, v0y, v0z, effNX, effNY, effNZ) {

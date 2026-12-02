@@ -196,3 +196,28 @@ func TestVehicleZeroHeapAllocations(t *testing.T) {
 		t.Fatalf("expected 0 heap allocs in vehicle Update, got %v", allocs)
 	}
 }
+
+func TestVehicleChassisAngularVelocityLimits(t *testing.T) {
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 2.0, 1.8, 4.2, 1.4)
+	veh := NewRaycastVehicle(chassis, flatFloorRaycast)
+	veh.SetupDefault(0.9, 1.4, 1.4, -0.2)
+
+	maxTilt, maxYaw := chassis.GetAngularVelocityLimits()
+	if maxTilt != vehicleMaxTiltVel || maxYaw != vehicleMaxYawVel {
+		t.Fatalf("expected vehicle limits (%v, %v), got (%v, %v)", vehicleMaxTiltVel, vehicleMaxYawVel, maxTilt, maxYaw)
+	}
+
+	// Apply strong off-center side impact producing > 2.5 rad/s roll and > 4.5 rad/s yaw without exceeding vehicle caps.
+	veh.applyWorldForceAtPoint(18000.0, 0.0, 0.0, 0.9, 2.0, 1.2, 0.0, 0.0, 2.0)
+	dt := 1.0 / 60.0
+	chassis.SetDt(dt)
+	stepTestChassis(chassis)
+
+	_, wy, wz := chassis.GetAngularVelocity()
+	if math.Abs(wy) <= 2.5 || math.Abs(wy) > vehicleMaxTiltVel {
+		t.Fatalf("expected vehicle pitch/roll beyond prop cap 2.5 and <= %v, got wy=%v", vehicleMaxTiltVel, wy)
+	}
+	if math.Abs(wz) <= 4.5 || math.Abs(wz) > vehicleMaxYawVel {
+		t.Fatalf("expected vehicle yaw beyond prop cap 4.5 and <= %v, got wz=%v", vehicleMaxYawVel, wz)
+	}
+}

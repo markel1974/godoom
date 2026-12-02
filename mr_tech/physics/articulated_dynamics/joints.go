@@ -133,7 +133,7 @@ func (v *Joints) CompileNormal(i int, pIdx int, tagAxisA, tagAxisB *TagAxis) {
 	} else {
 		fmt.Printf("[warning] Vertices3D: tag not found in frame A of parent %d for part %d, inheriting parent origin and rotation without tag offset\n", pIdx, i)
 		v.originsA[i] = v.originsA[pIdx]
-		v.rotationsA[i].Copy(v.rotationsA[pIdx])
+		v.rotationsA[i].data.CopyPoints(v.rotationsA[pIdx].data)
 	}
 
 	if tagAxisB != nil {
@@ -146,7 +146,7 @@ func (v *Joints) CompileNormal(i int, pIdx int, tagAxisA, tagAxisB *TagAxis) {
 	} else {
 		fmt.Printf("[warning] Vertices3D: tag not found in frame B of parent %d for part %d, inheriting parent origin and rotation without tag offset\n", pIdx, i)
 		v.originsB[i] = v.originsB[pIdx]
-		v.rotationsB[i].Copy(v.rotationsB[pIdx])
+		v.rotationsB[i].data.CopyPoints(v.rotationsB[pIdx].data)
 	}
 }
 

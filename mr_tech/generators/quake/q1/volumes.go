@@ -3,6 +3,7 @@ package q1
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/generators/quake/lumps"
@@ -90,49 +91,46 @@ func (vs *Volumes) Generate(faces []*lumps.RawFace) []*config.Volume {
 
 func (vs *Volumes) doBuild(faces []*lumps.RawFace, addTriangle func(tri []geometry.XYZ, triUvs [][2]float64, material *config.Material, matName string, raw *lumps.RawFace)) {
 	for _, v := range faces {
-		isLiquid := false
 		animKind := config.MaterialKindSolid
 		velX, velY := 0.0, 0.0
+
 		if v.IsSky {
 			animKind = config.MaterialKindSky
 			velX, velY = 0.05, 0.05
 		} else if len(v.TexName) > 0 && v.TexName[0] == '*' {
-			isLiquid = true
+			lowerName := strings.ToLower(v.TexName[1:])
+			switch {
+			case strings.Contains(lowerName, "lava"):
+				animKind = config.MaterialKindLava
+				velX, velY = 0.015, 0.015
+			case strings.Contains(lowerName, "slime"):
+				animKind = config.MaterialKindSlime
+				velX, velY = 0.02, 0.02
+			default:
+				// Covers *water, *04water1, *teleport, etc.
+				animKind = config.MaterialKindWater
+				velX, velY = 0.03, 0.03
+			}
 		}
 
-		if isLiquid {
-			tName := v.TexName
-			if len(tName) > 0 && tName[0] == '*' {
-				tName = tName[1:]
-			}
-			switch tName {
-			case "lava":
-				animKind = config.MaterialKindLava
-			case "slime":
-				animKind = config.MaterialKindSlime
-			default:
-				animKind = config.MaterialKindWater
-			}
-		}
 		material := config.NewConfigMaterial("volume", []string{v.TexName}, animKind)
 		material.U = velX
 		material.V = velY
 		ConfigureFaceMaterial(material, v.TexName, v.IsSky)
+
 		triangles := lumps.TriangulateConvex3d(v.Points)
+		hasUVs := len(v.UVs) > 0
 
 		for _, rawTri := range triangles {
 			var rawTriUvs [][2]float64
-			if len(v.UVs) > 0 {
+			if hasUVs {
 				rawTriUvs = make([][2]float64, 3)
-				for k := 0; k < 3; k++ {
+				for k := range 3 {
 					pos := rawTri[k]
 					for idx, pt := range v.Points {
-						if pt.X == pos.X && pt.Y == pos.Y && pt.Z == pos.Z {
-							if len(v.UVs) > idx {
-								uv := v.UVs[idx]
-								uv[0] *= 1.0
-								uv[1] *= 1.0
-								rawTriUvs[k] = uv
+						if pt == pos {
+							if idx < len(v.UVs) {
+								rawTriUvs[k] = v.UVs[idx]
 							}
 							break
 						}

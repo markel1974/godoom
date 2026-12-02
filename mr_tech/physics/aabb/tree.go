@@ -194,7 +194,6 @@ func (a *Tree) UpdateObject(object IObject) {
 	if node.object != object {
 		return
 	}
-	a.version++
 	// Branch Prediction amichevole: se è nel Fat Margin e non si è ristretto eccessivamente, non facciamo nulla
 	if node.aabb.Contains(aabb) {
 		maxExcess := a.margin * 4.0
@@ -206,6 +205,7 @@ func (a *Tree) UpdateObject(object IObject) {
 	}
 	// Riaggiorna la foglia direttamente senza deallocare/riallocare il nodo
 	a.updateLeaf(nodeIndex, aabb)
+	a.version++
 }
 
 // QueryOverlaps identifies and returns all objects in the tree whose AABBs overlap with the given object's AABB.

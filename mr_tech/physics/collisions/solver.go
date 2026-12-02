@@ -521,9 +521,15 @@ func (t *Solver) StageResolvePosition() {
 		return
 	}
 	targetBaseZ := t.cage.GetTZ() - t.cage.GetRadZ()
+	selfMaxZ := t.cage.GetTZ() + t.cage.GetRadZ()
+	selfFloor := t.cage.HasFloor()
 	for i := 0; i < slotsLen; i++ {
 		slot := t.cage.GetSlot(i)
 		if slot.GetImpactMode() != ImpactElastic {
+			continue
+		}
+		rEnt := t.resolveSlotPartner(slot)
+		if rEnt == nil {
 			continue
 		}
 		nX, nY, nZ := slot.GetNormal()
@@ -532,8 +538,10 @@ func (t *Solver) StageResolvePosition() {
 		rPushX, rPushY, rPushZ := rCage.GetPushOffset()
 		alreadyResolved := (sPushX-rPushX)*nX + (sPushY-rPushY)*nY + (sPushZ-rPushZ)*nZ
 		pen := clampUpwardPenetration(slot.GetPenetration(), alreadyResolved, nZ, slot.GetMaxZ()+rPushZ, targetBaseZ+sPushZ, sPushZ)
+		if nZ < -0.70 && rPushZ > 0.0 && pen > 0.0 {
+			pen = clampUpwardPenetration(pen, 0, -nZ, selfMaxZ+sPushZ, rCage.GetTZ()-rCage.GetRadZ()+rPushZ, rPushZ)
+		}
 		if pen > 0 {
-			rEnt := rCage.GetEntity()
 			otherBlocked := rCage.IsBlockedAlong(-nX, -nY, -nZ)
 			selfBlocked := t.cage.IsBlockedAlong(nX, nY, nZ)
 			var otherMovable, selfMovable bool
@@ -547,10 +555,11 @@ func (t *Solver) StageResolvePosition() {
 					otherMovable = true
 				}
 			} else {
-				otherMovable = !otherBlocked && slot.Penetrable(0)
-				selfMovable = !selfBlocked && t.cage.IsBucketPenetrable(slot.GetBucket().Opposite(), rEnt.GetId())
+				b := slot.GetBucket()
+				otherMovable = !otherBlocked && rCage.IsBucketPenetrable(b, t.entity.GetId())
+				selfMovable = !selfBlocked && t.cage.IsBucketPenetrable(b.Opposite(), rEnt.GetId())
 			}
-			t.entity.ResolveElasticPenetrationConstrained(rEnt, rCage.HasFloor(), nX, nY, nZ, pen, selfMovable, otherMovable)
+			t.entity.ResolveElasticPenetrationConstrained(rEnt, selfFloor, rCage.HasFloor(), nX, nY, nZ, pen, selfMovable, otherMovable)
 			if !otherMovable && selfMovable && t.entity.KeepUpright() {
 				t.entity.ClampNormalVelocity(nX, nY, nZ)
 			} else if !selfMovable && otherMovable && rEnt.KeepUpright() {

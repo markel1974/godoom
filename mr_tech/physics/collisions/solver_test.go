@@ -257,3 +257,296 @@ func TestPenetrableCycleAndCluster(t *testing.T) {
 		t.Fatalf("Penetrable timed out / hung due to cycle in graph!")
 	}
 }
+
+func TestSolverStageResolvePositionResolvesActivePairOnce(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+
+	runOrder := func(bFirst bool) (dxA, dxB float64) {
+		objA := newTestUprightObject(0, 0, 20, 20, 20, 40)
+		objB := newTestUprightObject(18, 0, 20, 20, 20, 40)
+		sA := newConfiguredSolver(objA, nil, 0, false, noopCollision, noopCollision)
+		sB := newConfiguredSolver(objB, nil, 0, false, noopCollision, noopCollision)
+		cA := sA.GetCage()
+		cB := sB.GetCage()
+
+		sA.StagePrepare(1)
+		sB.StagePrepare(1)
+		sA.SetSolverIndex(0)
+		sB.SetSolverIndex(1)
+
+		// Mutual horizontal overlap along X with penetration = 2.02 (depth above 0.02 slop = 2.0).
+		if !cA.addToBucket(BucketWallEast, cB, nil, -2.02, 2.02, -1, 0, 0, 10, 0, 20, 40, ImpactElastic) {
+			t.Fatalf("expected slot on A")
+		}
+		if !cB.addToBucket(BucketWallWest, cA, nil, -2.02, 2.02, 1, 0, 0, 10, 0, 20, 40, ImpactElastic) {
+			t.Fatalf("expected slot on B")
+		}
+		sA.StageApply()
+		sB.StageApply()
+
+		ax0, _, _ := objA.GetEntity().GetCenter()
+		bx0, _, _ := objB.GetEntity().GetCenter()
+		if bFirst {
+			sB.StageResolvePosition()
+			sA.StageResolvePosition()
+		} else {
+			sA.StageResolvePosition()
+			sB.StageResolvePosition()
+		}
+		ax1, _, _ := objA.GetEntity().GetCenter()
+		bx1, _, _ := objB.GetEntity().GetCenter()
+		return ax1 - ax0, bx1 - bx0
+	}
+
+	dxA1, dxB1 := runOrder(false)
+	dxA2, dxB2 := runOrder(true)
+
+	// Equal masses with posCorrectionFactor=0.75 and depth=2.0 -> 0.75 * 2.0 * 0.5 = 0.75 per body (once, not doubled).
+	if math.Abs(dxA1-(-0.75)) > 1e-6 || math.Abs(dxB1-0.75) > 1e-6 {
+		t.Fatalf("expected single positional resolution (-0.75, +0.75), got (%v, %v)", dxA1, dxB1)
+	}
+	if math.Abs(dxA1-dxA2) > 1e-9 || math.Abs(dxB1-dxB2) > 1e-9 {
+		t.Fatalf("expected order-independent StageResolvePosition: A->B (%v,%v) vs B->A (%v,%v)", dxA1, dxB1, dxA2, dxB2)
+	}
+
+	// Inactive lower-ID partner (solverIndex == -1): active higher-ID partner must resolve the pair.
+	objA := newTestUprightObject(0, 0, 20, 20, 20, 40)
+	objB := newTestUprightObject(18, 0, 20, 20, 20, 40)
+	sA := newConfiguredSolver(objA, nil, 0, false, noopCollision, noopCollision)
+	sB := newConfiguredSolver(objB, nil, 0, false, noopCollision, noopCollision)
+	cA := sA.GetCage()
+	cB := sB.GetCage()
+	sA.StagePrepare(1)
+	sB.StagePrepare(1)
+	sA.SetSolverIndex(-1)
+	sB.SetSolverIndex(0)
+	if !cA.addToBucket(BucketWallEast, cB, nil, -2.02, 2.02, -1, 0, 0, 10, 0, 20, 40, ImpactElastic) ||
+		!cB.addToBucket(BucketWallWest, cA, nil, -2.02, 2.02, 1, 0, 0, 10, 0, 20, 40, ImpactElastic) {
+		t.Fatalf("expected mutual slots")
+	}
+	sA.StageApply()
+	sB.StageApply()
+	ax0, _, _ := objA.GetEntity().GetCenter()
+	bx0, _, _ := objB.GetEntity().GetCenter()
+	sB.StageResolvePosition()
+	ax1, _, _ := objA.GetEntity().GetCenter()
+	bx1, _, _ := objB.GetEntity().GetCenter()
+	if math.Abs((ax1-ax0)-(-0.75)) > 1e-6 || math.Abs((bx1-bx0)-0.75) > 1e-6 {
+		t.Fatalf("expected inactive-partner fallback resolution (-0.75, +0.75), got (%v, %v)", ax1-ax0, bx1-bx0)
+	}
+}
+
+func TestSolverStageResolvePositionKeepUprightVsSixDoFSymmetry(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+
+	wallObj := newTestUprightObject(50, 0, 20, 20, 100, 100)
+	wallFace := &solverParentFace{
+		testFace: newTestFace([3]float64{40, -50, 0}, [3]float64{40, 50, 0}, [3]float64{40, 50, 80}, -1, 0, 0),
+		parent:   wallObj.solver,
+	}
+
+	// Test both entity ID orderings (player created first vs crate created first) against a depth-8 wall chain
+	// (7 intermediate dynamic crates where the last touches the static wall) to verify zero depth/side asymmetry.
+	runChain := func(playerFirst bool) (dxPlayer, dxCrate, vxPlayer float64) {
+		var objPlayer, objCrate *testObject
+		if playerFirst {
+			objPlayer = newTestUprightObject(0, 0, 20, 20, 20, 40)
+			objCrate = newTestUprightObject(18, 0, 20, 20, 20, 40)
+		} else {
+			objCrate = newTestUprightObject(18, 0, 20, 20, 20, 40)
+			objPlayer = newTestUprightObject(0, 0, 20, 20, 20, 40)
+		}
+		objCrate.GetEntity().SetKeepUpright(false)
+		objPlayer.GetEntity().SetV(80, 0, 0)
+
+		sPlayer := newConfiguredSolver(objPlayer, nil, 0, false, noopCollision, noopCollision)
+		sCrate := newConfiguredSolver(objCrate, nil, 0, false, noopCollision, noopCollision)
+		cPlayer := sPlayer.GetCage()
+		cCrate := sCrate.GetCage()
+		sPlayer.StagePrepare(1)
+		sCrate.StagePrepare(1)
+		sPlayer.SetSolverIndex(0)
+		sCrate.SetSolverIndex(1)
+
+		// Build 7 downstream crates ending at static wall (chain len = 7 from crate => depth 8 from player).
+		chain := make([]*Solver, 7)
+		for idx := range chain {
+			o := newTestUprightObject(float64(38+idx*20), 0, 20, 20, 20, 40)
+			o.GetEntity().SetKeepUpright(false)
+			sv := newConfiguredSolver(o, nil, 0, false, noopCollision, noopCollision)
+			sv.StagePrepare(1)
+			chain[idx] = sv
+		}
+
+		cPlayer.addToBucket(BucketWallEast, cCrate, nil, -2.02, 2.02, -1, 0, 0, 10, 0, 20, 40, ImpactElastic)
+		cCrate.addToBucket(BucketWallWest, cPlayer, nil, -2.02, 2.02, 1, 0, 0, 10, 0, 20, 40, ImpactElastic)
+
+		// Connect crate -> chain[0] -> ... -> chain[6] -> wall at resting skin contact (pen <= slop).
+		cCrate.addToBucket(BucketWallEast, chain[0].GetCage(), nil, -0.01, 0.01, -1, 0, 0, 28, 0, 20, 40, ImpactElastic)
+		for idx := 0; idx < len(chain)-1; idx++ {
+			chain[idx].GetCage().addToBucket(BucketWallEast, chain[idx+1].GetCage(), nil, -0.01, 0.01, -1, 0, 0, float64(48+idx*20), 0, 20, 40, ImpactElastic)
+		}
+		chain[len(chain)-1].GetCage().addToBucket(BucketWallEast, nil, wallFace, -0.01, 0.01, -1, 0, 0, 168, 0, 20, 40, ImpactInelastic)
+
+		sPlayer.StageApply()
+		sCrate.StageApply()
+		px0, _, _ := objPlayer.GetEntity().GetCenter()
+		cx0, _, _ := objCrate.GetEntity().GetCenter()
+		sPlayer.StageResolvePosition()
+		sCrate.StageResolvePosition()
+		px1, _, _ := objPlayer.GetEntity().GetCenter()
+		cx1, _, _ := objCrate.GetEntity().GetCenter()
+		vx, _, _ := objPlayer.GetEntity().GetVelocity()
+		return px1 - px0, cx1 - cx0, vx
+	}
+
+	dxP1, dxC1, vx1 := runChain(true)
+	dxP2, dxC2, vx2 := runChain(false)
+	if math.Abs(dxP1-(-1.5)) > 1e-6 || math.Abs(dxC1) > 1e-9 || vx1 != 0 {
+		t.Fatalf("player-first wall chain expected dxP=-1.5, dxC=0, vx=0; got dxP=%v dxC=%v vx=%v", dxP1, dxC1, vx1)
+	}
+	if math.Abs(dxP1-dxP2) > 1e-9 || math.Abs(dxC1-dxC2) > 1e-9 || vx1 != vx2 {
+		t.Fatalf("expected symmetric result across ID ordering: playerFirst=(%v,%v,%v) crateFirst=(%v,%v,%v)",
+			dxP1, dxC1, vx1, dxP2, dxC2, vx2)
+	}
+
+	// Verify floor-supported lower-ID crate with HasFloor()==true (prior to SetOnGround(true)) resists downward push.
+	objBot := newTestUprightObject(0, 0, 10, 20, 20, 20)
+	objBot.GetEntity().SetKeepUpright(false)
+	objBot.GetEntity().SetOnGround(false)
+	objTop := newTestUprightObject(0, 0, 38.98, 20, 20, 40)
+	sBot := newConfiguredSolver(objBot, nil, 0, false, noopCollision, noopCollision)
+	sTop := newConfiguredSolver(objTop, nil, 0, false, noopCollision, noopCollision)
+	cBot := sBot.GetCage()
+	cTop := sTop.GetCage()
+	sBot.StagePrepare(1)
+	sTop.StagePrepare(1)
+	sBot.SetSolverIndex(0)
+	sTop.SetSolverIndex(1)
+
+	floorObj := newTestUprightObject(0, 0, -5, 200, 200, 10)
+	floorFace := &solverParentFace{
+		testFace: newTestFace([3]float64{-100, -100, 0}, [3]float64{100, -100, 0}, [3]float64{0, 100, 0}, 0, 0, 1),
+		parent:   floorObj.solver,
+	}
+	cBot.AddFace(floorFace, nil)
+	cBot.Commit(nil)
+	if !cBot.HasFloor() {
+		t.Fatalf("expected lower-ID crate to have HasFloor()==true from floor face")
+	}
+	cBot.addToBucket(BucketCeiling, cTop, nil, -1.02, 1.02, 0, 0, -1, 0, 0, 20, 58.98, ImpactElastic)
+	cTop.addToBucket(BucketFloor, cBot, nil, -1.02, 1.02, 0, 0, 1, 0, 0, 20, 20, ImpactElastic)
+	sBot.StageApply()
+	sTop.StageApply()
+
+	_, _, bz0 := objBot.GetEntity().GetCenter()
+	_, _, tz0 := objTop.GetEntity().GetCenter()
+	sBot.StageResolvePosition()
+	sTop.StageResolvePosition()
+	_, _, bz1 := objBot.GetEntity().GetCenter()
+	_, _, tz1 := objTop.GetEntity().GetCenter()
+	if math.Abs(bz1-bz0) > 1e-9 || math.Abs((tz1-tz0)-0.75) > 1e-6 {
+		t.Fatalf("expected floor-supported lower-ID crate dz=0 and top dz=+0.75, got botDz=%v topDz=%v", bz1-bz0, tz1-tz0)
+	}
+}
+
+func TestCageTouchPartnersGrowsBeyondEight(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+
+	rider := newTestUprightObject(0, 0, 20, 20, 20, 40)
+	sRider := newConfiguredSolver(rider, nil, 0, false, noopCollision, noopCollision)
+	cRider := sRider.GetCage()
+	sRider.StagePrepare(1)
+
+	const count = 12
+	notifyCounts := make([]int, count)
+	platforms := make([]*Cage, count)
+	for i := range count {
+		pObj := newTestUprightObject(float64(i*25), 0, 0, 20, 20, 20)
+		idx := i
+		ps := newConfiguredSolver(pObj, nil, 0, false, func(other aabb.IObject, _ float64) {
+			if other == rider {
+				notifyCounts[idx]++
+			}
+		}, noopCollision)
+		ps.StagePrepare(1)
+		platforms[i] = ps.GetCage()
+		cRider.addTouchPartner(platforms[i])
+	}
+	// Adding a duplicate partner must not append a duplicate entry.
+	cRider.addTouchPartner(platforms[0])
+
+	if cRider.TouchPartnersLen() != count {
+		t.Fatalf("expected %d unique touch partners, got %d", count, cRider.TouchPartnersLen())
+	}
+	for i := range count {
+		if cRider.TouchPartnerAt(i) != platforms[i] {
+			t.Fatalf("unexpected partner at %d", i)
+		}
+	}
+
+	sRider.StageApply()
+	for i := range count {
+		if notifyCounts[i] != 1 {
+			t.Fatalf("expected 1 touch notification on platform %d, got %d", i, notifyCounts[i])
+		}
+	}
+
+	// Subsequent steps reuse the grown backing slice with zero allocations.
+	session := uint64(2)
+	allocs := testing.AllocsPerRun(20, func() {
+		session++
+		sRider.StagePrepare(session)
+		for i := range count {
+			cRider.addTouchPartner(platforms[i])
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("expected 0 allocations reusing grown touchPartners, got %.2f", allocs)
+	}
+}
+
+func TestCoordinatorWakeIslandExpandsWakeQueueAndRunningBeyondCommonCap(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+
+	const total = 12
+	const initialCap = 4
+	coord := NewCoordinator(6, initialCap, func(*Cage, WakeRunningFn) {}, func(*Cage) {})
+
+	solvers := make([]*Solver, total)
+	for i := range total {
+		s, _ := newDynamicCoordinatorSolver(float64(i*25), 0, 20, 20, 20, 40, true)
+		s.StagePrepare(1)
+		s.EnterSleep()
+		solvers[i] = s
+	}
+
+	// Chain solvers 0..5 through contact slots and 5..11 through joints, exceeding initialCap=4.
+	for i := 0; i < 5; i++ {
+		cA := solvers[i].GetCage()
+		cB := solvers[i+1].GetCage()
+		cA.addToBucket(BucketWallEast, cB, nil, -0.1, 0.1, -1, 0, 0, float64(i*25+10), 0, 20, 40, ImpactElastic)
+	}
+	for i := 5; i < total-1; i++ {
+		coord.AddJoint(NewJointConstraint(solvers[i], solvers[i+1], 10, 0, 0, -10, 0, 0, aabb.NewQuaternionIdentity(), 1.2, 6.0))
+	}
+
+	coord.session = 2
+	coord.wakeIsland(solvers[0], true)
+
+	for i := range total {
+		if solvers[i].IsSleeping() {
+			t.Fatalf("expected solver %d to be woken beyond initial commonCap=%d", i, initialCap)
+		}
+		if solvers[i].GetSolverIndex() < 0 {
+			t.Fatalf("expected woken solver %d to be indexed in running", i)
+		}
+	}
+	if coord.RunningLen() != total {
+		t.Fatalf("expected RunningLen=%d after expanding wakeQueue/running, got %d", total, coord.RunningLen())
+	}
+}

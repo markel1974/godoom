@@ -138,15 +138,22 @@ func TestTreeVersionAndBoxPoseEpochTrackMutations(t *testing.T) {
 		t.Fatalf("expected tree version increment after InsertObject")
 	}
 
-	// Small move within fat margin still increments tree.Version, box poseGen, and global epoch.
+	// Small move within fat margin advances box poseGen and global epoch without invalidating tree.Version.
 	v1 := tree.Version()
 	box.MoveCenterTo(5.2, 5.0, 5.0)
 	if box.GetPoseGen() <= pose0 || GlobalBoxPoseEpoch() <= global0 {
 		t.Fatalf("expected poseGen and global epoch to advance on MoveCenterTo")
 	}
 	tree.UpdateObject(obj)
+	if tree.Version() != v1 {
+		t.Fatalf("expected tree version to remain %d when UpdateObject stays within fat margin, got %d", v1, tree.Version())
+	}
+
+	// Move outside fat margin repositions leaf and increments tree.Version.
+	box.MoveCenterTo(20.0, 5.0, 5.0)
+	tree.UpdateObject(obj)
 	if tree.Version() <= v1 {
-		t.Fatalf("expected tree version increment even when UpdateObject stays within fat margin")
+		t.Fatalf("expected tree version increment when UpdateObject exits fat margin")
 	}
 
 	// Rotation bumps poseGen.

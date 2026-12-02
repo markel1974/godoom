@@ -415,7 +415,6 @@ func (q2 *BSPReader) Retrieve() (*config.Root, error) {
 	playerAngle, playerPos := q2.GetPlayerInfo()
 
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
-	_ = common.NewPlayer(player)
 
 	const useThirdPerson = true
 	if useThirdPerson {
@@ -455,6 +454,8 @@ func (q2 *BSPReader) Retrieve() (*config.Root, error) {
 	player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
+
+	_ = common.NewPlayer(player)
 
 	root.Player = player
 

@@ -371,20 +371,16 @@ func (q3 *BSPReader) Retrieve() (*config.Root, error) {
 	playerAngle, playerPos := q3.GetPlayerInfo()
 
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 15, 50)
-	_ = common.NewPlayer(player)
-
-	/*
-		const useThirdPerson = true
-		if useThirdPerson {
-			for _, th := range root.Things {
-				if th.Kind == config.ThingEnemyDef && th.MultiElement3D != nil {
-					player.Actions = th.Actions
-					player.MultiElement3D = th.MultiElement3D
-					break
-				}
+	const useThirdPerson = true
+	if useThirdPerson {
+		for _, th := range root.Things {
+			if th.Kind == config.ThingEnemyDef && th.MultiElement3D != nil {
+				player.Actions = th.Actions
+				player.MultiElement3D = th.MultiElement3D
+				break
 			}
 		}
-	*/
+	}
 
 	player.GForce = GForce
 	player.JumpForce = JumpForce
@@ -413,7 +409,7 @@ func (q3 *BSPReader) Retrieve() (*config.Root, error) {
 	player.Bobbing.SpringTension = 0.20 // Stiffer spring (faster return)
 	player.Bobbing.SpringDamping = 0.80
 	player.Bobbing.TiltAmp = 0.05
-
+	_ = common.NewPlayer(player)
 	root.Player = player
 
 	return root, nil

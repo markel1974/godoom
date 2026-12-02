@@ -295,7 +295,7 @@ func (br *Builder) ToLightKind(tex, ambient, target string) config.LightKind {
 // createPlayer initializes and returns a Player instance with specified position, angle, and predefined configurations.
 func (br *Builder) createPlayer(playerPos geometry.XYZ, playerAngle float64) *config.Player {
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 20, 60)
-	_ = common.NewPlayer(player)
+
 	player.GForce = GForce
 	player.JumpForce = JumpForce
 	player.Impulse = 0.18 //mod
@@ -315,6 +315,8 @@ func (br *Builder) createPlayer(playerPos geometry.XYZ, playerAngle float64) *co
 	player.Bobbing.IdleAmpX = 0.9  //mod 0.9
 	player.Bobbing.IdleAmpY = 0.9  //mod 0.9
 	player.Bobbing.IdleDrift = 3.0 //2.0 - 0.01
+
+	_ = common.NewPlayer(player)
 
 	return player
 }

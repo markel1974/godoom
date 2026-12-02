@@ -27,10 +27,13 @@ type Flashlight struct {
 	shadowViewPtr      *float32
 	shadowViewLocalPtr *float32
 
-	hasAim bool
-	aimX   float32
-	aimY   float32
-	aimZ   float32
+	hasAim   bool
+	posViewX float32
+	posViewY float32
+	posViewZ float32
+	aimX     float32
+	aimY     float32
+	aimZ     float32
 
 	flash *things.Flash
 }
@@ -79,7 +82,16 @@ func (m *Flashlight) ComputeAim(flashOffsetX, flashOffsetY, flashSensitivity flo
 	return dirX, dirY, -1.0
 }
 
-// ResolveAim returns the view-space aim direction computed by UpdateWithAim if active,
+// ResolveOrigin returns the view-space flashlight origin computed by UpdateWithHand/UpdateWithAim if active,
+// falling back to (flashOffsetX, flashOffsetY, 0) for callers using legacy Update.
+func (m *Flashlight) ResolveOrigin(flashOffsetX, flashOffsetY float32) (float32, float32, float32) {
+	if m.hasAim {
+		return m.posViewX, m.posViewY, m.posViewZ
+	}
+	return flashOffsetX, flashOffsetY, 0.0
+}
+
+// ResolveAim returns the view-space aim direction computed by UpdateWithHand/UpdateWithAim if active,
 // falling back to ComputeAim for callers using legacy Update or direct shading calls.
 func (m *Flashlight) ResolveAim(flashOffsetX, flashOffsetY, flashSensitivity float32) (float32, float32, float32) {
 	if m.hasAim {
@@ -94,11 +106,30 @@ func (m *Flashlight) Update(mainView *Map, flashOffsetX, flashOffsetY, flashSens
 	m.createShadowSpace(mainView, flashOffsetX, flashOffsetY, flashOffsetX, flashOffsetY, flashSensitivity)
 }
 
-// UpdateWithAim recalculates the shadow-space matrix from origin (posX, posY, 0) while aiming using (aimX, aimY).
+// UpdateWithAim recalculates the shadow-space matrix from origin (posX, posY, 0) while aiming using (aimX, aimY)
+// inside the same view frame as mainView.
 func (m *Flashlight) UpdateWithAim(mainView *Map, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
-	m.aimX, m.aimY, m.aimZ = m.ComputeAim(aimOffsetX, aimOffsetY, flashSensitivity)
+	m.UpdateWithHand(mainView, mainView, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity)
+}
+
+// UpdateWithHand anchors the flashlight shadow frustum to handView while projecting its origin and aim target
+// into the active cameraView space so switching camera arms keeps the flashlight attached to the player's hand.
+func (m *Flashlight) UpdateWithHand(cameraView, handView *Map, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity float32) {
+	aimLocalX, aimLocalY, aimLocalZ := m.ComputeAim(aimOffsetX, aimOffsetY, flashSensitivity)
+	if cameraView == handView {
+		m.posViewX, m.posViewY, m.posViewZ = posOffsetX, posOffsetY, 0.0
+		m.aimX, m.aimY, m.aimZ = aimLocalX, aimLocalY, aimLocalZ
+	} else {
+		wxPos, wyPos, wzPos := handView.TransformPointToWorld(posOffsetX, posOffsetY, 0.0)
+		m.posViewX, m.posViewY, m.posViewZ = cameraView.TransformPointToView(wxPos, wyPos, wzPos)
+
+		wxAim, wyAim, wzAim := handView.TransformPointToWorld(aimLocalX*flashAimDistance, aimLocalY*flashAimDistance, aimLocalZ*flashAimDistance)
+		vxAim, vyAim, vzAim := cameraView.TransformPointToView(wxAim, wyAim, wzAim)
+		const invAimDist = 1.0 / flashAimDistance
+		m.aimX, m.aimY, m.aimZ = vxAim*invAimDist, vyAim*invAimDist, vzAim*invAimDist
+	}
 	m.hasAim = true
-	m.createShadowSpace(mainView, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity)
+	m.createShadowSpace(handView, posOffsetX, posOffsetY, aimOffsetX, aimOffsetY, flashSensitivity)
 }
 
 // createShadowSpace computes the shadow-space matrix by integrating view and projection matrices for shadow mapping.

@@ -610,8 +610,9 @@ func (s *Main) uploadPerFrameUBOs(
 	}
 	if flashIntensity > 0.001 && s.flashlightMetrics != nil {
 		enableFlash = 1
+		posX, posY, posZ := s.flashlightMetrics.ResolveOrigin(flashX, flashY)
 		dirX, dirY, dirZ := s.flashlightMetrics.ResolveAim(flashX, flashY, flashSensitivity)
-		writeVec4Floats(buf, pfOffFlashPosInt, flashX, flashY, 0.0, flashIntensity)
+		writeVec4Floats(buf, pfOffFlashPosInt, posX, posY, posZ, flashIntensity)
 		writeVec4Floats(buf, pfOffFlashDirFall, dirX, dirY, dirZ, float32(s.flash.GetFalloff()))
 		writeVec4Floats(buf, pfOffFlashConeCluster, float32(s.flash.GetConeStart()), float32(s.flash.GetConeEnd()), clusterLogScale, 0)
 	} else {

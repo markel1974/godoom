@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/engine"
+	"github.com/markel1974/godoom/mr_tech/model/things"
 )
 
 // Map represents a data structure used to manage orthographic settings, transformations, and camera projections.
@@ -157,6 +158,14 @@ func (m *Map) TransformPointToView(x, y, z float32) (float32, float32, float32) 
 	return vx, vy, vz
 }
 
+// TransformPointToWorld transforms a 3D view-space position into world space using the inverse view matrix.
+func (m *Map) TransformPointToWorld(x, y, z float32) (float32, float32, float32) {
+	wx := m.invView[0]*x + m.invView[4]*y + m.invView[8]*z + m.invView[12]
+	wy := m.invView[1]*x + m.invView[5]*y + m.invView[9]*z + m.invView[13]
+	wz := m.invView[2]*x + m.invView[6]*y + m.invView[10]*z + m.invView[14]
+	return wx, wy, wz
+}
+
 // ComputeLightAttenuation precomputes the squared effective radius and inverse attenuation scale for a light.
 func ComputeLightAttenuation(intensity, falloff float32) (effectiveRadiusSq, invScale float32) {
 	if falloff < 1.0 {
@@ -255,15 +264,25 @@ func (m *Map) SetCenterSnapped(cx, cy, cz float32, tileRes float32) {
 
 // Update updates the room space and projection-view matrices using the provided view matrix and scaling factors.
 func (m *Map) Update(vi *engine.ViewMatrix, scaleX float32, scaleY float32) {
-	// Setup Camera (Main View)
 	viX, viY, viZ := vi.GetView()
-	glX, glY, glZ := float32(viX), float32(viZ), float32(-viY) // Spatial mapping for OpenGL (X, Z, -Y)
 	angleSinY, angleCosY := vi.GetAngleFull()
-	sinY, cosY := float32(angleSinY), float32(angleCosY)
-	pitch := -vi.GetPitch()
-	roll := vi.GetRoll()
+	m.updateView(viX, viY, viZ, angleSinY, angleCosY, -vi.GetPitch(), vi.GetRoll(), scaleX, scaleY, true)
+}
 
-	m.createRoomSpace(glX, glY, glZ, sinY, cosY)
+// UpdateFromPlayer updates the view and projection-view matrices directly from the player's visual pose.
+func (m *Map) UpdateFromPlayer(player *things.Player, scaleX float32, scaleY float32) {
+	px, py, pz := player.GetVisualPosition()
+	angleSinY, angleCosY := player.GetAngleFull()
+	m.updateView(px, py, pz, angleSinY, angleCosY, -player.GetPitch(), player.GetTilt(), scaleX, scaleY, false)
+}
+
+// updateView transforms game-space pose coordinates into OpenGL space and rebuilds view/projection matrices.
+func (m *Map) updateView(viX, viY, viZ, angleSinY, angleCosY, pitch, roll float64, scaleX, scaleY float32, includeRoomSpace bool) {
+	glX, glY, glZ := float32(viX), float32(viZ), float32(-viY) // Spatial mapping for OpenGL (X, Z, -Y)
+	sinY, cosY := float32(angleSinY), float32(angleCosY)
+	if includeRoomSpace {
+		m.createRoomSpace(glX, glY, glZ, sinY, cosY)
+	}
 	m.createProjView(glX, glY, glZ, sinY, cosY, pitch, roll, scaleX, scaleY)
 }
 

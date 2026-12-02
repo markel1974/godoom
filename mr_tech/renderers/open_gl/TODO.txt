@@ -33,7 +33,7 @@ PULIZIA CODICE LEGACY
 - Rimuovere i pass deferred non più usati.
 
 
-PRIORITÀ CONSIGLIATA
+PRIORITÀ
 --------------------
 1. Sweep eviction cache GPU statiche + pool/batching OcclusionHW
 2. Rimozione residui della vecchia pipeline deferred (geometry, blur, deferred, shadowLight)

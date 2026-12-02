@@ -156,9 +156,6 @@ func (w *Builder) setupFrustumFront(fbw, fbh int32, zoom float64) {
 
 // Compute processes volumes, lights, and things within the camera frustum and compiles rendering draw commands.
 func (w *Builder) Compute(fbw, fbh int32, vi *engine.ViewMatrix, en *engine.Engine) {
-	if en == nil || vi == nil {
-		return
-	}
 	w.setupFrustumFront(fbw, fbh, vi.GetZoom())
 	w.bc.meshFrame++
 	px, py, pz := vi.GetView()

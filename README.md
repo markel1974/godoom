@@ -53,9 +53,9 @@ Levels are not merely loaded for static visual inspection — they are **fully p
 The engine operates on a compiler-like pipeline, strictly decoupling asset ingestion (**Frontends**), **IR Lowering Passes** (`Compiler2d`, `Compiler3d`, `CompilerLights`), **Headless Simulation/Physics**, and **Rendering Plugins**.
 
 ### Pure Polygon Soup — Zero BSP Trees at Runtime
-Unlike traditional retro or hybrid engines, **`mr_tech` completely discards BSP trees, PVS (Potentially Visible Sets), and static sector traversal at runtime**:
+Unlike traditional retro or hybrid engines, ** the engine completely discards BSP trees, PVS (Potentially Visible Sets), and static sector traversal at runtime**:
 * **Unified Polygon Soup IR:** Even when ingesting BSP-based games (Quake 1/2/3, Doom 3) or 2.5D sector maps (Doom, Duke3D, Jedi Knight), the frontends strip away engine-specific spatial trees and lower all world geometry into a pure, uniform **triangle soup** (`Volume` / `Faces`).
-* **100% Dynamic SAH BVH:** Visibility culling (`QueryFrustumsMask`), shadow atlas invalidation, raycasting, and physics narrow-phase queries operate exclusively on a dynamic, incrementally updated **Surface Area Heuristic (SAH) AABB tree** — enabling unrestricted real-time mesh deformation, moving brush entities, and seamless open-world streaming without precompiled visibility data.
+* **100% Dynamic SAH BVH:** Visibility culling, shadow atlas invalidation, raycasting, and physics narrow-phase queries operate exclusively on a dynamic, incrementally updated **Surface Area Heuristic (SAH) AABB tree** — enabling unrestricted real-time mesh deformation, moving brush entities, and seamless open-world streaming without precompiled visibility data.
 
 
 ### Physics & Spatial Partitioning 

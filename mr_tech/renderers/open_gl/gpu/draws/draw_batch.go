@@ -2,6 +2,8 @@ package draws
 
 import (
 	"unsafe"
+
+	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
 )
 
 // DrawBatch is a structure to hold batched rendering data such as index counts and memory pointers.
@@ -67,4 +69,13 @@ func (rb *DrawBatch) grow() {
 	rb.rebuild(newLen)
 	copy(rb.mc, mc)
 	copy(rb.mi, mi)
+}
+
+// Draw renders the batch via DrawElements when containing a single range, or MultiDrawElements otherwise.
+func (rb *DrawBatch) Draw(ctx api.IContext) {
+	if rb.len == 1 {
+		ctx.DrawElements(api.TRIANGLES, rb.mc[0], api.UNSIGNED_INT, ctx.PtrOffset(int(rb.mi[0])))
+		return
+	}
+	ctx.MultiDrawElements(api.TRIANGLES, rb.mcPtr, api.UNSIGNED_INT, rb.miPtr, int32(rb.len))
 }

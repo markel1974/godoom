@@ -85,6 +85,18 @@ func (w *DrawCommandsRender) SetPassState(streamingVAO uint32, locInstanceMode i
 	w.curInstanceMode = -1
 }
 
+// SetPassStateWithInstMode records the streaming VAO ID, u_instanceMode location, and inherited active instance mode.
+func (w *DrawCommandsRender) SetPassStateWithInstMode(streamingVAO uint32, locInstanceMode int32, curInstanceMode int32) {
+	w.streamingVAO = streamingVAO
+	w.locInstanceMode = locInstanceMode
+	w.curInstanceMode = curInstanceMode
+}
+
+// GetInstanceMode returns the last u_instanceMode value set during rendering on this batch set.
+func (w *DrawCommandsRender) GetInstanceMode() int32 {
+	return w.curInstanceMode
+}
+
 // SetTransparentDraws stores depth-sorted translucent items across streaming, static, and instanced sources.
 func (w *DrawCommandsRender) SetTransparentDraws(items *DrawItemsTransparent) {
 	w.transparentItems = items
@@ -216,13 +228,14 @@ func (w *DrawCommandsRender) Render() {
 	if w.batchesLen > 0 {
 		if w.streamingVAO != 0 && boundVAO != w.streamingVAO {
 			w.ctx.BindVertexArray(w.streamingVAO)
+			boundVAO = w.streamingVAO
 		}
 		w.setInstanceMode(buffers.InstanceModeStreaming)
 		for i := 0; i < w.batchesLen; i++ {
 			b2 := w.batches[i]
 			w.applyDepthState(&currentDepthWrite, &currentPolygonOffset, b2.depthWrite, b2.polygonOffset)
 			curCull = ApplyMaterialCullState(w.ctx, curCull, b2.cullMode, b2.hasCutout == 1, false)
-			w.ctx.MultiDrawElements(api.TRIANGLES, b2.mcPtr, api.UNSIGNED_INT, b2.miPtr, int32(b2.len))
+			b2.Draw(w.ctx)
 		}
 	}
 
@@ -239,6 +252,12 @@ func (w *DrawCommandsRender) Render() {
 
 // RenderCutoutFiltered renders only solid (cutout=false) or alpha-cutout (cutout=true) batches without culling (shadow atlas pass).
 func (w *DrawCommandsRender) RenderCutoutFiltered(cutout bool) {
+	var boundVAO uint32
+	w.RenderCutoutFilteredCached(cutout, &boundVAO)
+}
+
+// RenderCutoutFilteredCached renders solid or cutout shadow batches while reusing and updating caller-tracked boundVAO across consecutive tiles.
+func (w *DrawCommandsRender) RenderCutoutFilteredCached(cutout bool, boundVAO *uint32) {
 	if !w.HasCommands() {
 		return
 	}
@@ -259,7 +278,6 @@ func (w *DrawCommandsRender) RenderCutoutFiltered(cutout bool) {
 		instLen = w.shadowCutoutInstLen
 	}
 
-	var boundVAO uint32
 	if staticBatchLen > 0 {
 		w.setInstanceMode(buffers.InstanceModeStatic)
 		for i := 0; i < staticBatchLen; i++ {
@@ -268,9 +286,9 @@ func (w *DrawCommandsRender) RenderCutoutFiltered(cutout bool) {
 				w.ctx.DepthMask(b.depthWrite == 1)
 				currentDepthWrite = b.depthWrite
 			}
-			if boundVAO != b.vao {
+			if *boundVAO != b.vao {
 				w.ctx.BindVertexArray(b.vao)
-				boundVAO = b.vao
+				*boundVAO = b.vao
 			}
 			b.Draw(w.ctx)
 		}
@@ -284,14 +302,15 @@ func (w *DrawCommandsRender) RenderCutoutFiltered(cutout bool) {
 				w.ctx.DepthMask(cmd.depthWrite == 1)
 				currentDepthWrite = cmd.depthWrite
 			}
-			boundVAO = cmd.mesh.BindInstancedWithCache(cmd.instanceVBO, cmd.baseByteOffset, boundVAO)
+			*boundVAO = cmd.mesh.BindInstancedWithCache(cmd.instanceVBO, cmd.baseByteOffset, *boundVAO)
 			w.ctx.DrawElementsInstanced(api.TRIANGLES, cmd.indexCount, api.UNSIGNED_INT, cmd.indexOffsetPtr, cmd.instanceCount)
 		}
 	}
 
 	if streamCount > 0 {
-		if w.streamingVAO != 0 && boundVAO != w.streamingVAO {
+		if w.streamingVAO != 0 && *boundVAO != w.streamingVAO {
 			w.ctx.BindVertexArray(w.streamingVAO)
+			*boundVAO = w.streamingVAO
 		}
 		w.setInstanceMode(buffers.InstanceModeStreaming)
 		for i := 0; i < w.batchesLen; i++ {
@@ -303,7 +322,7 @@ func (w *DrawCommandsRender) RenderCutoutFiltered(cutout bool) {
 				w.ctx.DepthMask(b2.depthWrite == 1)
 				currentDepthWrite = b2.depthWrite
 			}
-			w.ctx.MultiDrawElements(api.TRIANGLES, b2.mcPtr, api.UNSIGNED_INT, b2.miPtr, int32(b2.len))
+			b2.Draw(w.ctx)
 		}
 	}
 
@@ -367,12 +386,13 @@ func (w *DrawCommandsRender) RenderPrepass(cutout bool) {
 				if !didStream {
 					if w.streamingVAO != 0 && boundVAO != w.streamingVAO {
 						w.ctx.BindVertexArray(w.streamingVAO)
+						boundVAO = w.streamingVAO
 					}
 					w.setInstanceMode(buffers.InstanceModeStreaming)
 					didStream = true
 				}
 				curCull = ApplyMaterialCullState(w.ctx, curCull, b2.cullMode, b2.hasCutout == 1, false)
-				w.ctx.MultiDrawElements(api.TRIANGLES, b2.mcPtr, api.UNSIGNED_INT, b2.miPtr, int32(b2.len))
+				b2.Draw(w.ctx)
 			}
 		}
 	}
@@ -464,6 +484,7 @@ func (w *DrawCommandsRender) RenderShade(cutout bool) {
 	if streamCount > 0 {
 		if w.streamingVAO != 0 && boundVAO != w.streamingVAO {
 			w.ctx.BindVertexArray(w.streamingVAO)
+			boundVAO = w.streamingVAO
 		}
 		w.setInstanceMode(buffers.InstanceModeStreaming)
 		for i := 0; i < w.batchesLen; i++ {
@@ -472,7 +493,7 @@ func (w *DrawCommandsRender) RenderShade(cutout bool) {
 				continue
 			}
 			w.applyShadeState(prepassDepthFunc, &curDepthFunc, &curDepthWrite, &curPolygonOffset, &curCull, b2.depthWrite, b2.polygonOffset, b2.cullMode, b2.hasCutout == 1)
-			w.ctx.MultiDrawElements(api.TRIANGLES, b2.mcPtr, api.UNSIGNED_INT, b2.miPtr, int32(b2.len))
+			b2.Draw(w.ctx)
 		}
 	}
 

@@ -33,18 +33,19 @@ type bloomMip struct {
 // Bloom manages a 5-level HDR mip-pyramid bloom pipeline using Karis-averaged
 // 13-tap downsampling and additive 9-tap tent upsampling.
 type Bloom struct {
-	ctx     api.IContext
-	prg     uint32
-	table   [BloomLocLast]int32
-	mips    [bloomMipCount]bloomMip
-	vao     uint32
-	vbo     uint32
-	w       int32
-	h       int32
-	handler *Handler
-	post    *Post
-	quad    []float32
-	quadPtr unsafe.Pointer
+	ctx         api.IContext
+	prg         uint32
+	table       [BloomLocLast]int32
+	mips        [bloomMipCount]bloomMip
+	vao         uint32
+	vbo         uint32
+	w           int32
+	h           int32
+	rootCleared bool
+	handler     *Handler
+	post        *Post
+	quad        []float32
+	quadPtr     unsafe.Pointer
 }
 
 // NewBloom creates and returns a new Bloom instance.
@@ -142,14 +143,18 @@ func (s *Bloom) Render() {
 	}
 
 	if s.handler.GetBloomIntensity() <= 0.001 {
-		s.ctx.BindFramebuffer(api.FRAMEBUFFER, root.fbo)
-		s.ctx.Viewport(0, 0, root.w, root.h)
-		s.ctx.ClearColor(0.0, 0.0, 0.0, 0.0)
-		s.ctx.Clear(api.COLOR_BUFFER_BIT)
-		s.ctx.BindFramebuffer(api.FRAMEBUFFER, 0)
-		s.ctx.Viewport(0, 0, fbW, fbH)
+		if !s.rootCleared {
+			s.ctx.BindFramebuffer(api.FRAMEBUFFER, root.fbo)
+			s.ctx.Viewport(0, 0, root.w, root.h)
+			s.ctx.ClearColor(0.0, 0.0, 0.0, 0.0)
+			s.ctx.Clear(api.COLOR_BUFFER_BIT)
+			s.ctx.BindFramebuffer(api.FRAMEBUFFER, 0)
+			s.ctx.Viewport(0, 0, fbW, fbH)
+			s.rootCleared = true
+		}
 		return
 	}
+	s.rootCleared = false
 
 	const filterRadius = float32(1.25)
 	const upsampleWeight = float32(0.55)
@@ -215,6 +220,7 @@ func (s *Bloom) Render() {
 func (s *Bloom) allocate(width, height int32) {
 	s.w = width
 	s.h = height
+	s.rootCleared = false
 
 	for i := 0; i < bloomMipCount; i++ {
 		if s.mips[i].fbo != 0 {

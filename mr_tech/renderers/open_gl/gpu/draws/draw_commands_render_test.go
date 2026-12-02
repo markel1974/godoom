@@ -19,6 +19,7 @@ type drawStateCtx struct {
 	enableLog    []uint32
 	disableLog   []uint32
 	cullFaceLog  []uint32
+	uniform1iLog [][2]int32
 	drawStarts   []uintptr
 	multiCounts  []int32
 }
@@ -31,14 +32,16 @@ func (c *drawStateCtx) BindVertexArray(vao uint32) {
 	c.boundVAO = vao
 	c.vaoLog = append(c.vaoLog, vao)
 }
-func (c *drawStateCtx) BindBuffer(_ uint32, _ uint32)                          {}
-func (c *drawStateCtx) DepthFunc(_ uint32)                                     {}
-func (c *drawStateCtx) DepthMask(_ bool)                                       {}
-func (c *drawStateCtx) Enable(cap uint32)                                      { c.enableLog = append(c.enableLog, cap) }
-func (c *drawStateCtx) Disable(cap uint32)                                     { c.disableLog = append(c.disableLog, cap) }
-func (c *drawStateCtx) CullFace(mode uint32)                                   { c.cullFaceLog = append(c.cullFaceLog, mode) }
-func (c *drawStateCtx) PolygonOffset(_, _ float32)                             {}
-func (c *drawStateCtx) Uniform1i(_ int32, _ int32)                             {}
+func (c *drawStateCtx) BindBuffer(_ uint32, _ uint32) {}
+func (c *drawStateCtx) DepthFunc(_ uint32)            {}
+func (c *drawStateCtx) DepthMask(_ bool)              {}
+func (c *drawStateCtx) Enable(cap uint32)             { c.enableLog = append(c.enableLog, cap) }
+func (c *drawStateCtx) Disable(cap uint32)            { c.disableLog = append(c.disableLog, cap) }
+func (c *drawStateCtx) CullFace(mode uint32)          { c.cullFaceLog = append(c.cullFaceLog, mode) }
+func (c *drawStateCtx) PolygonOffset(_, _ float32)    {}
+func (c *drawStateCtx) Uniform1i(loc int32, val int32) {
+	c.uniform1iLog = append(c.uniform1iLog, [2]int32{loc, val})
+}
 func (c *drawStateCtx) Ptr(_ interface{}) unsafe.Pointer                       { return nil }
 func (c *drawStateCtx) PtrOffset(offset int) unsafe.Pointer                    { return unsafe.Pointer(uintptr(offset)) }
 func (c *drawStateCtx) EnableVertexAttribArray(_ uint32)                       {}
@@ -276,5 +279,123 @@ func TestCompileOrderedStaticBatchesMinimizesVAOSwitchesCoalescesAndZeroAllocs(t
 	})
 	if allocs != 0 {
 		t.Fatalf("expected 0 heap allocations in SetResidentDraws, got %.2f", allocs)
+	}
+
+	// Verify DrawBatch.Draw fast-path: 1 range -> DrawElements, >1 ranges -> MultiDrawElements, plus DepthMask cleanup.
+	matSingle := textures.NewMaterial("s", nil, int(config.MaterialKindSolid))
+	matSingle.SetDepthWrite(true)
+	matSingle.SetCullMode(config.CullFront)
+	matDouble := textures.NewMaterial("d", nil, int(config.MaterialKindSolid))
+	matDouble.SetDepthWrite(true)
+	matDouble.SetCullMode(config.CullBack)
+
+	s0 := NewDrawCommand()
+	s0.SetFirstIndex(12)
+	s0.SetIndexCount(6)
+	s0.SetMaterial(matSingle)
+	d0 := NewDrawCommand()
+	d0.SetFirstIndex(24)
+	d0.SetIndexCount(6)
+	d0.SetMaterial(matDouble)
+	d1 := NewDrawCommand()
+	d1.SetFirstIndex(36)
+	d1.SetIndexCount(6)
+	d1.SetMaterial(matDouble)
+
+	dcrStream := NewDrawCommandsRender(ctx, "stream_fastpath", false)
+	dcrStream.Prepare([]*DrawCommand{s0, d0, d1})
+	dcrStream.SetPassState(99, -1)
+
+	ctx.vaoLog = ctx.vaoLog[:0]
+	ctx.drawStarts = ctx.drawStarts[:0]
+	ctx.multiCounts = ctx.multiCounts[:0]
+	dcrStream.RenderShade(false)
+	if len(ctx.vaoLog) != 1 || ctx.vaoLog[0] != 99 {
+		t.Fatalf("expected streaming VAO 99 bound once, got %v", ctx.vaoLog)
+	}
+	if len(ctx.drawStarts) != 1 || ctx.drawStarts[0] != 12*4 {
+		t.Fatalf("expected DrawBatch len==1 to invoke DrawElements at byte offset 48, got %v", ctx.drawStarts)
+	}
+	if len(ctx.multiCounts) != 2 || ctx.multiCounts[0] != 1 || ctx.multiCounts[1] != 2 {
+		t.Fatalf("expected [DrawElements(1), MultiDrawElements(2)], got %v", ctx.multiCounts)
+	}
+}
+
+func TestSetPassStateWithInstModeAndRenderCutoutFilteredCachedAcrossTiles(t *testing.T) {
+	ctx := newDrawStateCtx()
+
+	meshStatic := buffers.NewResidentMesh(ctx)
+	meshStatic.VAO = 10
+	staticSub := &buffers.ResidentSubMesh{FirstIndex: 0, IndexCount: 6, DepthWrite: true, CullMode: config.CullFront}
+
+	meshInst := buffers.NewResidentMesh(ctx)
+	meshInst.VAOInstanced = 20
+	instSub := &buffers.ResidentSubMesh{FirstIndex: 6, IndexCount: 6, DepthWrite: true, CullMode: config.CullFront}
+
+	// Simulate 3 dirty shadow tiles sharing static VAO 10 (different DrawCommandsRender instances),
+	// followed by a 4th tile switching to instanced VAO 20, and a 5th tile reusing instanced VAO 20.
+	tiles := make([]*DrawCommandsRender, 5)
+	for i := range 3 {
+		dc := NewDrawCommandsRender(ctx, "tile_static", false)
+		dc.Prepare(nil)
+		dc.SetResidentDraws([]*DrawItemStatic{{Mesh: meshStatic, Sub: staticSub}}, 1, nil, 0)
+		tiles[i] = dc
+	}
+	for i := 3; i < 5; i++ {
+		dc := NewDrawCommandsRender(ctx, "tile_inst", false)
+		dc.Prepare(nil)
+		dc.SetResidentDraws(nil, 0, []*DrawItemInstanced{{
+			Mesh:           meshInst,
+			Sub:            instSub,
+			InstanceVBO:    77,
+			BaseByteOffset: 0,
+			InstanceCount:  2,
+		}}, 1)
+		tiles[i] = dc
+	}
+
+	const mainVao = uint32(99)
+	const locInstMode = int32(7)
+
+	// 1. Run 3 consecutive static tiles: expect VAO 10 bound ONCE and u_instanceMode=Static set ONCE.
+	ctx.vaoLog = ctx.vaoLog[:0]
+	ctx.uniform1iLog = ctx.uniform1iLog[:0]
+	ctx.multiCounts = ctx.multiCounts[:0]
+
+	boundVAO := mainVao
+	curInstMode := int32(-1)
+	for _, dc := range tiles[:3] {
+		dc.SetPassStateWithInstMode(mainVao, locInstMode, curInstMode)
+		dc.RenderCutoutFilteredCached(false, &boundVAO)
+		curInstMode = dc.GetInstanceMode()
+	}
+
+	if len(ctx.vaoLog) != 1 || ctx.vaoLog[0] != 10 {
+		t.Fatalf("expected VAO 10 bound once across 3 static tiles, got %v", ctx.vaoLog)
+	}
+	if len(ctx.uniform1iLog) != 1 || ctx.uniform1iLog[0] != [2]int32{locInstMode, buffers.InstanceModeStatic} {
+		t.Fatalf("expected u_instanceMode=Static uploaded once across 3 static tiles, got %v", ctx.uniform1iLog)
+	}
+	if boundVAO != 10 || curInstMode != buffers.InstanceModeStatic {
+		t.Fatalf("expected cached boundVAO=10 curInstMode=%d, got vao=%d mode=%d", buffers.InstanceModeStatic, boundVAO, curInstMode)
+	}
+
+	// 2. Continue with 2 instanced tiles sharing VAO 20: expect single switch to VAO 20 and InstanceModeInstanced.
+	for _, dc := range tiles[3:] {
+		dc.SetPassStateWithInstMode(mainVao, locInstMode, curInstMode)
+		dc.RenderCutoutFilteredCached(false, &boundVAO)
+		curInstMode = dc.GetInstanceMode()
+	}
+
+	if len(ctx.vaoLog) != 2 || ctx.vaoLog[0] != 10 || ctx.vaoLog[1] != 20 {
+		t.Fatalf("expected VAO log [10, 20] across 5 tiles, got %v", ctx.vaoLog)
+	}
+	if len(ctx.uniform1iLog) != 2 ||
+		ctx.uniform1iLog[0] != [2]int32{locInstMode, buffers.InstanceModeStatic} ||
+		ctx.uniform1iLog[1] != [2]int32{locInstMode, buffers.InstanceModeInstanced} {
+		t.Fatalf("expected 2 u_instanceMode updates across 5 tiles, got %v", ctx.uniform1iLog)
+	}
+	if boundVAO != 20 || curInstMode != buffers.InstanceModeInstanced {
+		t.Fatalf("expected final boundVAO=20 curInstMode=%d, got vao=%d mode=%d", buffers.InstanceModeInstanced, boundVAO, curInstMode)
 	}
 }

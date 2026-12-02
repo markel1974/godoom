@@ -191,7 +191,7 @@ func (w *Context) Commit(pX, pY, pZ float64, staticChanged bool, thingsChanged b
 	hasTrans := w.staticTransSrc.Len > 0 || w.instTransSrc.Len > 0 || len(transCmds) > 0
 	camMoved := camGLX != w.lastCamGLX || camGLY != w.lastCamGLY || camGLZ != w.lastCamGLZ
 	if hasTrans {
-		if staticChanged || thingsChanged || camMoved || w.transparentItems.Len() == 0 {
+		if staticChanged || thingsChanged || w.transparentItems.Len() == 0 || (camMoved && w.transparentItems.Len() > 1) {
 			w.transparentItems.Begin()
 			w.transparentItems.AddStatic(&w.staticTransSrc, camGLX, camGLY, camGLZ)
 			for i := 0; i < w.instTransSrc.Len; i++ {

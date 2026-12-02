@@ -375,8 +375,7 @@ func (f *FrameLights) Finalize() {
 			}
 		}
 		if best != i {
-			f.spotCandidates[i] = f.spotCandidates[best]
-			f.spotCandidates[best] = f.spotCandidates[i]
+			f.spotCandidates[i], f.spotCandidates[best] = f.spotCandidates[best], f.spotCandidates[i]
 		}
 	}
 

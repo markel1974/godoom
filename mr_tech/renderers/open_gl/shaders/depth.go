@@ -343,6 +343,7 @@ func (s *Depth) RenderWithTiles(fallbackDC *draws.DrawCommandsRender, tiles *atl
 	fbW, fbH := s.handler.GetSize()
 	mainVao := s.main.GetVAO()
 	s.ctx.BindVertexArray(mainVao)
+	boundVAO := mainVao
 
 	s.ctx.Disable(api.CULL_FACE)
 	s.ctx.Disable(api.BLEND)
@@ -366,10 +367,10 @@ func (s *Depth) RenderWithTiles(fallbackDC *draws.DrawCommandsRender, tiles *atl
 
 	interval := float32(textures.GlobalTick()) * 0.05
 	if anySolid {
-		s.renderTilesPass(s.prgSolid, &s.tableSolid, interval, mainVao, tiles, &dirty, false)
+		s.renderTilesPass(s.prgSolid, &s.tableSolid, interval, mainVao, &boundVAO, tiles, &dirty, false)
 	}
 	if anyCutout {
-		s.renderTilesPass(s.prg, &s.table, interval, mainVao, tiles, &dirty, true)
+		s.renderTilesPass(s.prg, &s.table, interval, mainVao, &boundVAO, tiles, &dirty, true)
 	}
 
 	s.ctx.Disable(api.SCISSOR_TEST)
@@ -433,7 +434,7 @@ func (s *Depth) renderSharedAtlas(dc *draws.DrawCommandsRender) {
 }
 
 // renderTilesPass renders dirty shadow atlas tiles for either solid or cutout geometry using the given program.
-func (s *Depth) renderTilesPass(prg uint32, table *[DepthLocLast]int32, interval float32, mainVao uint32, tiles *atlas.TilesHandler, dirty *[atlas.MaxShadowTiles]bool, cutout bool) {
+func (s *Depth) renderTilesPass(prg uint32, table *[DepthLocLast]int32, interval float32, mainVao uint32, boundVAO *uint32, tiles *atlas.TilesHandler, dirty *[atlas.MaxShadowTiles]bool, cutout bool) {
 	s.ctx.UseProgram(prg)
 	s.ctx.Uniform1f(table[DepthLocTime], interval)
 	s.ctx.UniformMatrix4fv(table[DepthLocView], 1, false, s.viewMatrixPtr)
@@ -442,6 +443,7 @@ func (s *Depth) renderTilesPass(prg uint32, table *[DepthLocLast]int32, interval
 	locInstMode := table[DepthLocInstanceMode]
 
 	curDepthClamp := false
+	curInstMode := int32(-1)
 	lastPolyUnits := float32(0)
 	lastPolyFactor := float32(0)
 
@@ -471,8 +473,9 @@ func (s *Depth) renderTilesPass(prg uint32, table *[DepthLocLast]int32, interval
 		s.ctx.Viewport(tx, ty, tw, th)
 		s.ctx.Scissor(tx, ty, tw, th)
 		s.ctx.UniformMatrix4fv(locLightSpace, 1, false, tile.GetMatrixPtr())
-		dc.SetPassState(mainVao, locInstMode)
-		dc.RenderCutoutFiltered(cutout)
+		dc.SetPassStateWithInstMode(mainVao, locInstMode, curInstMode)
+		dc.RenderCutoutFilteredCached(cutout, boundVAO)
+		curInstMode = dc.GetInstanceMode()
 	}
 	if curDepthClamp {
 		s.ctx.Disable(api.DEPTH_CLAMP)

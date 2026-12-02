@@ -251,6 +251,8 @@ func (s *Post) Render(winW, winH int32, useBloom bool) {
 		s.ctx.Uniform1i(s.table[PostLocBloomBlur], s.bloomBlur)
 		s.ctx.ActiveTexture(api.TEXTURE1)
 		s.ctx.BindTexture(api.TEXTURE_2D, bloomTex)
+	} else {
+		s.ctx.Uniform1f(s.table[PostLocBloomIntensity], 0)
 	}
 
 	s.ctx.BindVertexArray(s.vao)

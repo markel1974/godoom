@@ -245,18 +245,20 @@ func (s *Sky) renderInternal(hasTex bool, skyLayer float32, u, v float32) {
 		if s.atmosphereFog.IsEnabled() {
 			fogEn = 1
 		}
-		fogCol, fogSunCol, fogParams, _ := s.atmosphereFog.GetShaderParams()
 		if loc := s.GetUniform(ShaderSkyLocFogEnabled); loc >= 0 {
 			s.ctx.Uniform1i(loc, fogEn)
 		}
 		if loc := s.GetUniform(ShaderSkyLocFogColor); loc >= 0 {
-			s.ctx.Uniform3f(loc, fogCol[0], fogCol[1], fogCol[2])
+			r, g, b, _ := s.atmosphereFog.GetColor()
+			s.ctx.Uniform3f(loc, r, g, b)
 		}
 		if loc := s.GetUniform(ShaderSkyLocFogSunColor); loc >= 0 {
-			s.ctx.Uniform3f(loc, fogSunCol[0], fogSunCol[1], fogSunCol[2])
+			r, g, b, _ := s.atmosphereFog.GetSunColor()
+			s.ctx.Uniform3f(loc, r, g, b)
 		}
 		if loc := s.GetUniform(ShaderSkyLocFogScatter); loc >= 0 {
-			s.ctx.Uniform1f(loc, fogParams[3])
+			sunScatter := s.atmosphereFog.GetSunScatter()
+			s.ctx.Uniform1f(loc, sunScatter)
 		}
 	} else if loc := s.GetUniform(ShaderSkyLocFogEnabled); loc >= 0 {
 		s.ctx.Uniform1i(loc, 0)

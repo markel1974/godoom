@@ -149,8 +149,8 @@ type Main struct {
 	stride              int32
 	w                   int32
 	h                   int32
-	shadows             int32
-	debugLights         int
+	shadows             uint32
+	debugLights         uint32
 	handler             *Handler
 	cal                 *model.Calibration
 	metrics             *metrics.Map
@@ -450,9 +450,9 @@ func (s *Main) compileZPrepassProgram(dst *zPrepassProgram, progName, vertID str
 }
 
 // Prepare configures the rendering pipeline, updates buffer data, and manages double buffering for rendering operations.
-func (s *Main) Prepare(vPtr unsafe.Pointer, vSize int, vCount int32, iPtr unsafe.Pointer, iSize int, iCount int32) {
-	s.PrepareFrame(vPtr, vSize, 0, iPtr, iSize, 0, 0, 0)
-}
+//func (s *Main) Prepare(vPtr unsafe.Pointer, vSize int, vCount int32, iPtr unsafe.Pointer, iSize int, iCount int32) {
+//	s.PrepareFrame(vPtr, vSize, 0, iPtr, iSize, 0, 0, 0)
+//}
 
 // PrepareFrame uploads vertices and indices into the active double-buffered VAO/VBO/EBO, skipping unchanged static prefixes or identical frames.
 func (s *Main) PrepareFrame(vPtr unsafe.Pointer, vSize int, staticVertBytes int, iPtr unsafe.Pointer, iSize int, staticIdxBytes int, staticGen uint64, frameGen uint64) {
@@ -523,46 +523,10 @@ func (s *Main) PrepareFrame(vPtr unsafe.Pointer, vSize int, staticVertBytes int,
 	s.ctx.BindVertexArray(0)
 }
 
-func (s *Main) packShadowLightsUBO() int32 {
-	if s.shadowLightsMetrics == nil || s.metrics == nil {
-		return 0
-	}
-	numShadowLights := int(s.shadowLightsMetrics.GetLightCount())
-	if numShadowLights > metrics.ShadowLightsCount {
-		numShadowLights = metrics.ShadowLightsCount
-	}
-	buf := s.shadowLightsBuf
-	for i := 0; i < numShadowLights; i++ {
-		l, lMatrix := s.shadowLightsMetrics.GetLight(i)
-		vx, vy, vz := s.metrics.TransformPointToView(l.X, l.Y, l.Z)
-		dvx, dvy, dvz := s.metrics.TransformDirectionNormalizedToView(l.DirX, l.DirY, l.DirZ)
-		effRadiusSq, invScale := metrics.ComputeLightAttenuation(l.Intensity, l.Falloff)
-		base := i * shadowLightEntryWords
-		buf[base] = math.Float32bits(vx)
-		buf[base+1] = math.Float32bits(vy)
-		buf[base+2] = math.Float32bits(vz)
-		buf[base+3] = math.Float32bits(l.Intensity)
-		buf[base+4] = math.Float32bits(dvx)
-		buf[base+5] = math.Float32bits(dvy)
-		buf[base+6] = math.Float32bits(dvz)
-		buf[base+7] = math.Float32bits(l.Falloff)
-		buf[base+8] = math.Float32bits(l.R)
-		buf[base+9] = math.Float32bits(l.G)
-		buf[base+10] = math.Float32bits(l.B)
-		buf[base+11] = math.Float32bits(l.Kind)
-		buf[base+12] = math.Float32bits(l.OuterCutOff)
-		buf[base+13] = math.Float32bits(l.CutOff)
-		buf[base+14] = math.Float32bits(effRadiusSq)
-		buf[base+15] = math.Float32bits(invScale)
-		copy(buf[base+16:base+32], unsafe.Slice((*uint32)(unsafe.Pointer(lMatrix)), 16))
-	}
-	return int32(numShadowLights)
-}
-
-// uploadPerFrameUBOs fills and uploads per-frame uniform buffers for camera, lighting, fog, and shadow state.
-func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX, flashY, flashSensitivity float32, clusterNear, clusterLogScale float32, numGlobalLights int32) {
+// uploadUBOs fills and uploads per-frame uniform buffers for camera, lighting, fog, and shadow state.
+func (s *Main) uploadUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX, flashY, flashSensitivity float32, clusterNear, clusterLogScale float32, numGlobalLights uint32) {
 	s.ensureUBOBuffers()
-	numShadowLights := s.packShadowLightsUBO()
+	numShadowLights := s.uboPackShadowLight()
 	buf := s.perFrameBuf
 
 	var viewPtr, invViewPtr, projPtr, roomSpacePtr, flashSpacePtr *float32
@@ -581,7 +545,7 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 	copy(buf[pfOffRoomSpace:pfOffRoomSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(roomSpacePtr)), 16))
 	copy(buf[pfOffFlashSpace:pfOffFlashSpace+16], unsafe.Slice((*uint32)(unsafe.Pointer(flashSpacePtr)), 16))
 
-	sunEnabled := int32(0)
+	sunEnabled := uint32(0)
 	if s.sunCSM != nil && s.sunCSM.IsEnabled() {
 		sunEnabled = 1
 		for c := range metrics.SunCascadeCount {
@@ -623,7 +587,7 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 	buf[pfOffLightingParams+2] = math.Float32bits(s.envMaxLod)
 	buf[pfOffLightingParams+3] = math.Float32bits(clusterNear)
 
-	enableFlash := int32(0)
+	enableFlash := uint32(0)
 	var flashIntensity float32
 	if s.flash != nil {
 		flashIntensity = float32(s.flash.GetIntensity())
@@ -631,7 +595,6 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 	if flashIntensity > 0.001 && s.flashlightMetrics != nil {
 		enableFlash = 1
 		posX, posY, posZ, dirX, dirY, dirZ := s.flashlightMetrics.Resolve(flashX, flashY, flashSensitivity)
-
 		buf[pfOffFlashPosInt+0] = math.Float32bits(posX)
 		buf[pfOffFlashPosInt+1] = math.Float32bits(posY)
 		buf[pfOffFlashPosInt+2] = math.Float32bits(posZ)
@@ -658,30 +621,26 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 		buf[pfOffFlashConeCluster+2] = math.Float32bits(clusterLogScale)
 		buf[pfOffFlashConeCluster+3] = 0
 	}
-	fogEnabled := int32(0)
+	fogEnabled := uint32(0)
 	if s.atmosphereFog != nil {
 		if s.atmosphereFog.IsEnabled() {
 			fogEnabled = 1
 			fogCol, fogSunCol, fogParams, fogHeight := s.atmosphereFog.GetShaderParams()
-			copy(buf[pfOffFogColor:pfOffFogColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogCol[0])), 4))
-			copy(buf[pfOffFogSunColor:pfOffFogSunColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogSunCol[0])), 4))
-			copy(buf[pfOffFogParams:pfOffFogParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogParams[0])), 4))
-			copy(buf[pfOffFogHeightParams:pfOffFogHeightParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(&fogHeight[0])), 4))
+			copy(buf[pfOffFogColor:pfOffFogColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogCol)), 4))
+			copy(buf[pfOffFogSunColor:pfOffFogSunColor+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogSunCol)), 4))
+			copy(buf[pfOffFogParams:pfOffFogParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogParams)), 4))
+			copy(buf[pfOffFogHeightParams:pfOffFogHeightParams+4], unsafe.Slice((*uint32)(unsafe.Pointer(fogHeight)), 4))
 		}
 	}
 
-	buf[pfOffFlags+0] = uint32(s.shadows)
-	buf[pfOffFlags+1] = uint32(s.debugLights)
-	buf[pfOffFlags+2] = uint32(enableFlash)
-	buf[pfOffFlags+3] = uint32(numShadowLights)
-
+	buf[pfOffFlags+0] = s.shadows
+	buf[pfOffFlags+1] = s.debugLights
+	buf[pfOffFlags+2] = enableFlash
+	buf[pfOffFlags+3] = numShadowLights
 	buf[pfOffCounts+0] = uint32(s.lights.GetActiveLightsCount())
-	buf[pfOffCounts+1] = uint32(numGlobalLights)
-	buf[pfOffCounts+2] = uint32(sunEnabled)
-	buf[pfOffCounts+3] = uint32(fogEnabled)
-
-	//writeVec4Ints(buf, pfOffFlags, s.shadows, int32(s.debugLights), enableFlash, numShadowLights)
-	//writeVec4Ints(buf, pfOffCounts, s.lights.GetActiveLightsCount(), numGlobalLights, sunEnabled, fogEnabled)
+	buf[pfOffCounts+1] = numGlobalLights
+	buf[pfOffCounts+2] = sunEnabled
+	buf[pfOffCounts+3] = fogEnabled
 
 	if ubo := s.uboPerFrame[s.frameIdx]; ubo != 0 {
 		s.ctx.BindBuffer(api.UNIFORM_BUFFER, ubo)
@@ -703,13 +662,41 @@ func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient
 	s.perFrameFlashSens = flashSensitivity
 }
 
-// bindZPrepassProgram activates the z-prepass program, binds per-frame uniforms, and sets streaming instance mode.
-func (s *Main) bindZPrepassProgram(zp *zPrepassProgram) {
-	s.ctx.UseProgram(zp.prg)
-	s.ctx.BindBufferBase(api.UNIFORM_BUFFER, uboBindingPerFrame, s.uboPerFrame[s.frameIdx])
-	if zp.locInstanceMode >= 0 {
-		s.ctx.Uniform1i(zp.locInstanceMode, buffers.InstanceModeStreaming)
+// uboPackShadowLight packs shadow light data into the uniform buffer layout and returns the number of packed lights.
+func (s *Main) uboPackShadowLight() uint32 {
+	if s.shadowLightsMetrics == nil || s.metrics == nil {
+		return 0
 	}
+	numShadowLights := s.shadowLightsMetrics.GetLightCount()
+	if numShadowLights > metrics.ShadowLightsCount {
+		numShadowLights = metrics.ShadowLightsCount
+	}
+	buf := s.shadowLightsBuf
+	for i := 0; i < int(numShadowLights); i++ {
+		l, lMatrix := s.shadowLightsMetrics.GetLight(int(i))
+		vx, vy, vz := s.metrics.TransformPointToView(l.X, l.Y, l.Z)
+		dvx, dvy, dvz := s.metrics.TransformDirectionNormalizedToView(l.DirX, l.DirY, l.DirZ)
+		effRadiusSq, invScale := metrics.ComputeLightAttenuation(l.Intensity, l.Falloff)
+		base := i * shadowLightEntryWords
+		buf[base] = math.Float32bits(vx)
+		buf[base+1] = math.Float32bits(vy)
+		buf[base+2] = math.Float32bits(vz)
+		buf[base+3] = math.Float32bits(l.Intensity)
+		buf[base+4] = math.Float32bits(dvx)
+		buf[base+5] = math.Float32bits(dvy)
+		buf[base+6] = math.Float32bits(dvz)
+		buf[base+7] = math.Float32bits(l.Falloff)
+		buf[base+8] = math.Float32bits(l.R)
+		buf[base+9] = math.Float32bits(l.G)
+		buf[base+10] = math.Float32bits(l.B)
+		buf[base+11] = math.Float32bits(l.Kind)
+		buf[base+12] = math.Float32bits(l.OuterCutOff)
+		buf[base+13] = math.Float32bits(l.CutOff)
+		buf[base+14] = math.Float32bits(effRadiusSq)
+		buf[base+15] = math.Float32bits(invScale)
+		copy(buf[base+16:base+32], unsafe.Slice((*uint32)(unsafe.Pointer(lMatrix)), 16))
+	}
+	return numShadowLights
 }
 
 // bindForwardPass activates the forward pass program and binds required uniform buffers.
@@ -746,12 +733,12 @@ func (s *Main) Render(dc *draws.DrawCommandsRender, ambient float32, flashX, fla
 	}
 
 	clusterTex, clusterNear, clusterLogScale, numGlobalLights := s.lights.PrepareClusters()
-	s.uploadPerFrameUBOs(tick, fbW, fbH, interval, ambient, flashX, flashY, flashSensitivity, clusterNear, clusterLogScale, numGlobalLights)
+	s.uploadUBOs(tick, fbW, fbH, interval, ambient, flashX, flashY, flashSensitivity, clusterNear, clusterLogScale, numGlobalLights)
 
 	streamVAO := s.mainVAO[s.frameIdx]
 	s.ctx.BindVertexArray(streamVAO)
 
-	// Pass 1: Z-Prepass populates front-most depth before running heavy lighting/shadows.
+	//Z-Prepass populates front-most depth before running heavy lighting/shadows.
 	if dc.HasSolidPrepass() || dc.HasCutoutPrepass() {
 		s.ctx.ColorMask(false, false, false, false)
 		s.ctx.DepthMask(true)
@@ -760,12 +747,20 @@ func (s *Main) Render(dc *draws.DrawCommandsRender, ambient float32, flashX, fla
 		s.ctx.Disable(api.POLYGON_OFFSET_FILL)
 
 		if dc.HasSolidPrepass() {
-			s.bindZPrepassProgram(&s.zPrepassSolid)
+			s.ctx.UseProgram(s.zPrepassSolid.prg)
+			s.ctx.BindBufferBase(api.UNIFORM_BUFFER, uboBindingPerFrame, s.uboPerFrame[s.frameIdx])
+			if s.zPrepassSolid.locInstanceMode >= 0 {
+				s.ctx.Uniform1i(s.zPrepassSolid.locInstanceMode, buffers.InstanceModeStreaming)
+			}
 			dc.SetPassState(streamVAO, s.zPrepassSolid.locInstanceMode)
 			dc.RenderPrepass(false)
 		}
 		if dc.HasCutoutPrepass() {
-			s.bindZPrepassProgram(&s.zPrepassCutout)
+			s.ctx.UseProgram(s.zPrepassCutout.prg)
+			s.ctx.BindBufferBase(api.UNIFORM_BUFFER, uboBindingPerFrame, s.uboPerFrame[s.frameIdx])
+			if s.zPrepassCutout.locInstanceMode >= 0 {
+				s.ctx.Uniform1i(s.zPrepassCutout.locInstanceMode, buffers.InstanceModeStreaming)
+			}
 			dc.SetPassState(streamVAO, s.zPrepassCutout.locInstanceMode)
 			dc.RenderPrepass(true)
 		}
@@ -805,7 +800,7 @@ func (s *Main) Render(dc *draws.DrawCommandsRender, ambient float32, flashX, fla
 		s.ctx.BindTexture(api.TEXTURE_2D, clusterTex)
 	}
 
-	// Pass 2a: Solid geometry (no discard -> hardware Early-Z enabled; DepthFunc(EQUAL) on prepassed batches)
+	// Solid geometry (no discard -> hardware Early-Z enabled; DepthFunc(EQUAL) on prepassed batches)
 	if dc.HasSolid() {
 		s.bindForwardPass(&s.solidPrg, enableSSAO)
 		dc.SetPassState(streamVAO, s.solidPrg.table[MainLocInstanceMode])
@@ -813,7 +808,7 @@ func (s *Main) Render(dc *draws.DrawCommandsRender, ambient float32, flashX, fla
 		dc.RenderShade(false)
 	}
 
-	// Pass 2b: Alpha-cutout geometry (discard enabled; Alpha-to-Coverage only when MSAA > 0)
+	// Alpha-cutout geometry (discard enabled; Alpha-to-Coverage only when MSAA > 0)
 	if dc.HasCutout() {
 		s.bindForwardPass(&s.cutoutPrg, enableSSAO)
 		dc.SetPassState(streamVAO, s.cutoutPrg.table[MainLocInstanceMode])
@@ -853,8 +848,8 @@ func (s *Main) RenderTransparent(dc *draws.DrawCommandsRender, ambient float32, 
 	interval := float32(tick) * 0.05
 
 	clusterTex, clusterNear, clusterLogScale, numGlobalLights := s.lights.PrepareClusters()
-	if s.needsPerFrameUpload(tick, ambient, flashX, flashY, flashSensitivity) {
-		s.uploadPerFrameUBOs(tick, fbW, fbH, interval, ambient, flashX, flashY, flashSensitivity, clusterNear, clusterLogScale, numGlobalLights)
+	if s.uploadRequired(tick, ambient, flashX, flashY, flashSensitivity) {
+		s.uploadUBOs(tick, fbW, fbH, interval, ambient, flashX, flashY, flashSensitivity, clusterNear, clusterLogScale, numGlobalLights)
 	}
 
 	var ssaoFallback uint32
@@ -907,8 +902,8 @@ func (s *Main) RenderTransparent(dc *draws.DrawCommandsRender, ambient float32, 
 	s.ctx.DepthFunc(api.LESS)
 }
 
-// needsPerFrameUpload reports whether cached per-frame state is missing or differs from the provided values.
-func (s *Main) needsPerFrameUpload(tick uint64, ambient, flashX, flashY, flashSensitivity float32) bool {
+// uploadRequired reports whether cached per-frame state is missing or differs from the provided values.
+func (s *Main) uploadRequired(tick uint64, ambient, flashX, flashY, flashSensitivity float32) bool {
 	return !s.perFrameReady ||
 		s.perFrameTick != tick ||
 		s.perFrameAmbient != ambient ||

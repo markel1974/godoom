@@ -93,7 +93,7 @@ type Lights struct {
 	clusterCells       []uint16
 	clusterNear        float32
 	clusterLogScale    float32
-	globalCount        int32
+	globalCount        uint32
 	clustersReady      bool
 	heap               [maxUBOLights]lightCandidate
 }
@@ -432,7 +432,7 @@ func ClusterID(cx, cy, cz int) int {
 }
 
 // GetClusterState returns the last built clustered forward state and lookup texture ID.
-func (s *Lights) GetClusterState() (tex uint32, near float32, logScale float32, globalCount int32) {
+func (s *Lights) GetClusterState() (tex uint32, near float32, logScale float32, globalCount uint32) {
 	return s.clusterTex, s.clusterNear, s.clusterLogScale, s.globalCount
 }
 
@@ -450,7 +450,7 @@ func (s *Lights) GetClusterPoolEntry(slot int) uint16 {
 }
 
 // PrepareClusters builds the 16x9x16 log-Z clustered forward light grid and uploads it into u_clusterData.
-func (s *Lights) PrepareClusters() (tex uint32, near float32, logScale float32, globalCount int32) {
+func (s *Lights) PrepareClusters() (tex uint32, near float32, logScale float32, globalCount uint32) {
 	if s.activeLights <= 0 {
 		s.globalCount = 0
 		if s.clusterNear < 0.5 {
@@ -515,7 +515,7 @@ func (s *Lights) PrepareClustersWithProjPtr(proj *[16]float32, zNear, zFar float
 	}
 
 	activeCount := 0
-	globalCount := int32(0)
+	globalCount := uint32(0)
 	p0, p5, p8, p9, p11 := proj[0], proj[5], proj[8], proj[9], proj[11]
 	isPersp := math.Abs(float64(p11+1.0)) < 1e-4 && math.Abs(float64(p0)) > 1e-6 && math.Abs(float64(p5)) > 1e-6
 	isSymPersp := isPersp && p8 == 0 && p9 == 0

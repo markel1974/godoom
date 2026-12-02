@@ -259,20 +259,7 @@ func (br *Builder) Setup(res common.IResources, pk4Path string, lev int) (*confi
 	texManager.AddDirect(crosshair.GetTexture())
 	root.AddUIElement(crosshair.Create())
 
-	player := br.createPlayer(playerPos, playerAngle)
-
-	const useThirdPerson = false
-	if useThirdPerson {
-		for _, th := range root.Things {
-			//&& strings.HasPrefix(th.Id, "monster_soldier")
-			if th.Kind == config.ThingEnemyDef && strings.Contains(th.Id, "monster") && th.MultiElement3D != nil {
-				player.Actions = th.Actions
-				player.MultiElement3D = th.MultiElement3D
-				break
-			}
-		}
-	}
-	root.Player = player
+	root.Player = br.createPlayer(root.Things, playerPos, playerAngle)
 
 	return root, nil
 }
@@ -293,7 +280,7 @@ func (br *Builder) ToLightKind(tex, ambient, target string) config.LightKind {
 }
 
 // createPlayer initializes and returns a Player instance with specified position, angle, and predefined configurations.
-func (br *Builder) createPlayer(playerPos geometry.XYZ, playerAngle float64) *config.Player {
+func (br *Builder) createPlayer(things []*config.Thing, playerPos geometry.XYZ, playerAngle float64) *config.Player {
 	player := config.NewConfigPlayer(playerPos, playerAngle, 100, 1200, 20, 60)
 
 	player.GForce = GForce
@@ -316,6 +303,20 @@ func (br *Builder) createPlayer(playerPos geometry.XYZ, playerAngle float64) *co
 	player.Bobbing.IdleAmpY = 0.9  //mod 0.9
 	player.Bobbing.IdleDrift = 3.0 //2.0 - 0.01
 
+	const useThirdPerson = true
+	if useThirdPerson {
+		for _, th := range things {
+			//&& strings.HasPrefix(th.Id, "monster_soldier")
+			if th.Kind == config.ThingEnemyDef {
+				//fmt.Printf("THING: %s\n", th.Id)
+				if strings.Contains(th.Id, "monster_zsec_pistol") && th.MultiElement3D != nil {
+					player.Actions = th.Actions
+					player.MultiElement3D = th.MultiElement3D
+					break
+				}
+			}
+		}
+	}
 	player.Object = common.NewPlayer(player)
 
 	return player

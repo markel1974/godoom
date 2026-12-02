@@ -84,14 +84,14 @@ type zPrepassProgram struct {
 }
 
 func writeMat4Words(dst []uint32, off int, ptr *float32) {
-	if ptr == nil {
-		clear(dst[off : off+16])
-		dst[off+0] = math.Float32bits(1)
-		dst[off+5] = math.Float32bits(1)
-		dst[off+10] = math.Float32bits(1)
-		dst[off+15] = math.Float32bits(1)
-		return
-	}
+	//if ptr == nil {
+	//	clear(dst[off : off+16])
+	//	dst[off+0] = math.Float32bits(1)
+	//	dst[off+5] = math.Float32bits(1)
+	//	dst[off+10] = math.Float32bits(1)
+	//	dst[off+15] = math.Float32bits(1)
+	//	return
+	//}
 	copy(dst[off:off+16], unsafe.Slice((*uint32)(unsafe.Pointer(ptr)), 16))
 }
 
@@ -544,16 +544,6 @@ func (s *Main) packShadowLightsUBO() int32 {
 	return int32(numShadowLights)
 }
 
-// needsPerFrameUpload reports whether cached per-frame state is missing or differs from the provided values.
-func (s *Main) needsPerFrameUpload(tick uint64, ambient, flashX, flashY, flashSensitivity float32) bool {
-	return !s.perFrameReady ||
-		s.perFrameTick != tick ||
-		s.perFrameAmbient != ambient ||
-		s.perFrameFlashX != flashX ||
-		s.perFrameFlashY != flashY ||
-		s.perFrameFlashSens != flashSensitivity
-}
-
 // uploadPerFrameUBOs fills and uploads per-frame uniform buffers for camera, lighting, fog, and shadow state.
 func (s *Main) uploadPerFrameUBOs(tick uint64, fbW, fbH int32, interval, ambient, flashX, flashY, flashSensitivity float32, clusterNear, clusterLogScale float32, numGlobalLights int32) {
 	s.ensureUBOBuffers()
@@ -855,4 +845,14 @@ func (s *Main) RenderTransparent(dc *draws.DrawCommandsRender, ambient float32, 
 	s.ctx.Disable(api.BLEND)
 	s.ctx.DepthMask(true)
 	s.ctx.DepthFunc(api.LESS)
+}
+
+// needsPerFrameUpload reports whether cached per-frame state is missing or differs from the provided values.
+func (s *Main) needsPerFrameUpload(tick uint64, ambient, flashX, flashY, flashSensitivity float32) bool {
+	return !s.perFrameReady ||
+		s.perFrameTick != tick ||
+		s.perFrameAmbient != ambient ||
+		s.perFrameFlashX != flashX ||
+		s.perFrameFlashY != flashY ||
+		s.perFrameFlashSens != flashSensitivity
 }

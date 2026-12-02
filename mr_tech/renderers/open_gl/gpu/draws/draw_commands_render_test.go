@@ -15,17 +15,22 @@ type drawStateCtx struct {
 	nextID       uint32
 	boundVAO     uint32
 	boundProgram uint32
+	vaoLog       []uint32
 	enableLog    []uint32
 	disableLog   []uint32
 	cullFaceLog  []uint32
 	drawStarts   []uintptr
+	multiCounts  []int32
 }
 
 func newDrawStateCtx() *drawStateCtx {
 	return &drawStateCtx{nextID: 1}
 }
 
-func (c *drawStateCtx) BindVertexArray(vao uint32)                             { c.boundVAO = vao }
+func (c *drawStateCtx) BindVertexArray(vao uint32) {
+	c.boundVAO = vao
+	c.vaoLog = append(c.vaoLog, vao)
+}
 func (c *drawStateCtx) BindBuffer(_ uint32, _ uint32)                          {}
 func (c *drawStateCtx) DepthFunc(_ uint32)                                     {}
 func (c *drawStateCtx) DepthMask(_ bool)                                       {}
@@ -57,9 +62,11 @@ func (c *drawStateCtx) allocIDs(n int32, out *uint32) {
 
 func (c *drawStateCtx) DrawElements(_ uint32, _ int32, _ uint32, indices unsafe.Pointer) {
 	c.drawStarts = append(c.drawStarts, uintptr(indices))
+	c.multiCounts = append(c.multiCounts, 1)
 }
 
-func (c *drawStateCtx) MultiDrawElements(_ uint32, _ *int32, _ uint32, _ *unsafe.Pointer, _ int32) {
+func (c *drawStateCtx) MultiDrawElements(_ uint32, _ *int32, _ uint32, _ *unsafe.Pointer, drawcount int32) {
+	c.multiCounts = append(c.multiCounts, drawcount)
 }
 
 func (c *drawStateCtx) DrawElementsInstanced(_ uint32, _ int32, _ uint32, indices unsafe.Pointer, _ int32) {
@@ -211,5 +218,63 @@ func TestPerMaterialCullStateAndShadowDoubleSidedAndTransparentSort(t *testing.T
 	transItems.Clear()
 	if transItems.Len() != 0 || transItems.data[0] != nil {
 		t.Fatalf("expected Clear to reset Len=0 and clear stale entries, got len=%d", transItems.Len())
+	}
+}
+
+func TestCompileOrderedStaticBatchesMinimizesVAOSwitchesCoalescesAndZeroAllocs(t *testing.T) {
+	ctx := newDrawStateCtx()
+	dcr := NewDrawCommandsRender(ctx, "ordered_static_test", false)
+
+	meshA := buffers.NewResidentMesh(ctx)
+	meshA.VAO = 10
+	meshB := buffers.NewResidentMesh(ctx)
+	meshB.VAO = 20
+
+	// Deliberately interleave VAO 10 <-> VAO 20, CullFront <-> CullBack, and scrambled contiguous FirstIndex spans.
+	items := []*DrawItemStatic{
+		{Mesh: meshA, Sub: &buffers.ResidentSubMesh{FirstIndex: 12, IndexCount: 6, DepthWrite: true, CullMode: config.CullFront}},
+		{Mesh: meshB, Sub: &buffers.ResidentSubMesh{FirstIndex: 6, IndexCount: 6, DepthWrite: true, CullMode: config.CullFront}},
+		{Mesh: meshA, Sub: &buffers.ResidentSubMesh{FirstIndex: 0, IndexCount: 6, DepthWrite: true, CullMode: config.CullFront}},
+		{Mesh: meshA, Sub: &buffers.ResidentSubMesh{FirstIndex: 30, IndexCount: 6, DepthWrite: true, PolygonOffset: true, CullMode: config.CullFront}},
+		{Mesh: meshA, Sub: &buffers.ResidentSubMesh{FirstIndex: 24, IndexCount: 6, DepthWrite: true, CullMode: config.CullBack}},
+		{Mesh: meshB, Sub: &buffers.ResidentSubMesh{FirstIndex: 0, IndexCount: 6, DepthWrite: true, CullMode: config.CullFront}},
+		{Mesh: meshA, Sub: &buffers.ResidentSubMesh{FirstIndex: 6, IndexCount: 6, DepthWrite: true, CullMode: config.CullFront}},
+	}
+
+	dcr.Prepare(nil)
+	dcr.SetResidentDraws(items, len(items), nil, 0)
+
+	// Prepass (excludes PolygonOffset item):
+	// VAO 10 has CullFront [0,6,12 -> merged to 1 range of 18!] and CullBack [24 -> 1 range];
+	// VAO 20 has CullFront [0,6 -> merged to 1 range of 12!].
+	ctx.vaoLog = ctx.vaoLog[:0]
+	ctx.multiCounts = ctx.multiCounts[:0]
+	dcr.RenderPrepass(false)
+	if len(ctx.vaoLog) != 2 || ctx.vaoLog[0] != 10 || ctx.vaoLog[1] != 20 {
+		t.Fatalf("expected exactly 2 VAO binds [10, 20] in Prepass, got %v", ctx.vaoLog)
+	}
+	if len(ctx.multiCounts) != 3 || ctx.multiCounts[0] != 1 || ctx.multiCounts[1] != 1 || ctx.multiCounts[2] != 1 {
+		t.Fatalf("expected 3 coalesced DrawElements (1+1+1 ranges) in Prepass, got %v", ctx.multiCounts)
+	}
+
+	// Shade pass (includes PolygonOffset item on VAO 10):
+	// VAO 10 binds once (CullFront [0..18], CullBack [24], PolygonOffset+CullFront [30]);
+	// VAO 20 binds once (CullFront [0..12]).
+	ctx.vaoLog = ctx.vaoLog[:0]
+	ctx.multiCounts = ctx.multiCounts[:0]
+	dcr.RenderShade(false)
+	if len(ctx.vaoLog) != 2 || ctx.vaoLog[0] != 10 || ctx.vaoLog[1] != 20 {
+		t.Fatalf("expected exactly 2 VAO binds [10, 20] in RenderShade, got %v", ctx.vaoLog)
+	}
+	if len(ctx.multiCounts) != 4 {
+		t.Fatalf("expected 4 coalesced draws in RenderShade, got %v", ctx.multiCounts)
+	}
+
+	allocs := testing.AllocsPerRun(50, func() {
+		dcr.Prepare(nil)
+		dcr.SetResidentDraws(items, len(items), nil, 0)
+	})
+	if allocs != 0 {
+		t.Fatalf("expected 0 heap allocations in SetResidentDraws, got %.2f", allocs)
 	}
 }

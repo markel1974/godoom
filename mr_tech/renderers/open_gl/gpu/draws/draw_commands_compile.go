@@ -39,14 +39,25 @@ func (w *DrawCommandsRender) classifySubMesh(sub *buffers.ResidentSubMesh) {
 	}
 }
 
+func (w *DrawCommandsRender) ensureStaticScratch() {
+	if len(w.staticScratch) < w.staticLen {
+		w.staticScratch = make([]*DrawItemStatic, max(len(w.staticScratch)*2, w.staticLen))
+	}
+}
+
+func (w *DrawCommandsRender) staticDepthWrite(sub *buffers.ResidentSubMesh) int {
+	if !w.isAdditive && sub.DepthWrite {
+		return 1
+	}
+	return 0
+}
+
 func (w *DrawCommandsRender) compileShadowStaticBatches(cutout bool, dst *[]*DrawBatchStaticMulti, dstLen *int) {
 	*dstLen = 0
 	if w.staticLen == 0 {
 		return
 	}
-	if len(w.staticScratch) < w.staticLen {
-		w.staticScratch = make([]*DrawItemStatic, max(len(w.staticScratch)*2, w.staticLen))
-	}
+	w.ensureStaticScratch()
 	n := 0
 	for i := 0; i < w.staticLen; i++ {
 		item := w.staticItems[i]
@@ -65,14 +76,8 @@ func (w *DrawCommandsRender) compileShadowStaticBatches(cutout bool, dst *[]*Dra
 			if a.Mesh.VAO != b.Mesh.VAO {
 				return cmp.Compare(a.Mesh.VAO, b.Mesh.VAO)
 			}
-			dwa := 0
-			if !w.isAdditive && a.Sub.DepthWrite {
-				dwa = 1
-			}
-			dwb := 0
-			if !w.isAdditive && b.Sub.DepthWrite {
-				dwb = 1
-			}
+			dwa := w.staticDepthWrite(a.Sub)
+			dwb := w.staticDepthWrite(b.Sub)
 			if dwa != dwb {
 				// Draw DepthWrite=1 first so Depth.Render's initial DepthMask(true) avoids redundant toggles.
 				return cmp.Compare(dwb, dwa)
@@ -86,10 +91,7 @@ func (w *DrawCommandsRender) compileShadowStaticBatches(cutout bool, dst *[]*Dra
 	for i := 0; i < n; i++ {
 		item := scratch[i]
 		sub := item.Sub
-		dw := 0
-		if !w.isAdditive && sub.DepthWrite {
-			dw = 1
-		}
+		dw := w.staticDepthWrite(sub)
 		if curBatch == nil || item.Mesh.VAO != curVAO || dw != curDW {
 			curVAO = item.Mesh.VAO
 			curDW = dw
@@ -105,11 +107,8 @@ func (w *DrawCommandsRender) compileOrderedStaticBatches(cutoutFilter int, prepa
 	if w.staticLen == 0 {
 		return
 	}
-	var curBatch *DrawBatchStaticMulti
-	curVAO := uint32(0)
-	curDW := -1
-	curPO := -1
-	curCull := -1
+	w.ensureStaticScratch()
+	n := 0
 	for i := 0; i < w.staticLen; i++ {
 		item := w.staticItems[i]
 		sub := item.Sub
@@ -122,10 +121,55 @@ func (w *DrawCommandsRender) compileOrderedStaticBatches(cutoutFilter int, prepa
 		if prepassOnly && (!sub.DepthWrite || sub.PolygonOffset) {
 			continue
 		}
-		dw := 0
-		if !w.isAdditive && sub.DepthWrite {
-			dw = 1
-		}
+		w.staticScratch[n] = item
+		n++
+	}
+	if n == 0 {
+		return
+	}
+	scratch := w.staticScratch[:n]
+	if n > 1 {
+		slices.SortFunc(scratch, func(a, b *DrawItemStatic) int {
+			if a.Mesh.VAO != b.Mesh.VAO {
+				return cmp.Compare(a.Mesh.VAO, b.Mesh.VAO)
+			}
+			dwa := w.staticDepthWrite(a.Sub)
+			dwb := w.staticDepthWrite(b.Sub)
+			if dwa != dwb {
+				return cmp.Compare(dwb, dwa)
+			}
+			poa := 0
+			if a.Sub.PolygonOffset {
+				poa = 1
+			}
+			pob := 0
+			if b.Sub.PolygonOffset {
+				pob = 1
+			}
+			if poa != pob {
+				return cmp.Compare(poa, pob)
+			}
+			if a.Sub.CullMode != b.Sub.CullMode {
+				return cmp.Compare(a.Sub.CullMode, b.Sub.CullMode)
+			}
+			if a.Sub.HasCutout != b.Sub.HasCutout {
+				if !a.Sub.HasCutout {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(a.Sub.FirstIndex, b.Sub.FirstIndex)
+		})
+	}
+	var curBatch *DrawBatchStaticMulti
+	curVAO := uint32(0)
+	curDW := -1
+	curPO := -1
+	curCull := -1
+	for i := 0; i < n; i++ {
+		item := scratch[i]
+		sub := item.Sub
+		dw := w.staticDepthWrite(sub)
 		po := 0
 		if sub.PolygonOffset {
 			po = 1

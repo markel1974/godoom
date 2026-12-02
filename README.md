@@ -4,7 +4,7 @@
 
 🎮 **[Play Live in Browser on itch.io (WebAssembly / WebGL2)](https://itch.io)**
 
-Can a 3D game be reverse-engineered, without infringing copyright, understood as a source representation, and transformed into a sufficiently general Intermediate Representation (IR) that allows it to execute on a runtime for which it was never designed?
+Can a 3D game be reverse-engineered, without infringing copyright, understood as a source representation, and transformed into a sufficiently general Intermediate Representation that allows it to execute on a runtime for which it was never designed?
 
 `mr_tech` is an experimental attempt to answer this question.
 
@@ -54,26 +54,26 @@ The engine operates on a compiler-like pipeline, strictly decoupling asset inges
 
 ### Physics & Spatial Partitioning (`mr_tech/physics`)
 Built entirely from scratch on the Go standard library with **zero heap allocations per frame** (`testing.AllocsPerRun == 0`):
-* **Dynamic SAH AABB Tree (`aabb`):** Slab-allocated BVH with fat margins, lock-free concurrent read queries, multi-frustum bitmask traversal (`QueryFrustumsMask`), and linear + angular Conservative Advancement CCD.
-* **Cage-Based Deterministic Parallelism (`collisions`):** Each entity owns an isolated sensory/topological `Cage` that caches local static faces, filters concave/coplanar internal edges (`activeEdges`) to eliminate ghost collisions, and isolates per-goroutine contact acquisition before deterministic ID-ordered merging in `Coordinator`.
-* **6-DoF Rigid-Body Dynamics (`rigid_body`):** Full 3×3 world-space inertia tensors (`R^T * I * R`), energy-preserving midpoint gyroscopic integration, PGS unilateral contact/friction solver with warm-starting, and island sleeping (`CradleCache`).
-* **Articulated Dynamics, Ragdolls & Dismemberment (`articulated_dynamics`):** Hierarchical tag-driven skeletons (`Links` + `TagAxis`) transition in-place into 6-DoF PGS ragdoll constraints upon fatal impact, supporting per-joint stress accumulation and physical limb severing.
-* **Raycast Vehicle Dynamics (`vehicle`):** Multi-wheel suspension with asymmetric bump/rebound damping, anti-roll bars, combined longitudinal/lateral Coulomb friction circle, and aerodynamic downforce.
+* **Dynamic SAH AABB Tree:** Slab-allocated BVH with fat margins, lock-free concurrent read queries, multi-frustum bitmask traversal, and linear + angular Conservative Advancement CCD.
+* **Cage-Based Deterministic Parallelism :** Each entity owns an isolated sensory/topological `Cage` that caches local static faces, filters concave/coplanar internal edges to eliminate ghost collisions, and isolates per-goroutine contact acquisition before deterministic ID-ordered merging.
+* **6-DoF Rigid-Body Dynamics:** Full 3×3 world-space inertia tensors, energy-preserving midpoint gyroscopic integration, PGS unilateral contact/friction solver with warm-starting, and island sleeping (`CradleCache`).
+* **Articulated Dynamics, Ragdolls & Dismemberment:** Hierarchical tag-driven skeletons transition in-place into 6-DoF PGS ragdoll constraints upon fatal impact, supporting per-joint stress accumulation and physical limb severing.
+* **Raycast Vehicle Dynamics:** Multi-wheel suspension with asymmetric bump/rebound damping, anti-roll bars, combined longitudinal/lateral Coulomb friction circle, and aerodynamic downforce.
 
-### Real-Time Deformable World (`mr_tech/model/volumes`)
+### Real-Time Deformable World
 The engine discards static world geometry in favor of a **universal, real-time deformable physical world**:
 * **Unified Deformability:** Static world architecture, dynamic doors/platforms, and animated 3D characters share the same `Volume` / `Faces` representation.
 * **Conformal Adaptive Tessellation:** Ballistic and physical impacts locally subdivide triangles around the crater without creating T-junctions, incrementally updating the AABB tree, active collision edges, vertex normals/tangents, mass properties, and GPU mesh hashes.
 
 ### Entity System (Composition over Inheritance)
 Entities are built using idiomatic Go composition, decoupling gameplay behavior from physics and rendering:
-* **Polymorphic Core:** A central `IThing` interface and `things.Base` struct encapsulate kinematics, hitscan raycasting with ray-shrinking, mesh deformation, and spatial synchronization.
-* **Specialized Behaviors:** `Player` (supporting both **1st-person** and **3rd-person** modes across any loaded game), `Enemy`, `Door` / `Platform`, `Item`, `Weapon`, `Teleport`, and `Detached` ragdoll segments extend `Base` cleanly.
+* **Polymorphic Core:** A central `IThing` interface encapsulate kinematics, hitscan raycasting with ray-shrinking, mesh deformation, and spatial synchronization.
+* **Specialized Behaviors:** `Player` (supporting both **1st-person** and **3rd-person** modes across any loaded game), `Enemy`, `Door`, `Platform`, `Item`, `Weapon`, `Teleport` etc. segments extend cleanly.
 
-### Rendering Plugins (`renderers/open_gl`)
+### Rendering Plugins
 Headless simulation state is consumed via read-only spatial queries and monotonic epoch hashes by portable rendering backends:
-* **Desktop OpenGL 3.3 Core & WebGL2 (WASM):** Triple-buffered streaming VBO/EBO/UBO/cluster-texture ring buffers with buffer orphaning, `MultiDrawElements` batching (including `WEBGL_multi_draw`), and LRU template frame caching.
-* **Modern Forward+ Pipeline:** Z-Prepass + Early-Z, Clustered Forward Lighting (`16×9×16` log-Z grid), 4-Cascade Sun CSM with atmospheric horizon fog, Dirty-Tile Dynamic Shadow Atlas, Half-Res SSAO, selective MSAA liquid refraction, and Karis-average pyramidal Bloom.
+* **Desktop OpenGL 3.3 Core & WebGL2 (WASM):** Triple-buffered streaming VBO/EBO/UBO/cluster-texture ring buffers with buffer orphaning, `MultiDrawElements` batching, and LRU template frame caching.
+* **Modern Forward+ Pipeline:** Z-Prepass + Early-Z, Clustered Forward Lighting, 4-Cascade Sun CSM with atmospheric horizon fog, Dirty-Tile Dynamic Shadow Atlas, Half-Res SSAO, selective MSAA liquid refraction, and Karis-average pyramidal Bloom.
 
 ---
 

@@ -191,7 +191,7 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 		broadphaseQueries.Add(1)
 		cage.AddFace(floor, nil)
 		cage.AddFace(wall, nil)
-		cage.CachePendingStaticFaces(cage.GetAABB())
+		cage.StaticFaceCachePending(cage.GetAABB())
 		cage.Commit(nil)
 		if cage == cA && cage.CanAcquireDynamic(cB) {
 			cage.AddFace(topBotFace, botTopFace)
@@ -203,16 +203,16 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 		for pass := 0; pass < 3; pass++ {
 			moved := false
 			ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.BeginStaticClamp()
-			if !cage.HasStaticFaceCache(lAABB) {
+			if !cage.StaticFaceHasCache(lAABB) {
 				if cage == cA {
 					clampStaticQueriesA++
 				} else {
 					clampStaticQueriesB++
 				}
-				oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.BeginPaddedStaticFaceQuery(lAABB)
-				cage.AddCachedStaticFace(floor)
-				cage.AddCachedStaticFace(wall)
-				cage.EndPaddedStaticFaceQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
+				oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.StaticFaceBeginPaddedQuery(lAABB)
+				cage.StaticFaceAddCached(floor)
+				cage.StaticFaceAddCached(wall)
+				cage.StaticFaceEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
 			}
 			if solver.ClampCachedStaticFaces(lAABB) {
 				moved = true
@@ -252,7 +252,7 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 	soleQueryFn := func(cage *Cage, _ WakeRunningFn) {
 		cage.AddFace(floor, nil)
 		cage.AddFace(wall, nil)
-		cage.CachePendingStaticFaces(cage.GetAABB())
+		cage.StaticFaceCachePending(cage.GetAABB())
 		cage.Commit(nil)
 	}
 	soleClampFn := func(cage *Cage) {
@@ -260,12 +260,12 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 		for pass := 0; pass < 3; pass++ {
 			moved := false
 			ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.BeginStaticClamp()
-			if !cage.HasStaticFaceCache(lAABB) {
+			if !cage.StaticFaceHasCache(lAABB) {
 				soleClampQueries++
-				oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.BeginPaddedStaticFaceQuery(lAABB)
-				cage.AddCachedStaticFace(floor)
-				cage.AddCachedStaticFace(wall)
-				cage.EndPaddedStaticFaceQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
+				oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.StaticFaceBeginPaddedQuery(lAABB)
+				cage.StaticFaceAddCached(floor)
+				cage.StaticFaceAddCached(wall)
+				cage.StaticFaceEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
 			}
 			if solver.ClampCachedStaticFaces(lAABB) {
 				moved = true
@@ -347,7 +347,7 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 		for _, f := range faces {
 			cage.AddFace(f, nil)
 		}
-		cage.CachePendingStaticFaces(cage.GetAABB())
+		cage.StaticFaceCachePending(cage.GetAABB())
 		cage.Commit(nil)
 	}
 	clampFn := func(cage *Cage) {
@@ -519,7 +519,7 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 		convexQuery := func(cage *Cage, _ WakeRunningFn) {
 			cage.AddFace(ridgeL, nil)
 			cage.AddFace(ridgeR, nil)
-			cage.CachePendingStaticFaces(cage.GetAABB())
+			cage.StaticFaceCachePending(cage.GetAABB())
 			cage.Commit(nil)
 		}
 		convexClamp := func(cage *Cage) {
@@ -546,7 +546,7 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 			for _, f := range cornerFaces {
 				cage.AddFace(f, nil)
 			}
-			cage.CachePendingStaticFaces(cage.GetAABB())
+			cage.StaticFaceCachePending(cage.GetAABB())
 			cage.Commit(nil)
 		}
 		cCorner := func(cage *Cage) {

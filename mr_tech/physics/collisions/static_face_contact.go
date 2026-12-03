@@ -179,7 +179,7 @@ func (fc *StaticFaceContact) Commit(s *Cage, lAABB *aabb.AABB) {
 			}
 		}
 
-		s.addStaticTriangleManifold(rFace, fc, iMode)
+		s.staticFaceAddTriangleManifold(fc, rFace, iMode)
 
 		if fc.bucket == BucketFloor {
 			s.hasFloor = true
@@ -351,6 +351,17 @@ func (fc *StaticFaceContact) HasStaticFaceCache(lAABB *aabb.AABB) bool {
 	return minX >= fc.cacheMinX && maxX <= fc.cacheMaxX &&
 		minY >= fc.cacheMinY && maxY <= fc.cacheMaxY &&
 		minZ >= fc.cacheMinZ && maxZ <= fc.cacheMaxZ
+}
+
+// clampWallShouldSkip reports whether a wall contact should be ignored as stepable or ground-adjacent.
+func (fc *StaticFaceContact) clampWallShouldSkip(curBaseZ, preBaseZ, maxStep, dZ float64) bool {
+	if fc.wallTopLip {
+		return true
+	}
+	if fc.maxZ <= curBaseZ+satFilterEpsilon && preBaseZ+maxStep >= fc.maxZ-satFilterEpsilon {
+		return true
+	}
+	return preBaseZ >= fc.maxZ-satFilterEpsilon && dZ < -satFilterEpsilon && fc.maxZ-curBaseZ <= floorGroundTolerance
 }
 
 // nextGrowCap returns the next buffer capacity, doubling cur while honoring initialCap as a minimum.

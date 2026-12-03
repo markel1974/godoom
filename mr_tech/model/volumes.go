@@ -102,13 +102,13 @@ func (s *Volumes) Query(targetObj aabb.IObject) []*volumes.Volume {
 // populating both tight contact faces for Commit and the expanded static face cache for positional clamping.
 func (s *Volumes) QueryCollisionCage(cage *collisions.Cage, maxOverlaps int) {
 	lAABB := cage.GetAABB()
-	oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.BeginPaddedStaticFaceQuery(lAABB)
+	oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.StaticFaceBeginPaddedQuery(lAABB)
 	counter := 0
 	s.tree.QueryOverlaps(cage, func(object aabb.IObject) bool {
 		vol := object.(*volumes.Volume)
 		vol.QueryOverlaps(cage, func(otherEnt aabb.IObject) bool {
 			rFace := otherEnt.(*volumes.Face)
-			cage.AddCachedStaticFace(rFace)
+			cage.StaticFaceAddCached(rFace)
 			if counter <= maxOverlaps {
 				fMinX, fMinY, fMinZ, fMaxX, fMaxY, fMaxZ := rFace.GetAABB().GetMinMax()
 				if fMaxX >= oMinX && fMinX <= oMaxX && fMaxY >= oMinY && fMinY <= oMaxY && fMaxZ >= oMinZ && fMinZ <= oMaxZ {
@@ -120,22 +120,22 @@ func (s *Volumes) QueryCollisionCage(cage *collisions.Cage, maxOverlaps int) {
 		})
 		return false
 	})
-	cage.EndPaddedStaticFaceQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
+	cage.StaticFaceEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
 	cage.Commit(nil)
 }
 
 // populateStaticFaceCache queries solid world faces overlapping a temporarily padded clamp AABB into cage's static cache.
 func (s *Volumes) populateStaticFaceCache(cage *collisions.Cage, lAABB *aabb.AABB) {
-	oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.BeginPaddedStaticFaceQuery(lAABB)
+	oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.StaticFaceBeginPaddedQuery(lAABB)
 	s.tree.QueryOverlaps(cage, func(object aabb.IObject) bool {
 		vol := object.(*volumes.Volume)
 		vol.QueryOverlaps(cage, func(otherEnt aabb.IObject) bool {
-			cage.AddCachedStaticFace(otherEnt.(*volumes.Face))
+			cage.StaticFaceAddCached(otherEnt.(*volumes.Face))
 			return false
 		})
 		return false
 	})
-	cage.EndPaddedStaticFaceQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
+	cage.StaticFaceEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
 }
 
 // ClampStaticCage projects any entity moved or pushed during the step strictly outside solid world faces.
@@ -147,7 +147,7 @@ func (s *Volumes) ClampStaticCage(cage *collisions.Cage) {
 		moved := false
 		origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, lAABB := cage.BeginStaticClamp()
 
-		if !cage.HasStaticFaceCache(lAABB) {
+		if !cage.StaticFaceHasCache(lAABB) {
 			s.populateStaticFaceCache(cage, lAABB)
 		}
 		if solver.ClampCachedStaticFaces(lAABB) {

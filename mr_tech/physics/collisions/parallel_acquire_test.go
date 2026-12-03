@@ -47,7 +47,7 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 		for _, sf := range staticFaces {
 			cage.AddFace(sf, nil)
 		}
-		cage.CachePendingStaticFaces(cage.GetAABB())
+		cage.StaticFaceCachePending(cage.GetAABB())
 		cage.Commit(nil)
 
 		la := cage.GetAABB()
@@ -65,11 +65,11 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 			}
 			cage.AddFace(faces[j], faces[0])
 			if wasSleep {
-				if !cage.WillHitDynamic(rCage) {
+				if !cage.DynamicFacesWillHit(rCage) {
 					cage.DiscardPendingFaces()
 					continue
 				}
-				if cage.ShouldWakeDynamic(rCage) {
+				if cage.DynamicFacesShouldWake(rCage) {
 					wake(solvers[j])
 				}
 			}
@@ -222,7 +222,7 @@ func runPileSimulationWithMode(t *testing.T, fps uint64, nBoxes int, cols int, w
 		for _, sf := range staticFaces {
 			cage.AddFace(sf, nil)
 		}
-		cage.CachePendingStaticFaces(cage.GetAABB())
+		cage.StaticFaceCachePending(cage.GetAABB())
 		cage.Commit(nil)
 		la := cage.GetAABB()
 		lMinX, lMinY, lMinZ, lMaxX, lMaxY, lMaxZ := la.GetMinMax()
@@ -239,11 +239,11 @@ func runPileSimulationWithMode(t *testing.T, fps uint64, nBoxes int, cols int, w
 			}
 			cage.AddFace(faces[j], faces[0])
 			if wasSleep {
-				if !cage.WillHitDynamic(rCage) {
+				if !cage.DynamicFacesWillHit(rCage) {
 					cage.DiscardPendingFaces()
 					continue
 				}
-				if cage.ShouldWakeDynamic(rCage) {
+				if cage.DynamicFacesShouldWake(rCage) {
 					wake(solvers[j])
 				}
 			}
@@ -376,7 +376,7 @@ func TestParallelAcquireMultiWaveWakeCascade(t *testing.T) {
 
 	queryFn := func(cage *Cage, wake WakeRunningFn) {
 		cage.AddFace(floorFace, nil)
-		cage.CachePendingStaticFaces(cage.GetAABB())
+		cage.StaticFaceCachePending(cage.GetAABB())
 		cage.Commit(nil)
 		for j, rSolver := range solvers {
 			rCage := rSolver.GetCage()
@@ -386,11 +386,11 @@ func TestParallelAcquireMultiWaveWakeCascade(t *testing.T) {
 			}
 			cage.AddFace(faces[j], faces[0])
 			if wasSleep {
-				if !cage.WillHitDynamic(rCage) {
+				if !cage.DynamicFacesWillHit(rCage) {
 					cage.DiscardPendingFaces()
 					continue
 				}
-				if cage.ShouldWakeDynamic(rCage) {
+				if cage.DynamicFacesShouldWake(rCage) {
 					wake(rSolver)
 				}
 			}
@@ -604,11 +604,11 @@ func TestParallelAcquireAsymmetricSolidFacesAndCallback(t *testing.T) {
 			}
 			cage.AddFace(pairFace[otherIdx], pairFace[selfIdx])
 			if wasSleep {
-				if !cage.WillHitDynamic(rCage) {
+				if !cage.DynamicFacesWillHit(rCage) {
 					cage.DiscardPendingFaces()
 					return
 				}
-				if cage.ShouldWakeDynamic(rCage) && wake != nil {
+				if cage.DynamicFacesShouldWake(rCage) && wake != nil {
 					wake(pairObj[otherIdx].solver)
 				}
 			}

@@ -71,7 +71,7 @@ The engine discards static world geometry in favor of a **universal, real-time d
 
 ### Entity System (Composition over Inheritance)
 Entities are built using idiomatic Go composition, decoupling gameplay behavior from physics and rendering:
-* **Polymorphic Core:** A central `IThing` interface encapsulate kinematics, hitscan raycasting with ray-shrinking, mesh deformation, and spatial synchronization.
+* **Polymorphic Core:** A central  interface encapsulate kinematics, hitscan raycasting with ray-shrinking, mesh deformation, and spatial synchronization.
 * **Specialized Behaviors:** `Player` (supporting both **1st-person** and **3rd-person** modes across any loaded game), `Enemy`, `Door`, `Platform`, `Item`, `Weapon`, `Teleport` etc. segments extend cleanly.
 
 ### Rendering Plugins

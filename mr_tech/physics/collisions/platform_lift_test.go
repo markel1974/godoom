@@ -171,11 +171,11 @@ func TestKinematicFlushFloorTouchNotificationAndWakeBothOrders(t *testing.T) {
 					wasSleeping := sPlat.IsSleeping()
 					cage.AddFace(fPlat, fActor)
 					if wasSleeping {
-						if !cage.WillHitDynamic(cPlat) {
+						if !cage.DynamicFacesWillHit(cPlat) {
 							cage.DiscardPendingFaces()
 							return
 						}
-						if cage.ShouldWakeDynamic(cPlat) {
+						if cage.DynamicFacesShouldWake(cPlat) {
 							wake(sPlat)
 						}
 					}

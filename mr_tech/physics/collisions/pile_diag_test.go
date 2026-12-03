@@ -68,7 +68,7 @@ func runPileSimulation(t *testing.T, fps uint64, nBoxes int, cols int, wallHalf 
 		for _, sf := range staticFaces {
 			cage.AddFace(sf, nil)
 		}
-		cage.CachePendingStaticFaces(cage.GetAABB())
+		cage.StaticFaceCachePending(cage.GetAABB())
 		cage.Commit(nil)
 
 		la := cage.GetAABB()
@@ -87,11 +87,11 @@ func runPileSimulation(t *testing.T, fps uint64, nBoxes int, cols int, wallHalf 
 			if !wakeOnBroadphase {
 				cage.AddFace(faces[j], faces[0])
 				if wasSleep {
-					if !cage.WillHitDynamic(rCage) {
+					if !cage.DynamicFacesWillHit(rCage) {
 						cage.DiscardPendingFaces()
 						continue
 					}
-					if cage.ShouldWakeDynamic(rCage) {
+					if cage.DynamicFacesShouldWake(rCage) {
 						wake(solvers[j])
 					}
 				}
@@ -234,8 +234,8 @@ func TestWillHitDynamicNonWakingZeroAlloc(t *testing.T) {
 
 	cA.Rebuild(0, 1)
 	cA.AddFace(fB, fA)
-	if cA.WillHitDynamic(cB) {
-		t.Fatalf("expected diagonal near-miss OBBs not to report WillHitDynamic")
+	if cA.DynamicFacesWillHit(cB) {
+		t.Fatalf("expected diagonal near-miss OBBs not to report DynamicFacesWillHit")
 	}
 	cA.DiscardPendingFaces()
 	if !sB.IsSleeping() {
@@ -244,12 +244,12 @@ func TestWillHitDynamicNonWakingZeroAlloc(t *testing.T) {
 
 	allocs := testing.AllocsPerRun(200, func() {
 		cA.AddFace(fB, fA)
-		if cA.WillHitDynamic(cB) {
-			_ = cA.ShouldWakeDynamic(cB)
+		if cA.DynamicFacesWillHit(cB) {
+			_ = cA.DynamicFacesShouldWake(cB)
 		}
 		cA.DiscardPendingFaces()
 	})
 	if allocs != 0 {
-		t.Fatalf("expected 0 heap allocs in WillHitDynamic/DiscardPendingFaces, got %v", allocs)
+		t.Fatalf("expected 0 heap allocs in DynamicFacesWillHit/DiscardPendingFaces, got %v", allocs)
 	}
 }

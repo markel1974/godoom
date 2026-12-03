@@ -178,11 +178,11 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 			return pairCounter > maxOverlaps
 		})
 		if wasSleeping {
-			if pairCounter == 0 || !lCage.WillHitDynamic(rCage) {
+			if pairCounter == 0 || !lCage.DynamicFacesWillHit(rCage) {
 				lCage.DiscardPendingFaces()
 				return false
 			}
-			if lCage.ShouldWakeDynamic(rCage) {
+			if lCage.DynamicFacesShouldWake(rCage) {
 				// Real narrow-phase contact with kinetic disturbance or upward support: wake rSolver.
 				if wake != nil {
 					if rSolver := rCage.GetSolver(); rSolver != nil {

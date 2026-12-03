@@ -132,25 +132,26 @@ type Cage struct {
 	prevKeepUpright  bool
 	forceStaticClamp bool
 
-	passDX          float64
-	passDY          float64
-	passDZ          float64
-	stepDX          float64
-	stepDY          float64
-	stepDZ          float64
-	hasSpawnOrigin  bool
-	spawnX          float64
-	spawnY          float64
-	spawnZ          float64
-	collisionGroup  uint64
-	solver          *Solver
-	slots           *Slots
-	acquireWave     uint64
-	acquiring       bool
-	staticSlotStart int
-	staticSlotEnd   int
-	pending         *PendingDynamicContacts
-	touchPartners   []*Cage
+	passDX           float64
+	passDY           float64
+	passDZ           float64
+	stepDX           float64
+	stepDY           float64
+	stepDZ           float64
+	hasSpawnOrigin   bool
+	spawnX           float64
+	spawnY           float64
+	spawnZ           float64
+	collisionGroup   uint64
+	solver           *Solver
+	slots            *Slots
+	acquireWave      uint64
+	acquiring        bool
+	staticSlotStart  int
+	staticSlotEnd    int
+	pending          *PendingDynamicContacts
+	touchPartners    []*Cage
+	touchPartnersLen int
 }
 
 var _counter atomic.Uint64
@@ -166,20 +167,21 @@ func NewCageSequence() *Cage {
 // NewCage creates a Cage with identifier id and preallocated collision scratch buffers.
 func NewCage(id uint64) *Cage {
 	c := &Cage{
-		id:            id,
-		seen:          make([]uint64, 64),
-		solver:        nil,
-		ellipsoid:     rigid_body.NewEntity(0, 0, 0, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), 0),
-		volumeObj:     nil,
-		slots:         NewSlots(),
-		faces:         make([]*Faces, 8),
-		facesIdx:      0,
-		hasFloor:      false,
-		manifold:      aabb.NewOBBManifold(),
-		staticContact: NewStaticFaceContact(),
-		cradle:        NewCradleCache(),
-		pending:       NewPendingDynamicContacts(16),
-		touchPartners: make([]*Cage, 0, 8),
+		id:               id,
+		seen:             make([]uint64, 64),
+		solver:           nil,
+		ellipsoid:        rigid_body.NewEntity(0, 0, 0, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), 0),
+		volumeObj:        nil,
+		slots:            NewSlots(),
+		faces:            make([]*Faces, 8),
+		facesIdx:         0,
+		hasFloor:         false,
+		manifold:         aabb.NewOBBManifold(),
+		staticContact:    NewStaticFaceContact(),
+		cradle:           NewCradleCache(),
+		pending:          NewPendingDynamicContacts(16),
+		touchPartners:    make([]*Cage, 16),
+		touchPartnersLen: 0,
 	}
 	for i := 0; i < len(c.faces); i++ {
 		c.faces[i] = NewFaces()
@@ -266,8 +268,9 @@ func (s *Cage) Rebuild(maxStep float64, session uint64) {
 	s.staticSlotStart = 0
 	s.staticSlotEnd = 0
 	s.pending.Reset()
-	clear(s.touchPartners)
-	s.touchPartners = s.touchPartners[:0]
+	//clear(s.touchPartners)
+	//s.touchPartners = s.touchPartners[:0]
+	s.touchPartnersLen = 0
 	s.clampX, s.clampY, s.clampZ = clampBaseX, clampBaseY, clampBaseZ
 	s.staticContact.Reset()
 	s.maxStep = maxStep
@@ -421,17 +424,24 @@ func (s *Cage) growSeen(idx uint64) {
 
 // addTouchPartner records partner in s's touch buffer once per step, growing beyond the initial 8-slot backing if needed.
 func (s *Cage) addTouchPartner(partner *Cage) {
-	for _, existing := range s.touchPartners {
-		if existing == partner {
+	for idx := range s.touchPartnersLen {
+		if s.touchPartners[idx] == partner {
 			return
 		}
 	}
-	s.touchPartners = append(s.touchPartners, partner)
+	if s.touchPartnersLen >= len(s.touchPartners) {
+		newLen := len(s.touchPartners) * 2
+		n := make([]*Cage, newLen)
+		copy(n, s.touchPartners)
+		s.touchPartners = n
+	}
+	s.touchPartners[s.touchPartnersLen] = partner
+	s.touchPartnersLen++
 }
 
 // TouchPartnersLen returns the number of zero-penetration kinematic floor partners recorded on this cage.
 func (s *Cage) TouchPartnersLen() int {
-	return len(s.touchPartners)
+	return s.touchPartnersLen
 }
 
 // TouchPartnerAt returns the recorded kinematic touch partner at idx.

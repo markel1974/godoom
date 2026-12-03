@@ -39,6 +39,24 @@ type IThingHandler interface {
 	QueryVolume(x, y, z float64) *volumes.Volume
 }
 
+// dentComputeImpulse orients norm against the incoming ray direction and scales by dentDepth.
+func dentCompute(force float64, dirX, dirY, dirZ float64, norm geometry.XYZ, hasNorm bool) (float64, geometry.XYZ) {
+	dentDepth := 2.5
+	dentRadius := 8.0
+	if force > 0 {
+		dentDepth = math.Min(math.Max(force*0.00001, 1.5), 6.0)
+		dentRadius = math.Min(math.Max(force*0.00003, 6.0), 16.0)
+	}
+	if !hasNorm {
+		return dentRadius, geometry.XYZ{X: dirX * dentDepth, Y: dirY * dentDepth, Z: dirZ * dentDepth}
+	}
+	nx, ny, nz := norm.X, norm.Y, norm.Z
+	if dirX*nx+dirY*ny+dirZ*nz > 0 {
+		nx, ny, nz = -nx, -ny, -nz
+	}
+	return dentRadius, geometry.XYZ{X: -nx * dentDepth, Y: -ny * dentDepth, Z: -nz * dentDepth}
+}
+
 // Base represents the fundamental attributes and behaviors of an object in the system.
 type Base struct {
 	ithing.IVertices
@@ -353,18 +371,6 @@ func (t *Base) Jump(self ithing.IThing, leapX float64, leapY float64, zFactor fl
 	return true
 }
 
-// computeDentImpulse orients norm against the incoming ray direction and scales by dentDepth.
-func computeDentImpulse(dirX, dirY, dirZ, dentDepth float64, norm geometry.XYZ, hasNorm bool) geometry.XYZ {
-	if !hasNorm {
-		return geometry.XYZ{X: dirX * dentDepth, Y: dirY * dentDepth, Z: dirZ * dentDepth}
-	}
-	nx, ny, nz := norm.X, norm.Y, norm.Z
-	if dirX*nx+dirY*ny+dirZ*nz > 0 {
-		nx, ny, nz = -nx, -ny, -nz
-	}
-	return geometry.XYZ{X: -nx * dentDepth, Y: -ny * dentDepth, Z: -nz * dentDepth}
-}
-
 // FireHitscan performs a raycast to detect the first intersecting object within a specified direction and range.
 func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, force float64, dirX, dirY, dirZ float64) {
 	const maxDistance = 4096.0
@@ -385,19 +391,13 @@ func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, forc
 				return closestDistThing, false
 			}
 		}
-
-		meshDist := distance
-		meshNorm := geometry.XYZ{}
-		hasNorm := false
-		if dHit, norm, okHit := other.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistThing); okHit {
-			meshDist = dHit
-			meshNorm = norm
-			hasNorm = true
+		meshDist, meshNorm, hasNorm := other.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistThing)
+		if !hasNorm {
+			meshDist = distance
 		}
 		if meshDist >= closestDistThing {
 			return closestDistThing, false
 		}
-
 		closestThing = other
 		closestDistThing = meshDist
 		closestThingNormal = meshNorm
@@ -411,18 +411,15 @@ func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, forc
 	}
 
 	var worldClosestFace *volumes.Face
+	var worldClosestVol *volumes.Volume
 	if world != nil {
 		world.QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace, func(object aabb.IObject, _ float64) (float64, bool) {
 			vol, ok := object.(*volumes.Volume)
-			if !ok || !vol.IsDeformable() {
-				return closestDistFace, false
-			}
-			facesTree := vol.GetFacesTree()
-			if facesTree == nil {
+			if !ok {
 				return closestDistFace, false
 			}
 			hit := false
-			facesTree.QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace, func(fObj aabb.IObject, _ float64) (float64, bool) {
+			vol.GetFacesTree().QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace, func(fObj aabb.IObject, _ float64) (float64, bool) {
 				face, fOk := fObj.(*volumes.Face)
 				if !fOk || !face.IsSolid() {
 					return closestDistFace, false
@@ -430,6 +427,7 @@ func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, forc
 				if tHit, okHit := face.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace); okHit {
 					closestDistFace = tHit
 					worldClosestFace = face
+					worldClosestVol = vol
 					hit = true
 					return tHit, true
 				}
@@ -446,18 +444,16 @@ func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, forc
 		closestThing.Impact(self, id, force, closestDistThing, dirX, dirY, dirZ)
 
 		if closestThing.IsDeformable() {
-			dentDepth, dentRadius := t.dentCompute(force)
-			impulse := computeDentImpulse(dirX, dirY, dirZ, dentDepth, closestThingNormal, hasThingNormal)
+			dentRadius, impulse := dentCompute(force, dirX, dirY, dirZ, closestThingNormal, hasThingNormal)
 			closestThing.Deform(impact, impulse, dentRadius)
 		}
 		return
 	}
 
-	if worldClosestFace != nil {
+	if worldClosestFace != nil && worldClosestVol.IsDeformable() {
 		impact := geometry.XYZ{X: pos.X + dirX*closestDistFace, Y: pos.Y + dirY*closestDistFace, Z: pos.Z + dirZ*closestDistFace}
-		dentDepth, dentRadius := t.dentCompute(force)
 		nx, ny, nz := worldClosestFace.GetNormal()
-		impulse := computeDentImpulse(dirX, dirY, dirZ, dentDepth, geometry.XYZ{X: nx, Y: ny, Z: nz}, true)
+		dentRadius, impulse := dentCompute(force, dirX, dirY, dirZ, geometry.XYZ{X: nx, Y: ny, Z: nz}, true)
 		world.Deform(impact, impulse, dentRadius)
 	}
 }
@@ -534,19 +530,6 @@ func (t *Base) GetHash() uint64 {
 	t.cachedHash = h
 	t.hashValid = true
 	return h
-}
-
-// dentCompute returns the dent depth and radius derived from force, using defaults for non-positive force.
-func (t *Base) dentCompute(force float64) (float64, float64) {
-	dentDepth := 2.5
-	dentRadius := 8.0
-	if force > 0 {
-		dentDepth = math.Min(math.Max(force*0.00001, 1.5), 6.0)
-		dentRadius = math.Min(math.Max(force*0.00003, 6.0), 16.0)
-	}
-	//dentRadius = 500
-	//dentDepth = 30
-	return dentDepth, dentRadius
 }
 
 /*

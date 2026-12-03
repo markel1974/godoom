@@ -34,10 +34,11 @@ type vramtexMockCtx struct {
 	deletedTex      []uint32
 	subZOffsets     []int32
 	gpuCopiedLayers int32
+	fboStatus       uint32
 }
 
 func newVramtexMockCtx() *vramtexMockCtx {
-	return &vramtexMockCtx{nextID: 1}
+	return &vramtexMockCtx{nextID: 1, fboStatus: api.FRAMEBUFFER_COMPLETE}
 }
 
 func (c *vramtexMockCtx) ActiveTexture(tex uint32) {
@@ -100,6 +101,10 @@ func (c *vramtexMockCtx) GenFramebuffers(n int32, framebuffers *uint32) {
 func (c *vramtexMockCtx) DeleteFramebuffers(_ int32, _ *uint32) {}
 
 func (c *vramtexMockCtx) BindFramebuffer(_ uint32, _ uint32) {}
+
+func (c *vramtexMockCtx) CheckFramebufferStatus(_ uint32) uint32 {
+	return c.fboStatus
+}
 
 func (c *vramtexMockCtx) FramebufferTextureLayer(_, _, _ uint32, _, _ int32) {}
 
@@ -327,5 +332,68 @@ func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {
 	tx.Reset()
 	if _, ok := tx.Get(texA); ok {
 		t.Fatalf("expected resident textures cleared after Reset")
+	}
+}
+
+func TestEdgeCasesReleaseTailStrideOverflowIncompleteFBOAndLightmaps(t *testing.T) {
+	// 1. Release(nil / non-resident) and trailing-slot compaction.
+	ctx := newVramtexMockCtx()
+	tx := NewTextures(ctx, false, 4.0, true)
+	texA := textures.NewTexture("a", 1, 32, 32, false)
+	texB := textures.NewTexture("b", 2, 32, 32, false)
+	texNonRes := textures.NewTexture("nr", 3, 32, 32, false)
+
+	tx.Release(nil)
+	tx.Release([]*textures.Texture{nil, texNonRes})
+
+	if err := tx.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Add([]*textures.Texture{texA, texB})
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Release([]*textures.Texture{texB})
+	if tx.buckets[0].Layer != 1 || len(tx.buckets[0].FreeLayers) != 0 {
+		t.Fatalf("expected tail release to compact Layer to 1 with empty FreeLayers, got Layer=%d FreeLayers=%v", tx.buckets[0].Layer, tx.buckets[0].FreeLayers)
+	}
+
+	// 2. Incomplete FBO during resize must return error and preserve old arrays/capacity.
+	ctx.fboStatus = 0x8CD6 // FRAMEBUFFER_INCOMPLETE_ATTACHMENT
+	oldDiff, oldNorm, oldEmiss := tx.GetBucket(0)
+	oldCap := tx.buckets[0].Capacity
+	texC := textures.NewTexture("c", 4, 32, 32, false)
+	texD := textures.NewTexture("d", 5, 32, 32, false)
+	if err := tx.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Add([]*textures.Texture{texC, texD})
+	if err := tx.Commit(); err == nil {
+		t.Fatalf("expected error on incomplete framebuffer during resize")
+	}
+	curDiff, curNorm, curEmiss := tx.GetBucket(0)
+	if curDiff != oldDiff || curNorm != oldNorm || curEmiss != oldEmiss || tx.buckets[0].Capacity != oldCap {
+		t.Fatalf("expected old bucket arrays and capacity preserved on FBO error")
+	}
+
+	// 3. BucketLayerStride overflow must return error instead of corrupting bucket packing.
+	ctx.fboStatus = api.FRAMEBUFFER_COMPLETE
+	tx.buckets[0].Layer = BucketLayerStride
+	if err := tx.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Add([]*textures.Texture{texC})
+	if err := tx.Commit(); err == nil {
+		t.Fatalf("expected error when exceeding BucketLayerStride")
+	}
+
+	// 4. UploadLightmaps empty vs populated.
+	tx.UploadLightmaps(nil)
+	if tx.HasLightmaps() || tx.GetLightmapTexture() == 0 {
+		t.Fatalf("expected fallback lightmap texture with HasLightmaps=false, has=%v tex=%d", tx.HasLightmaps(), tx.GetLightmapTexture())
+	}
+	tx.UploadLightmaps([]*config.Lightmap{{Width: 2, Height: 2, Data: make([]byte, 16)}})
+	if !tx.HasLightmaps() || tx.GetLightmapTexture() == 0 {
+		t.Fatalf("expected populated lightmap texture with HasLightmaps=true, has=%v tex=%d", tx.HasLightmaps(), tx.GetLightmapTexture())
 	}
 }

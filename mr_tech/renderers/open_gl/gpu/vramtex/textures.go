@@ -32,6 +32,7 @@ type Textures struct {
 	anisotropic        float32
 	anisotropicChecked bool
 	usable             []*TextureUsable
+	pending            map[*textures.Texture]struct{}
 }
 
 // NewTextures creates a texture manager for the given graphics context and filtering mode.
@@ -47,6 +48,7 @@ func NewTextures(ctx api.IContext, useNearest bool, anisotropic float32, useMipM
 		anisotropic:        anisotropic,
 		useMipMap:          useMipMap,
 		anisotropicChecked: false,
+		pending:            make(map[*textures.Texture]struct{}),
 	}
 	for i := range tx.slots {
 		tx.buckets[i] = NewBucket(tx.slots[i])
@@ -59,16 +61,18 @@ func (tx *Textures) Setup() error {
 	return nil
 }
 
-// Prepare resets bucket counts and clears the usable texture list before collecting textures for commit.
+// Prepare resets pending batch counts and clears the queued texture list before collecting new textures for commit.
 func (tx *Textures) Prepare() error {
-	for i := range tx.slots {
+	tx.update()
+	for i := range tx.buckets {
 		tx.buckets[i].Count = 0
 	}
-	tx.usable = make([]*TextureUsable, 0, 64)
+	tx.usable = tx.usable[:0]
+	clear(tx.pending)
 	return nil
 }
 
-// Add queues the first valid texture in tn for upload and increments the count of its size bucket.
+// Add queues the first valid, not-yet-resident texture in tn for upload and increments the count of its size bucket.
 func (tx *Textures) Add(tn []*textures.Texture) {
 	if len(tn) == 0 {
 		return
@@ -77,65 +81,112 @@ func (tx *Textures) Add(tn []*textures.Texture) {
 	if tex == nil {
 		return
 	}
+	if _, exists := tx.textures[tex]; exists {
+		return
+	}
+	if _, queued := tx.pending[tex]; queued {
+		return
+	}
 	w, h := tex.GetSize()
 	if w <= 0 || h <= 0 {
 		return
 	}
 	maxDim := max(int(h), int(w))
-	usable := &TextureUsable{maxDim: maxDim, tex: tex}
-	tx.usable = append(tx.usable, usable)
+	tx.pending[tex] = struct{}{}
+	tx.usable = append(tx.usable, &TextureUsable{maxDim: maxDim, tex: tex})
 	idx := tx.idxByDim(maxDim)
 	tx.buckets[idx].Count++
 }
 
+// uploadTextureLayer compiles tex to bucket size and uploads diffuse, normal, and emissive maps into layer.
+func (tx *Textures) uploadTextureLayer(b *Bucket, layer int32, tex *textures.Texture) {
+	size := int32(b.Size)
+	diffuse, normal, emissive := tex.Compile(b.Size)
+	tex.Clear()
+
+	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, b.DiffuseArray)
+	tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, size, size, 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(diffuse))
+	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, b.NormalArray)
+	tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, size, size, 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(normal))
+	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, b.EmissiveArray)
+	tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, size, size, 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(emissive))
+}
+
+// ensureBucketCapacity allocates or grows bucket texture arrays when new layers exceed current capacity.
+// Existing resident layers are re-uploaded into the new arrays at their original indices.
+func (tx *Textures) ensureBucketCapacity(b *Bucket) {
+	if b.Count <= 0 {
+		return
+	}
+	needed := b.Layer + b.Count
+	if b.DiffuseArray == 0 {
+		b.Capacity = needed
+		b.DiffuseArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
+		b.NormalArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
+		b.EmissiveArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
+		return
+	}
+	if needed <= b.Capacity {
+		return
+	}
+	newCap := max(needed, b.Capacity*2)
+	oldIDs := [3]uint32{b.DiffuseArray, b.NormalArray, b.EmissiveArray}
+	tx.ctx.DeleteTextures(3, &oldIDs[0])
+
+	b.Capacity = newCap
+	b.DiffuseArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
+	b.NormalArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
+	b.EmissiveArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
+
+	for layer, tex := range b.Resident {
+		tx.uploadTextureLayer(b, int32(layer), tex)
+	}
+}
+
 // Commit uploads queued textures into bucketed texture arrays, generates mipmaps, and clears the pending queue.
 func (tx *Textures) Commit() error {
+	if len(tx.usable) == 0 {
+		return nil
+	}
 	now := time.Now()
 	fmt.Println("starting compiling textures")
-	// Allocazione VRAM selettiva
+
 	for i := range tx.buckets {
-		if tx.buckets[i].Count > 0 {
-			tx.buckets[i].DiffuseArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
-			tx.buckets[i].NormalArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
-			tx.buckets[i].EmissiveArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
-		}
+		tx.ensureBucketCapacity(tx.buckets[i])
 	}
 
 	for _, usable := range tx.usable {
 		bIdx := tx.idxByDim(usable.maxDim)
-		size := tx.buckets[bIdx].Size
-		layer := tx.buckets[bIdx].Layer
-		diffuse, normal, emissive := usable.tex.Compile(size)
-		usable.tex.Clear()
+		b := tx.buckets[bIdx]
+		layer := b.Layer
+		tx.uploadTextureLayer(b, layer, usable.tex)
 
-		tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[bIdx].DiffuseArray)
-		tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, int32(size), int32(size), 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(diffuse))
-		tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[bIdx].NormalArray)
-		tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, int32(size), int32(size), 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(normal))
-		tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[bIdx].EmissiveArray)
-		tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, int32(size), int32(size), 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(emissive))
-
-		//Impacchettiamo Bucket e Layer in un solo Float
+		// Impacchettiamo Bucket e Layer in un solo Float
 		packedValue := float32(bIdx*1000) + float32(layer)
 		tx.textures[usable.tex] = packedValue
-		tx.buckets[bIdx].Layer++
+		b.Resident = append(b.Resident, usable.tex)
+		b.Layer++
 	}
 
-	// Generazione MipMaps globali
+	// Generazione MipMaps sui soli bucket aggiornati
 	if tx.useMipMap {
-		for i, l := range tx.buckets {
-			if l.Layer > 0 {
-				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].DiffuseArray)
+		for _, b := range tx.buckets {
+			if b.Count > 0 {
+				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, b.DiffuseArray)
 				tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
-				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].NormalArray)
+				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, b.NormalArray)
 				tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
-				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].EmissiveArray)
+				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, b.EmissiveArray)
 				tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
 			}
 		}
 	}
 
-	tx.usable = make([]*TextureUsable, 0)
+	for _, b := range tx.buckets {
+		b.Count = 0
+	}
+	tx.usable = tx.usable[:0]
+	clear(tx.pending)
 	fmt.Println("textures compiled in", time.Since(now))
 	return nil
 }
@@ -358,6 +409,15 @@ func (tx *Textures) createTextureArray(width, height int, layers int32) uint32 {
 	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_WRAP_S, gl_api.CLAMP_TO_EDGE)
 	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_WRAP_T, gl_api.CLAMP_TO_EDGE)
 
+	if tx.anisotropic >= 1.0 {
+		tx.ctx.TexParameterf(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_ANISOTROPY, tx.anisotropic)
+	}
+
+	return tex
+}
+
+// update checks and clamps the anisotropic filtering level against the supported maximum once.
+func (tx *Textures) update() {
 	if !tx.anisotropicChecked {
 		if tx.anisotropic > 1.0 {
 			var anisotropicMax float32
@@ -369,12 +429,6 @@ func (tx *Textures) createTextureArray(width, height int, layers int32) uint32 {
 		}
 		tx.anisotropicChecked = true
 	}
-
-	if tx.anisotropic >= 1.0 {
-		tx.ctx.TexParameterf(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_ANISOTROPY, tx.anisotropic)
-	}
-
-	return tex
 }
 
 /*

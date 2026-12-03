@@ -7,6 +7,7 @@ import (
 
 	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
+	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
 type texParamRecord struct {
@@ -30,6 +31,8 @@ type vramtexMockCtx struct {
 	texParams    []texParamRecord
 	texImages    []texImageRecord
 	mipGenerated int
+	deletedTex   []uint32
+	subZOffsets  []int32
 }
 
 func newVramtexMockCtx() *vramtexMockCtx {
@@ -50,7 +53,12 @@ func (c *vramtexMockCtx) GenTextures(n int32, textures *uint32) {
 	}
 }
 
-func (c *vramtexMockCtx) DeleteTextures(_ int32, _ *uint32) {}
+func (c *vramtexMockCtx) DeleteTextures(n int32, textures *uint32) {
+	if n <= 0 || textures == nil {
+		return
+	}
+	c.deletedTex = append(c.deletedTex, unsafe.Slice(textures, int(n))...)
+}
 
 func (c *vramtexMockCtx) BindTexture(target uint32, tex uint32) {
 	if int(c.activeUnit) < len(c.boundCube) {
@@ -76,7 +84,8 @@ func (c *vramtexMockCtx) TexImage2D(target uint32, level int32, _ int32, width i
 func (c *vramtexMockCtx) TexImage3D(_ uint32, _ int32, _ int32, _, _, _, _ int32, _, _ uint32, _ unsafe.Pointer) {
 }
 
-func (c *vramtexMockCtx) TexSubImage3D(_ uint32, _ int32, _, _, _, _, _, _ int32, _, _ uint32, _ unsafe.Pointer) {
+func (c *vramtexMockCtx) TexSubImage3D(_ uint32, _ int32, _, _, zoffset, _, _, _ int32, _, _ uint32, _ unsafe.Pointer) {
+	c.subZOffsets = append(c.subZOffsets, zoffset)
 }
 
 func (c *vramtexMockCtx) GenerateMipmap(_ uint32) {
@@ -96,7 +105,7 @@ func (c *vramtexMockCtx) Ptr(data interface{}) unsafe.Pointer {
 
 func TestBucketsStayWithin16UnitsAndEnvMapUploadsPrefilteredMips(t *testing.T) {
 	ctx := newVramtexMockCtx()
-	tx := NewTextures(ctx)
+	tx := NewTextures(ctx, false, 4.0, true)
 
 	if tx.GetBucketsLen() != 3 {
 		t.Fatalf("expected 3 texture size buckets, got %d", tx.GetBucketsLen())
@@ -141,7 +150,7 @@ func TestBucketsStayWithin16UnitsAndEnvMapUploadsPrefilteredMips(t *testing.T) {
 
 	// Verify custom power-of-2 envmap sizing and lightmap unit placement.
 	ctxCustom := newVramtexMockCtx()
-	txCustom := NewTextures(ctxCustom)
+	txCustom := NewTextures(ctxCustom, false, 4.0, true)
 	const customDim = 16
 	var customFaces [6][]byte
 	for f := 0; f < 6; f++ {
@@ -202,5 +211,70 @@ func TestCubeUVRoundTripAndPrefilterMonotonicity(t *testing.T) {
 	peak5 := maxCh(mip5)
 	if !(peak0 >= peak1 && peak1 > peak5 && peak5 > 0) {
 		t.Fatalf("expected sun peak to smooth monotonically across roughness mips: mip0=%v mip1=%v mip5=%v", peak0, peak1, peak5)
+	}
+}
+
+func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {
+	ctx := newVramtexMockCtx()
+	tx := NewTextures(ctx, false, 4.0, true)
+
+	texA := textures.NewTexture("a", 1, 32, 32, false)
+	texB := textures.NewTexture("b", 2, 32, 32, false)
+	texC := textures.NewTexture("c", 3, 32, 32, false)
+
+	// Batch 1: duplicate Add in same batch must be deduplicated.
+	if err := tx.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Add([]*textures.Texture{texA})
+	tx.Add([]*textures.Texture{texA})
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := tx.Get(texA); !ok || got != 0 {
+		t.Fatalf("expected texA at 0, got %v (ok=%v)", got, ok)
+	}
+	if ctx.mipGenerated != 3 {
+		t.Fatalf("expected 3 GenerateMipmap calls (diffuse, normal, emissive), got %d", ctx.mipGenerated)
+	}
+
+	// Batch 2: re-adding already resident texture must be a no-op.
+	prevUploads := len(ctx.subZOffsets)
+	if err := tx.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Add([]*textures.Texture{texA})
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ctx.subZOffsets) != prevUploads || ctx.mipGenerated != 3 {
+		t.Fatalf("expected no-op commit for resident texture, uploads=%d->%d mips=%d", prevUploads, len(ctx.subZOffsets), ctx.mipGenerated)
+	}
+
+	// Batch 3: adding texB and texC forces bucket 0 to grow while preserving texA at layer 0.
+	if err := tx.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Add([]*textures.Texture{texB})
+	tx.Add([]*textures.Texture{texC})
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ctx.deletedTex) != 3 {
+		t.Fatalf("expected 3 old bucket arrays deleted on growth, got %d", len(ctx.deletedTex))
+	}
+	if got, ok := tx.Get(texA); !ok || got != 0 {
+		t.Fatalf("expected texA preserved at 0, got %v (ok=%v)", got, ok)
+	}
+	if got, ok := tx.Get(texB); !ok || got != 1 {
+		t.Fatalf("expected texB at 1, got %v (ok=%v)", got, ok)
+	}
+	if got, ok := tx.Get(texC); !ok || got != 2 {
+		t.Fatalf("expected texC at 2, got %v (ok=%v)", got, ok)
+	}
+	if ctx.mipGenerated != 6 {
+		t.Fatalf("expected 6 total GenerateMipmap calls after batch 3, got %d", ctx.mipGenerated)
 	}
 }

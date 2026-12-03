@@ -717,6 +717,7 @@ func (fc *Face) GetMinMax(minX, minY, minZ, maxX, maxY, maxZ float64) (float64, 
 }
 
 // Deform applies an impulse near impact within radius, rebuilds the face, and reports whether it changed.
+// When the face belongs to a parent Volume, it delegates to the parent so shared vertices deform together without cracks.
 func (fc *Face) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64) bool {
 	if radius <= 0 || math.IsNaN(radius) || math.IsInf(radius, 0) || !fc.IsDeformable() {
 		return false
@@ -724,6 +725,12 @@ func (fc *Face) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64
 	if impulse.X == 0 && impulse.Y == 0 && impulse.Z == 0 {
 		return false
 	}
+	if fc.parent != nil && fc.parent.Deform(impact, impulse, radius) {
+		return true
+	}
+
+	oldTri := fc.tri
+	oldN := fc.n
 
 	// displaceVertex moves the vertex at index by impulse scaled by factor.
 	displaceVertex := func(index int, impulse geometry.XYZ, factor float64) {
@@ -769,6 +776,24 @@ func (fc *Face) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64
 
 	if !deformed {
 		return false
+	}
+
+	// Prevent degenerate or inverted triangles that would disappear under backface culling.
+	p0, p1, p2 := fc.tri.Points[0], fc.tri.Points[1], fc.tri.Points[2]
+	e1x, e1y, e1z := float64(p1.X-p0.X), float64(p1.Y-p0.Y), float64(p1.Z-p0.Z)
+	e2x, e2y, e2z := float64(p2.X-p0.X), float64(p2.Y-p0.Y), float64(p2.Z-p0.Z)
+	cx := e1y*e2z - e1z*e2y
+	cy := e1z*e2x - e1x*e2z
+	cz := e1x*e2y - e1y*e2x
+	if cx*cx+cy*cy+cz*cz <= 1e-12 {
+		fc.tri = oldTri
+		return false
+	}
+	if oldN.X != 0 || oldN.Y != 0 || oldN.Z != 0 {
+		if cx*float64(oldN.X)+cy*float64(oldN.Y)+cz*float64(oldN.Z) <= 0 {
+			fc.tri = oldTri
+			return false
+		}
 	}
 
 	fc.Rebuild()
@@ -832,6 +857,7 @@ func (fc *Face) SplitFace(mask uint8, mab32, mbc32, mca32 geometry.XYZ32) []*Fac
 	return out
 }
 
+// appendSplitFaces appends fc or its mask-selected subdivisions to dst using edge midpoints and interpolated UVs.
 func (fc *Face) appendSplitFaces(mask uint8, mab32, mbc32, mca32 geometry.XYZ32, dst *[]*Face) {
 	if mask == 0 {
 		*dst = append(*dst, fc)

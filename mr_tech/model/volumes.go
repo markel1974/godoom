@@ -3,6 +3,7 @@ package model
 import (
 	"math"
 
+	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/streaming"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
@@ -284,6 +285,45 @@ func (s *Volumes) QueryAABB(targetObj aabb.IObject, callback func(vol *volumes.V
 		}
 		return false
 	})
+}
+
+type deformQueryObj struct {
+	box aabb.AABB
+}
+
+func (q *deformQueryObj) GetAABB() *aabb.AABB {
+	return &q.box
+}
+
+// Deform applies an impulse deformation around impact to all overlapping deformable volumes in the spatial tree.
+func (s *Volumes) Deform(impact, impulse geometry.XYZ, radius float64) bool {
+	if radius <= 0 || math.IsNaN(radius) || math.IsInf(radius, 0) {
+		return false
+	}
+	if impulse.X == 0 && impulse.Y == 0 && impulse.Z == 0 {
+		return false
+	}
+	margin := max(radius*2.0, 16.0)
+	q := deformQueryObj{box: aabb.MakeAABB()}
+	q.box.Rebuild(
+		impact.X-margin, impact.Y-margin, impact.Z-margin,
+		impact.X+margin, impact.Y+margin, impact.Z+margin,
+	)
+	var buf [16]*volumes.Volume
+	targets := buf[:0]
+	s.tree.QueryOverlaps(&q, func(object aabb.IObject) bool {
+		if vol, ok := object.(*volumes.Volume); ok && vol.IsDeformable() {
+			targets = append(targets, vol)
+		}
+		return false
+	})
+	deformed := false
+	for _, vol := range targets {
+		if vol.Deform(impact, impulse, radius) {
+			deformed = true
+		}
+	}
+	return deformed
 }
 
 // EnableStreaming attaches an active WorldStreamer managing dynamic sector loading and unloading in this Volumes instance.

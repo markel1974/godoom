@@ -470,6 +470,66 @@ func (f *Faces) computeDeform(impact geometry.XYZ, impulse geometry.XYZ, radius 
 		return false
 	}
 
+	// Prevent deep impulses from inverting or collapsing surface triangles facing the impulse,
+	// without letting perpendicular side/edge faces freeze thin objects like doors or lifts.
+	impLen := math.Sqrt(impulse.X*impulse.X + impulse.Y*impulse.Y + impulse.Z*impulse.Z)
+	if impLen > 1e-9 {
+		impDirX, impDirY, impDirZ := impulse.X/impLen, impulse.Y/impLen, impulse.Z/impLen
+		const maxUnfoldPasses = 8
+		for range maxUnfoldPasses {
+			adjusted := false
+			for i := 0; i < f.count; i++ {
+				fc := f.container[i]
+				if fc == nil || (!usedFallback && !fc.NearPoint(impact, radius)) {
+					continue
+				}
+				oldN := fc.n
+				if oldN.X == 0 && oldN.Y == 0 && oldN.Z == 0 {
+					continue
+				}
+				if math.Abs(float64(oldN.X)*impDirX+float64(oldN.Y)*impDirY+float64(oldN.Z)*impDirZ) <= 0.25 {
+					continue
+				}
+				var pts [3]geometry.XYZ32
+				hasDisp := false
+				for j := range geometry.Triangle3DPoints32 {
+					p := fc.tri.Points[j]
+					if d, ok := f.displacements[MakeVertexKey(p)]; ok {
+						p.X += d.X
+						p.Y += d.Y
+						p.Z += d.Z
+						hasDisp = true
+					}
+					pts[j] = p
+				}
+				if !hasDisp {
+					continue
+				}
+				e1x, e1y, e1z := float64(pts[1].X-pts[0].X), float64(pts[1].Y-pts[0].Y), float64(pts[1].Z-pts[0].Z)
+				e2x, e2y, e2z := float64(pts[2].X-pts[0].X), float64(pts[2].Y-pts[0].Y), float64(pts[2].Z-pts[0].Z)
+				cx := e1y*e2z - e1z*e2y
+				cy := e1z*e2x - e1x*e2z
+				cz := e1x*e2y - e1y*e2x
+				if cx*cx+cy*cy+cz*cz > 1e-12 && cx*float64(oldN.X)+cy*float64(oldN.Y)+cz*float64(oldN.Z) > 0 {
+					continue
+				}
+				for j := range geometry.Triangle3DPoints32 {
+					key := MakeVertexKey(fc.tri.Points[j])
+					if d, ok := f.displacements[key]; ok {
+						d.X *= 0.5
+						d.Y *= 0.5
+						d.Z *= 0.5
+						f.displacements[key] = d
+					}
+				}
+				adjusted = true
+			}
+			if !adjusted {
+				break
+			}
+		}
+	}
+
 	// Aggiorna tutte le copie locali dei vertici condivisi.
 	for i := 0; i < f.count; i++ {
 		fc := f.container[i]

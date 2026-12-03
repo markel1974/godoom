@@ -17,6 +17,8 @@ import (
 
 type IVolumesHandler interface {
 	QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float64, callback func(object aabb.IObject, distance float64) (float64, bool))
+
+	Deform(impact, impulse geometry.XYZ, radius float64) bool
 }
 
 type IThingHandler interface {
@@ -351,141 +353,112 @@ func (t *Base) Jump(self ithing.IThing, leapX float64, leapY float64, zFactor fl
 	return true
 }
 
+// computeDentImpulse orients norm against the incoming ray direction and scales by dentDepth.
+func computeDentImpulse(dirX, dirY, dirZ, dentDepth float64, norm geometry.XYZ, hasNorm bool) geometry.XYZ {
+	if !hasNorm {
+		return geometry.XYZ{X: dirX * dentDepth, Y: dirY * dentDepth, Z: dirZ * dentDepth}
+	}
+	nx, ny, nz := norm.X, norm.Y, norm.Z
+	if dirX*nx+dirY*ny+dirZ*nz > 0 {
+		nx, ny, nz = -nx, -ny, -nz
+	}
+	return geometry.XYZ{X: -nx * dentDepth, Y: -ny * dentDepth, Z: -nz * dentDepth}
+}
+
 // FireHitscan performs a raycast to detect the first intersecting object within a specified direction and range.
 func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, force float64, dirX, dirY, dirZ float64) {
 	const maxDistance = 4096.0
 
-	var closestDistThing = maxDistance
+	closestDistThing := maxDistance
 	var closestThing ithing.IThing
 	var closestThingNormal geometry.XYZ
 	var hasThingNormal bool
+	world := t.things.GetVolumes()
 
-	// Usiamo l'origine (pos) e il vettore direzione (dir) calcolato esternamente.
-	// QueryRay richiede invDir (1.0/dir) che viene calcolato internamente.
 	t.things.QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, maxDistance, func(object aabb.IObject, distance float64) (float64, bool) {
-		// Self-hit culling: l'entità che spara non deve colpire se stessa
 		other, ok := object.(ithing.IThing)
-		if !ok {
-			return maxDistance, false
-		}
-		if self.IsEqual(other) {
-			return maxDistance, false
+		if !ok || self.IsEqual(other) {
+			return closestDistThing, false
 		}
 		if sub, sOk := other.(ithing.ISubPart); sOk && !sub.IsPhysicsFree() {
 			if owner := sub.GetOwner(); owner != nil && self.IsEqual(owner) {
-				return maxDistance, false
+				return closestDistThing, false
 			}
 		}
 
 		meshDist := distance
 		meshNorm := geometry.XYZ{}
 		hasNorm := false
-
-		if dHit, norm, okHit := other.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, distance+128.0); okHit {
+		if dHit, norm, okHit := other.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistThing); okHit {
 			meshDist = dHit
 			meshNorm = norm
 			hasNorm = true
+		}
+		if meshDist >= closestDistThing {
+			return closestDistThing, false
 		}
 
 		closestThing = other
 		closestDistThing = meshDist
 		closestThingNormal = meshNorm
 		hasThingNormal = hasNorm
-		// Ray Shrinking: restringiamo il raggio d'azione dell'albero alla distanza dell'impatto trovato.
-		return distance, true
+		return closestDistThing, true
 	})
 
-	var closestDistFace = maxDistance
+	closestDistFace := maxDistance
 	if closestThing != nil {
 		closestDistFace = closestDistThing
 	}
-	var closestFace *volumes.Face
-	var closestVol *volumes.Volume
 
-	// Se il colpo interseca un muro/volume prima o invece di una Thing, il muro intercetta il colpo
-	if vols := t.things.GetVolumes(); vols != nil {
-		vols.QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace, func(object aabb.IObject, distance float64) (float64, bool) {
+	var worldClosestFace *volumes.Face
+	if world != nil {
+		world.QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace, func(object aabb.IObject, _ float64) (float64, bool) {
 			vol, ok := object.(*volumes.Volume)
-			if !ok {
+			if !ok || !vol.IsDeformable() {
 				return closestDistFace, false
 			}
-			if !vol.IsDeformable() {
+			facesTree := vol.GetFacesTree()
+			if facesTree == nil {
 				return closestDistFace, false
 			}
 			hit := false
-			if facesTree := vol.GetFacesTree(); facesTree != nil {
-				facesTree.QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace, func(fObj aabb.IObject, fDist float64) (float64, bool) {
-					face, fOk := fObj.(*volumes.Face)
-					if !fOk || !face.IsSolid() {
-						return closestDistFace, false
-					}
-					if tHit, okHit := face.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace); okHit {
-						closestDistFace = tHit
-						closestFace = face
-						closestVol = vol
-						hit = true
-						return tHit, true
-					}
+			facesTree.QueryRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace, func(fObj aabb.IObject, _ float64) (float64, bool) {
+				face, fOk := fObj.(*volumes.Face)
+				if !fOk || !face.IsSolid() {
 					return closestDistFace, false
-				})
-			}
-			if hit {
-				return closestDistFace, true
-			}
-			return closestDistFace, false
+				}
+				if tHit, okHit := face.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistFace); okHit {
+					closestDistFace = tHit
+					worldClosestFace = face
+					hit = true
+					return tHit, true
+				}
+				return closestDistFace, false
+			})
+			return closestDistFace, hit
 		})
 	}
 
-	if closestThing != nil && (closestFace == nil || closestDistThing < closestDistFace) {
-		// Calcolo del punto d'impatto reale (Origine + Direzione * Distanza)
-		impactX := pos.X + (dirX * closestDistThing)
-		impactY := pos.Y + (dirY * closestDistThing)
-		impactZ := pos.Z + (dirZ * closestDistThing)
-
+	if closestThing != nil && (worldClosestFace == nil || closestDistThing < closestDistFace) {
+		impact := geometry.XYZ{X: pos.X + dirX*closestDistThing, Y: pos.Y + dirY*closestDistThing, Z: pos.Z + dirZ*closestDistThing}
 		closestThing.WakeUp()
-		closestThing.GetEntity().AddForceAtPoint(dirX*force, dirY*force, dirZ*force, impactX, impactY, impactZ)
+		closestThing.GetEntity().AddForceAtPoint(dirX*force, dirY*force, dirZ*force, impact.X, impact.Y, impact.Z)
 		closestThing.Impact(self, id, force, closestDistThing, dirX, dirY, dirZ)
 
 		if closestThing.IsDeformable() {
-			// Deformiamo il Thing (Porta, Modello 3D, barile, etc.) se supporta la deformazione
-			impactPoint := geometry.XYZ{X: impactX, Y: impactY, Z: impactZ}
 			dentDepth, dentRadius := t.dentCompute(force)
-			var impulse geometry.XYZ
-			if hasThingNormal {
-				normX, normY, normZ := closestThingNormal.X, closestThingNormal.Y, closestThingNormal.Z
-				if dirX*normX+dirY*normY+dirZ*normZ > 0 {
-					normX, normY, normZ = -normX, -normY, -normZ
-				}
-				impulse = geometry.XYZ{X: -normX * dentDepth, Y: -normY * dentDepth, Z: -normZ * dentDepth}
-			} else {
-				impulse = geometry.XYZ{X: dirX * dentDepth, Y: dirY * dentDepth, Z: dirZ * dentDepth}
-			}
-			closestThing.Deform(impactPoint, impulse, dentRadius)
+			impulse := computeDentImpulse(dirX, dirY, dirZ, dentDepth, closestThingNormal, hasThingNormal)
+			closestThing.Deform(impact, impulse, dentRadius)
 		}
-
-		//t.spawnBulletHole(impactX, impactY, impactZ, closestThing)
 		return
 	}
 
-	if closestFace != nil {
-		impactX := pos.X + (dirX * closestDistFace)
-		impactY := pos.Y + (dirY * closestDistFace)
-		impactZ := pos.Z + (dirZ * closestDistFace)
-		impactPoint := geometry.XYZ{X: impactX, Y: impactY, Z: impactZ}
+	if worldClosestFace != nil {
+		impact := geometry.XYZ{X: pos.X + dirX*closestDistFace, Y: pos.Y + dirY*closestDistFace, Z: pos.Z + dirZ*closestDistFace}
 		dentDepth, dentRadius := t.dentCompute(force)
-		normX, normY, normZ := closestFace.GetNormal()
-		if dirX*normX+dirY*normY+dirZ*normZ > 0 {
-			normX, normY, normZ = -normX, -normY, -normZ
-		}
-		impulse := geometry.XYZ{X: -normX * dentDepth, Y: -normY * dentDepth, Z: -normZ * dentDepth}
-		if closestVol != nil {
-			closestVol.Deform(impactPoint, impulse, dentRadius)
-		} else {
-			//closestFace.GetParent().Deform(impactPoint, impulse, dentRadius)
-			closestFace.Deform(impactPoint, impulse, dentRadius)
-		}
-		//t.spawnBulletHole(impactX, impactY, impactZ, nil)
-		return
+		nx, ny, nz := worldClosestFace.GetNormal()
+		impulse := computeDentImpulse(dirX, dirY, dirZ, dentDepth, geometry.XYZ{X: nx, Y: ny, Z: nz}, true)
+		world.Deform(impact, impulse, dentRadius)
 	}
 }
 
@@ -571,6 +544,8 @@ func (t *Base) dentCompute(force float64) (float64, float64) {
 		dentDepth = math.Min(math.Max(force*0.00001, 1.5), 6.0)
 		dentRadius = math.Min(math.Max(force*0.00003, 6.0), 16.0)
 	}
+	//	dentRadius = 500
+	//	dentDepth = 100
 	return dentDepth, dentRadius
 }
 

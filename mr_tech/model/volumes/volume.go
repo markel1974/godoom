@@ -110,6 +110,7 @@ func (v *Volume) Setup(object aabb.IObject) error {
 func (v *Volume) Rebuild() bool {
 	v.faces.Rebuild()
 	v.Sync()
+	v.SetDirty(true)
 	return true
 }
 
@@ -349,6 +350,7 @@ func (v *Volume) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float6
 		return false
 	}
 	v.Sync()
+	v.SetDirty(true)
 	return true
 }
 

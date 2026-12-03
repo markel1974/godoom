@@ -489,7 +489,7 @@ func (t *Solver) StageApply() {
 				hasElasticId = true
 			}
 		case ImpactInelastic:
-			rParent := slot.GetRemoteFace().GetParent()
+			rParent := slot.GetRemoteFace().GetParentSolver()
 			if rParent != nil {
 				rId := rParent.GetEntity().GetId()
 				if !hasInelasticId || lastInelasticId != rId {
@@ -624,7 +624,7 @@ func (t *Solver) bestInelasticImpact(start int, rId uint64) (bestNX, bestNY, bes
 		if s2.GetImpactMode() != ImpactInelastic {
 			break
 		}
-		p2 := s2.GetRemoteFace().GetParent()
+		p2 := s2.GetRemoteFace().GetParentSolver()
 		if p2 == nil || p2.GetEntity().GetId() != rId {
 			break
 		}
@@ -655,7 +655,7 @@ func (t *Solver) resolveSlotPartner(slot *Entry) *rigid_body.Entity {
 		return rParentEnt
 	}
 	rFace := slot.GetRemoteFace()
-	rParent := rFace.GetParent()
+	rParent := rFace.GetParentSolver()
 	return rParent.GetEntity()
 }
 

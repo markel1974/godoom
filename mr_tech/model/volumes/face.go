@@ -330,9 +330,14 @@ func (fc *Face) EnsureOutwardWinding(expectedNormal geometry.XYZ) bool {
 	return false
 }
 
-// GetParent retrieves the parent Sector of the Face instance. Returns nil if no parent is set.
-func (fc *Face) GetParent() *collisions.Solver {
+// GetParentSolver retrieves the parent Sector of the Face instance. Returns nil if no parent is set.
+func (fc *Face) GetParentSolver() *collisions.Solver {
 	return fc.parent.GetSolver()
+}
+
+// GetParent returns the volume that owns this face.
+func (fc *Face) GetParent() *Volume {
+	return fc.parent
 }
 
 // SetParent assigns a parent sector to the segment.

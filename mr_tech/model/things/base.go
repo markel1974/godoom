@@ -481,6 +481,7 @@ func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, forc
 		if closestVol != nil {
 			closestVol.Deform(impactPoint, impulse, dentRadius)
 		} else {
+			//closestFace.GetParent().Deform(impactPoint, impulse, dentRadius)
 			closestFace.Deform(impactPoint, impulse, dentRadius)
 		}
 		//t.spawnBulletHole(impactX, impactY, impactZ, nil)

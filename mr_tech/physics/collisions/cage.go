@@ -32,7 +32,7 @@ type IFace interface {
 
 	Translate(int, float64, float64, float64) (float64, float64, float64)
 
-	GetParent() *Solver
+	GetParentSolver() *Solver
 
 	Get0() (float64, float64, float64)
 
@@ -1523,7 +1523,7 @@ func (s *Cage) Translate(slot int, src aabb.IObject, deltaX, deltaY, deltaZ floa
 	lEnt := s.entity
 	if f, ok := src.(IFace); ok {
 		nX, nY, nZ := f.GetNormal()
-		if p := f.GetParent(); p != nil {
+		if p := f.GetParentSolver(); p != nil {
 
 			if rEnt := p.GetEntity(); rEnt != nil {
 				rA00, rA01, rA02, rA10, rA11, rA12, rA20, rA21, rA22 := rEnt.GetAxes()

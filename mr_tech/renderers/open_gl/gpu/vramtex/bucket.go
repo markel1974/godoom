@@ -5,7 +5,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-// Bucket stores VRAM 2D texture array IDs, capacity, and layer counts for one mip bucket size.
+// Bucket groups texture array storage and allocation state for resident textures of a shared size.
 type Bucket struct {
 	ctx           api.IContext
 	Size          int
@@ -20,11 +20,12 @@ type Bucket struct {
 	EmissiveArray uint32
 }
 
-// NewBucket creates and initializes a new Bucket with the specified size and a default count of zero.
+// NewBucket creates a bucket for the given graphics context and texture size.
 func NewBucket(ctx api.IContext, size int) *Bucket {
 	return &Bucket{ctx: ctx, Size: size, Count: 0}
 }
 
+// Clear resets the bucket to an empty state, discarding resident mappings and texture array handles.
 func (b *Bucket) Clear() {
 	b.Count = 0
 	b.Layer = 0
@@ -37,7 +38,7 @@ func (b *Bucket) Clear() {
 	b.EmissiveArray = 0
 }
 
-// TrimTrailingFreeLayers shrinks b.Layer and b.Resident past any freed tail slots while keeping active indices intact.
+// TrimTrailingFreeLayers removes nil resident layers from the end and drops free-layer entries beyond the new layer count.
 func (b *Bucket) TrimTrailingFreeLayers() {
 	trimmed := false
 	for b.Layer > 0 && b.Resident[b.Layer-1] == nil {
@@ -57,7 +58,8 @@ func (b *Bucket) TrimTrailingFreeLayers() {
 	b.FreeLayers = kept
 }
 
-// PopLowestFreeLayer pops and returns the lowest available layer index from b.FreeLayers.
+// PopLowestFreeLayer removes and returns the smallest available layer index.
+// It reports false when no free layer is available.
 func (b *Bucket) PopLowestFreeLayer() (int32, bool) {
 	if len(b.FreeLayers) == 0 {
 		return 0, false

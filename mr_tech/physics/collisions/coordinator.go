@@ -91,7 +91,7 @@ func NewCoordinator(solverIterations, initialCap int, queryContactsFn QueryConta
 		for i := start; i < end; i++ {
 			cage := c.running[c.clampQueue[i]].cage
 			c.clampStaticFn(cage)
-			cage.CommitStaticClamp()
+			cage.StaticFacesCommitClamp()
 		}
 	}
 	c.ensureWorkers(sharedWorkerPool.WorkerCount())
@@ -480,7 +480,7 @@ func (c *Coordinator) Step() {
 	}
 	for x := 0; x < c.runningLen; x++ {
 		s := c.running[x]
-		s.cage.CommitStaticClamp()
+		s.cage.StaticFacesCommitClamp()
 		s.entity.SetOnGround(s.cage.HasFloor())
 		if c.jointsLen > 0 && c.jointSupported[x] {
 			s.entity.DampCalmRagdoll()

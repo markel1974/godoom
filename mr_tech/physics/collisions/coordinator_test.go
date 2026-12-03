@@ -225,7 +225,7 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 				break
 			}
 		}
-		cage.CommitStaticClamp()
+		cage.StaticFacesCommitClamp()
 	}
 
 	coord := NewCoordinator(8, 16, queryFn, clampFn)
@@ -278,7 +278,7 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 				break
 			}
 		}
-		cage.CommitStaticClamp()
+		cage.StaticFacesCommitClamp()
 	}
 	soleCoord := NewCoordinator(8, 16, soleQueryFn, soleClampFn)
 	sSole.GetEntity().SetV(-60, 0, 0)
@@ -303,9 +303,9 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 	clampStaticQueriesA = 0
 	sA.GetEntity().AddTo(-80, 0, 0)
 	for iter := 0; iter < 8; iter++ {
-		if cA.NeedsStaticClamp() {
+		if cA.StaticFacesNeedsClamp() {
 			clampFn(cA)
-			cA.CommitStaticClamp()
+			cA.StaticFacesCommitClamp()
 		}
 	}
 	if clampStaticQueriesA != 1 {
@@ -366,7 +366,7 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 				break
 			}
 		}
-		cage.CommitStaticClamp()
+		cage.StaticFacesCommitClamp()
 	}
 
 	assertSettled := func(name string, coord *Coordinator, steps, settleStart int, watch *Solver, participants ...*Solver) {
@@ -528,7 +528,7 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 			solver.ClampCachedStaticFaces(lAABB)
 			solver.StaticFaceFlushClamp(lAABB)
 			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
-			cage.CommitStaticClamp()
+			cage.StaticFacesCommitClamp()
 		}
 		for _, initX := range []float64{0.0, 0.2, 2.0} {
 			solver, _ := makeSixDoFBox(initX, 10.0, 20, 20, 20, 0.5, 0, 0, 0, 0)
@@ -555,7 +555,7 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 			solver.ClampCachedStaticFaces(lAABB)
 			solver.StaticFaceFlushClamp(lAABB)
 			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
-			cage.CommitStaticClamp()
+			cage.StaticFacesCommitClamp()
 		}
 		solver, _ := makeSixDoFBox(-2.0, 15.0, 6, 6, 30, 0.2, 0, 0.35, 0, 0)
 		coord := NewCoordinator(10, 8, qCorner, cCorner)

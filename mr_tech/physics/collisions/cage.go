@@ -22,6 +22,7 @@ const (
 	EdgeAllActive uint8 = EdgeABActive | EdgeBCActive | EdgeCAActive
 )
 
+// IFace abstracts a world or local collision triangle face with bounds, normal, and edge metadata.
 type IFace interface {
 	GetAABB() *aabb.AABB
 
@@ -46,9 +47,6 @@ type IFace interface {
 	ActiveEdgeMask() uint8
 }
 
-// ImpactInelastic represents a collision mode where objects experience infinite resistance to penetration or displacement.
-// ImpactElastic represents a collision impact mode where entities respond elastically, maintaining relative motion post-impact.
-// ImpactStep is a constant representing a collision mode where the entity encounters a step or small height difference.
 const (
 	// ImpactInelastic represents a collision mode where objects experience infinite resistance to penetration or displacement.
 	ImpactInelastic = ImpactMode(1)
@@ -81,7 +79,7 @@ const planeEpsilon = 0.01
 // toiTieEpsilon represents a small positive threshold used to handle numerical imprecision in time of impact calculations.
 const toiTieEpsilon = 1e-4
 
-// TotalSlots represents the total available slots, computed as BucketSize * FacesPerBucket.
+// totalSlots represents the total available per-frame slots across all collision buckets.
 const totalSlots = BucketSize * FacesPerBucket
 
 // floorGroundTolerance keeps floor contact grounded within a small vertical hover band.
@@ -90,9 +88,10 @@ const floorGroundTolerance = 0.25
 // floorNormalThreshold matches the rigid-body floor normal threshold for valid ground support.
 const floorNormalThreshold = 0.7
 
-const LocalSlotMax = 2
+// localSlotMax caps reusable local-space AABB entities needed during narrow-phase translation.
+const localSlotMax = 2
 
-// Cage represents a data structure for managing collision information for a physical entity.[cite: 6]
+// Cage manages broad-phase swept bounds, narrow-phase contact accumulation, and pushout state for a physical entity.
 type Cage struct {
 	seen                []uint64
 	session             uint64
@@ -101,7 +100,7 @@ type Cage struct {
 	entity              *rigid_body.Entity
 	buckets             [BucketSize]*Bucket
 	ellipsoid           *rigid_body.Entity
-	ellipsoidLocal      [LocalSlotMax]*rigid_body.Entity
+	ellipsoidLocal      [localSlotMax]*rigid_body.Entity
 	cX, cY, cZ          float64
 	dX, dY, dZ          float64
 	tX, tY, tZ          float64
@@ -156,13 +155,15 @@ type Cage struct {
 
 var _counter atomic.Uint64
 
-// NewCageSequence creates a new Cage for object using the next sequence ID.
+// --- Lifecycle & Setup ---
+
+// NewCageSequence creates a new Cage using the next atomic sequence ID.
 func NewCageSequence() *Cage {
 	id := _counter.Add(1) - 1
 	return NewCage(id)
 }
 
-// NewCage creates and returns a new instance of Cage initialized with the specified IThing object.[cite: 6]
+// NewCage creates a Cage with identifier id and preallocated collision scratch buffers.
 func NewCage(id uint64) *Cage {
 	c := &Cage{
 		id:            id,
@@ -192,7 +193,7 @@ func NewCage(id uint64) *Cage {
 	return c
 }
 
-// Setup assigns the object used by the cage and returns nil.
+// Setup binds solver, its object, and its entity to the collision cage.
 func (s *Cage) Setup(solver *Solver) error {
 	s.solver = solver
 	s.object = solver.GetObject()
@@ -200,17 +201,7 @@ func (s *Cage) Setup(solver *Solver) error {
 	return nil
 }
 
-// GetObject returns the object associated with the cage.[cite: 6]
-func (s *Cage) GetObject() aabb.IObject {
-	return s.object
-}
-
-// GetSlots returns the cage's active collision slot collection.
-func (s *Cage) GetSlots() *Slots {
-	return s.slots
-}
-
-// Rebuild recalculates the collision cage dimensions, position, and broad-phase swept volume using the given maxStep value.[cite: 6]
+// Rebuild recalculates the collision cage dimensions, position, and broad-phase swept volume for session using maxStep.
 func (s *Cage) Rebuild(maxStep float64, session uint64) {
 	s.session = session
 	lEnt := s.entity
@@ -282,6 +273,59 @@ func (s *Cage) Rebuild(maxStep float64, session uint64) {
 	s.maxStep = maxStep
 }
 
+// ZeroDisplacement resets any pending displacement delta and frame push baselines on this cage when entering sleep.
+func (s *Cage) ZeroDisplacement() {
+	s.dX, s.dY, s.dZ = 0, 0, 0
+	s.stepDX, s.stepDY, s.stepDZ = 0, 0, 0
+	s.passDX, s.passDY, s.passDZ = 0, 0, 0
+	s.applied = false
+	curX, curY, curZ := s.entity.GetCenter()
+	s.cX, s.cY, s.cZ = curX, curY, curZ
+	s.tX, s.tY, s.tZ = curX, curY, curZ
+	s.appliedX, s.appliedY, s.appliedZ = curX, curY, curZ
+}
+
+// SetSpawnOrigin records a safe pre-spawn or pre-rotation origin for the next Rebuild sweep and static clamp.
+func (s *Cage) SetSpawnOrigin(x, y, z float64) {
+	s.spawnX, s.spawnY, s.spawnZ = x, y, z
+	s.hasSpawnOrigin = true
+	s.forceStaticClamp = true
+}
+
+// HasSpawnOrigin reports whether a pending spawn origin is set on this cage.
+func (s *Cage) HasSpawnOrigin() bool {
+	return s.hasSpawnOrigin
+}
+
+// SetApplied marks the collision cage as having applied its frame displacement and records entity center for tracking push-out offset.
+func (s *Cage) SetApplied() {
+	s.applied = true
+	lEnt := s.entity
+	s.appliedX, s.appliedY, s.appliedZ = lEnt.GetCenter()
+}
+
+// GetPushOffset returns the accumulated positional push-out offset of the entity in the current frame.
+func (s *Cage) GetPushOffset() (float64, float64, float64) {
+	lEnt := s.entity
+	curX, curY, curZ := lEnt.GetCenter()
+	if s.applied {
+		return curX - s.appliedX, curY - s.appliedY, curZ - s.appliedZ
+	}
+	return curX - s.cX, curY - s.cY, curZ - s.cZ
+}
+
+// SetCollisionGroup assigns a non-zero skeleton/island collision filter group ID.
+func (s *Cage) SetCollisionGroup(group uint64) {
+	s.collisionGroup = group
+}
+
+// GetCollisionGroup returns this cage's collision filter group ID (0 means default, collides with all).
+func (s *Cage) GetCollisionGroup() uint64 {
+	return s.collisionGroup
+}
+
+// --- Parallel Acquisition & Face Queuing ---
+
 // BeginAcquire switches this cage into read-only parallel acquisition mode for wave.
 func (s *Cage) BeginAcquire(wave uint64) {
 	s.acquireWave = wave
@@ -310,6 +354,92 @@ func (s *Cage) EndAcquire() {
 func (s *Cage) IsAcquiring() bool {
 	return s.acquiring
 }
+
+// AddFace appends a pair of faces (rFace and lFace) to the pending face queue, growing storage if needed.
+func (s *Cage) AddFace(rFace IFace, lFace IFace) {
+	if s.facesIdx >= len(s.faces) {
+		n := make([]*Faces, len(s.faces)*2)
+		copy(n, s.faces)
+		for i := len(s.faces); i < len(n); i++ {
+			n[i] = NewFaces()
+		}
+		s.faces = n
+	}
+	f := s.faces[s.facesIdx]
+	f.rFace.SetIFace(rFace)
+	f.lFace.SetIFace(lFace)
+	s.facesIdx++
+}
+
+// Commit processes pending face overlaps in this Cage against either another dynamic Cage or static world geometry.
+func (s *Cage) Commit(rCage *Cage) {
+	if rCage != nil {
+		if s.acquiring {
+			s.dynamicFacesAcquireManifold(rCage)
+		} else {
+			s.dynamicFacesCommitManifold(rCage)
+		}
+		s.facesIdx = 0
+		return
+	}
+	if s.acquiring {
+		s.staticSlotStart = s.slots.Len()
+		s.staticContact.Commit(s, s.ellipsoid.GetAABB())
+		s.staticSlotEnd = s.slots.Len()
+	} else {
+		s.staticContact.Commit(s, s.ellipsoid.GetAABB())
+	}
+	s.facesIdx = 0
+}
+
+// HasSeen checks if the given Cage has already been marked as seen in the current session.
+func (s *Cage) HasSeen(rCage *Cage) bool {
+	if rCage.id >= uint64(len(s.seen)) {
+		return s.session == 0
+	}
+	return s.seen[rCage.id] == s.session
+}
+
+// Seen marks a given Cage as observed by this Cage within the current session.
+func (s *Cage) Seen(rCage *Cage) {
+	if rCage.id >= uint64(len(s.seen)) {
+		s.growSeen(rCage.id)
+	}
+	s.seen[rCage.id] = s.session
+}
+
+// growSeen expands the seen-session tracking slice to accommodate idx while preserving existing marks.
+func (s *Cage) growSeen(idx uint64) {
+	newCap := uint64(len(s.seen)) * 2
+	if newCap <= idx {
+		newCap = idx + 64
+	}
+	n := make([]uint64, newCap)
+	copy(n, s.seen)
+	s.seen = n
+}
+
+// addTouchPartner records partner in s's touch buffer once per step, growing beyond the initial 8-slot backing if needed.
+func (s *Cage) addTouchPartner(partner *Cage) {
+	for _, existing := range s.touchPartners {
+		if existing == partner {
+			return
+		}
+	}
+	s.touchPartners = append(s.touchPartners, partner)
+}
+
+// TouchPartnersLen returns the number of zero-penetration kinematic floor partners recorded on this cage.
+func (s *Cage) TouchPartnersLen() int {
+	return len(s.touchPartners)
+}
+
+// TouchPartnerAt returns the recorded kinematic touch partner at idx.
+func (s *Cage) TouchPartnerAt(idx int) *Cage {
+	return s.touchPartners[idx]
+}
+
+// --- DynamicFaces ---
 
 // DynamicFacesCanAcquire reports whether this cage owns evaluating the dynamic pair (s, rCage)
 // during parallel read-only acquisition without writing to rCage.
@@ -361,370 +491,9 @@ func (s *Cage) DynamicFacesFlushPending() {
 	s.pending.Reset()
 }
 
-// AddFace adds a pair of faces (rFace and lFace) to the Cage, resizing the internal slice if needed.[cite: 6]
-func (s *Cage) AddFace(rFace IFace, lFace IFace) {
-	if s.facesIdx >= len(s.faces) {
-		n := make([]*Faces, len(s.faces)*2)
-		copy(n, s.faces)
-		for i := len(s.faces); i < len(n); i++ {
-			n[i] = NewFaces()
-		}
-		s.faces = n
-	}
-	f := s.faces[s.facesIdx]
-	f.rFace.SetIFace(rFace)
-	f.lFace.SetIFace(lFace)
-	s.facesIdx++
-}
-
-// Commit processes pending face overlaps in this Cage against either another dynamic Cage or static world geometry.
-func (s *Cage) Commit(rCage *Cage) {
-	if rCage != nil {
-		if s.acquiring {
-			s.dynamicFacesAcquireManifold(rCage)
-		} else {
-			s.dynamicFacesCommitManifold(rCage)
-		}
-		s.facesIdx = 0
-		return
-	}
-	if s.acquiring {
-		s.staticSlotStart = s.slots.Len()
-		s.staticContact.Commit(s, s.ellipsoid.GetAABB())
-		s.staticSlotEnd = s.slots.Len()
-	} else {
-		s.staticContact.Commit(s, s.ellipsoid.GetAABB())
-	}
-	s.facesIdx = 0
-}
-
-// addTouchPartner records partner in s's touch buffer once per step, growing beyond the initial 8-slot backing if needed.
-func (s *Cage) addTouchPartner(partner *Cage) {
-	for _, existing := range s.touchPartners {
-		if existing == partner {
-			return
-		}
-	}
-	s.touchPartners = append(s.touchPartners, partner)
-}
-
-// TouchPartnersLen returns the number of zero-penetration kinematic floor partners recorded on this cage.
-func (s *Cage) TouchPartnersLen() int {
-	return len(s.touchPartners)
-}
-
-// TouchPartnerAt returns the recorded kinematic touch partner at idx.
-func (s *Cage) TouchPartnerAt(idx int) *Cage {
-	return s.touchPartners[idx]
-}
-
-// StaticFacesEvalClamp evaluates static contact geometry against lAABB and rFace without mutating Entity or Cinematic.
-func (s *Cage) StaticFacesEvalClamp(lAABB *aabb.AABB, rFace IFace) (nx, ny, nz, pen float64, floorHit, apply bool) {
-	if !rFace.IsSolid() {
-		return 0, 0, 0, 0, false, false
-	}
-	evalFace := s.staticContact.evalFace
-	evalFace.SetIFace(rFace)
-	return s.staticFacesEvalClampFace(lAABB, evalFace)
-}
-
-// staticFacesEvalClampFace evaluates a solid face against the local AABB, updates geometric contact buffers,
-// and returns the contact normal, penetration, floor contact flag, and whether pushout is required.
-func (s *Cage) staticFacesEvalClampFace(lAABB *aabb.AABB, rFace *Face) (nx, ny, nz, pen float64, floorHit, apply bool) {
-	if !rFace.IsSolid() {
-		return 0, 0, 0, 0, false, false
-	}
-	fc := s.staticContact
-	if !s.staticFacesEval(fc, lAABB, rFace) {
-		return 0, 0, 0, 0, false, false
-	}
-	if fc.pen <= 0.0 {
-		if fc.bucket == BucketFloor && fc.dist <= floorGroundTolerance {
-			s.hasFloor = true
-			return 0, 0, 0, 0, true, false
-		}
-		return 0, 0, 0, 0, false, false
-	}
-	if fc.bucket == BucketFloor {
-		s.hasFloor = true
-		floorHit = true
-	}
-	if fc.bucket.IsWall() {
-		if fc.clampWallShouldSkip(s.GetCurrBaseZ(), s.GetBaseZ(), s.maxStep, s.dZ) {
-			return 0, 0, 0, 0, floorHit, false
-		}
-		if fc.cornerHit {
-			if fc.HasCoplanarFlatWall() || fc.AddClampCorner(rFace.IFace) {
-				return 0, 0, 0, 0, floorHit, false
-			}
-		} else {
-			fc.RecordFlatWall()
-		}
-	}
-	fc.AddClampNormal(fc.nX, fc.nY, fc.nZ)
-	return fc.nX, fc.nY, fc.nZ, fc.pen, floorHit, true
-}
-
-// StaticFacesCachedLen returns the number of solid faces buffered in the per-frame broadphase cache.
-func (s *Cage) StaticFacesCachedLen() int {
-	return s.staticContact.cachedFacesLen
-}
-
-// StaticFacesEvalCachedAt evaluates the cached static face at idx against lAABB for static clamping.
-func (s *Cage) StaticFacesEvalCachedAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, floorHit, apply bool) {
-	return s.staticFacesEvalClampFace(lAABB, s.staticContact.cachedFaces[idx])
-}
-
-// StaticFacesClampCornersLen returns the number of deferred corner faces queued for flush clamping.
-func (s *Cage) StaticFacesClampCornersLen() int {
-	return s.staticContact.clampCornersLen
-}
-
-// StaticFacesEvalFlushClampCornerAt evaluates the deferred clamp corner at idx against lAABB without mutating Entity or Cinematic.
-func (s *Cage) StaticFacesEvalFlushClampCornerAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, apply bool) {
-	fc := s.staticContact
-	if !s.staticFacesEval(fc, lAABB, fc.clampCorners[idx]) || fc.pen <= 0.0 {
-		return 0, 0, 0, 0, false
-	}
-	if fc.bucket.IsWall() {
-		if fc.clampWallShouldSkip(s.GetCurrBaseZ(), s.GetBaseZ(), s.maxStep, s.dZ) || fc.HasCoplanarFlatWall() {
-			return 0, 0, 0, 0, false
-		}
-	}
-	fc.AddClampNormal(fc.nX, fc.nY, fc.nZ)
-	return fc.nX, fc.nY, fc.nZ, fc.pen, true
-}
-
-// StaticFacesClearFlushClampCorners clears the deferred clamp corner queue after a flush clamp sweep.
-func (s *Cage) StaticFacesClearFlushClampCorners() {
-	s.staticContact.clampCornersLen = 0
-}
-
-// StaticFacesAdvanceClampTarget shifts the cage's current sweep target after an external static clamp pushout.
-func (s *Cage) StaticFacesAdvanceClampTarget(dx, dy, dz float64) {
-	s.tX += dx
-	s.tY += dy
-	s.tZ += dz
-	s.dX = s.tX - s.cX
-	s.dY = s.tY - s.cY
-	s.dZ = s.tZ - s.cZ
-}
-
-// StaticFacesBeginCache initializes the per-frame cached static face list for the given broadphase AABB.
-func (s *Cage) StaticFacesBeginCache(lAABB *aabb.AABB) {
-	s.staticContact.BeginStaticFaceCache(lAABB)
-}
-
-// StaticFacesAddCached records a solid static face in this cage's per-frame broadphase cache.
-func (s *Cage) StaticFacesAddCached(rFace IFace) {
-	s.staticContact.AddCachedFace(rFace)
-}
-
-// StaticFacesCommitCache marks the cage's per-frame cached static faces as complete for reuse.
-func (s *Cage) StaticFacesCommitCache() {
-	s.staticContact.CommitStaticFaceCache()
-}
-
-// StaticFacesBeginPaddedQuery expands lAABB temporarily to cover nearby post-push clamping and starts the static face cache.
-func (s *Cage) StaticFacesBeginPaddedQuery(lAABB *aabb.AABB) (minX, minY, minZ, maxX, maxY, maxZ float64) {
-	minX, minY, minZ, maxX, maxY, maxZ = lAABB.GetMinMax()
-	padX := math.Max(s.eRadX, 4.0) + math.Abs(s.dX)
-	padY := math.Max(s.eRadY, 4.0) + math.Abs(s.dY)
-	padZ := math.Max(s.maxStep, math.Max(s.eRadZ, 4.0)) + math.Abs(s.dZ)
-	lAABB.Rebuild(minX-padX, minY-padY, minZ-padZ, maxX+padX, maxY+padY, maxZ+padZ)
-	s.StaticFacesBeginCache(lAABB)
-	return minX, minY, minZ, maxX, maxY, maxZ
-}
-
-// StaticFacesEndPaddedQuery restores the tight clamp AABB bounds and commits the cached static faces for reuse.
-func (s *Cage) StaticFacesEndPaddedQuery(lAABB *aabb.AABB, minX, minY, minZ, maxX, maxY, maxZ float64) {
-	lAABB.Rebuild(minX, minY, minZ, maxX, maxY, maxZ)
-	s.StaticFacesCommitCache()
-}
-
-// StaticFacesHasCache reports whether cached static faces cover lAABB without needing a fresh BVH query.
-func (s *Cage) StaticFacesHasCache(lAABB *aabb.AABB) bool {
-	return s.staticContact.HasStaticFaceCache(lAABB)
-}
-
-// StaticFacesCachePending copies pending static faces queued via AddFace into the per-frame broadphase cache.
-func (s *Cage) StaticFacesCachePending(lAABB *aabb.AABB) {
-	fc := s.staticContact
-	fc.BeginStaticFaceCache(lAABB)
-	for i := 0; i < s.facesIdx; i++ {
-		fc.AddCachedFace(s.faces[i].rFace.IFace)
-	}
-	fc.CommitStaticFaceCache()
-}
-
-// staticFacesAddTriangleManifold emits either the single closest contact for KeepUpright entities or a clipped OBB
-// multipoint manifold against static triangle rFace, falling back to a stabilized contact when clipping misses.
-func (s *Cage) staticFacesAddTriangleManifold(fc *StaticFaceContact, rFace *Face, iMode ImpactMode) {
-	rIFace := rFace.IFace
-	if s.entity.KeepUpright() {
-		px, py, pz := fc.contactX, fc.contactY, fc.contactZ
-		if !fc.hasContact {
-			px, py, pz = s.staticFacesProjectStabilizedContact(fc)
-		}
-		entry := s.addToBucketEntry(fc.bucket, nil, rIFace, fc.dist, fc.pen, fc.nX, fc.nY, fc.nZ, px, py, pz, fc.maxZ, iMode)
-		if entry != nil && fc.bucket.IsWall() {
-			entry.SetCornerOrigin(fc.cornerHit, fc.origNX, fc.origNY, fc.origNZ, fc.origAX, fc.origAY, fc.origAZ)
-		}
-		return
-	}
-	v0x, v0y, v0z := rFace.Get0()
-	v1x, v1y, v1z := rFace.Get1()
-	v2x, v2y, v2z := rFace.Get2()
-	entCX, entCY, entCZ := s.entity.GetCenter()
-	offX, offY, offZ := s.tX-entCX, s.tY-entCY, s.tZ-entCZ
-	distStart := (s.cX-v0x)*fc.nX + (s.cY-v0y)*fc.nY + (s.cZ-v0z)*fc.nZ
-	distTarget := (s.tX-v0x)*fc.nX + (s.tY-v0y)*fc.nY + (s.tZ-v0z)*fc.nZ
-	extraPen := 0.0
-	shiftToTX, shiftToTY, shiftToTZ := 0.0, 0.0, 0.0
-	if distTarget < 0.0 {
-		tau := 0.0
-		if denom := distStart - distTarget; denom > 1e-12 && distStart > 0.0 {
-			tau = math.Max(0.0, math.Min(1.0, distStart/denom))
-		}
-		hitX := s.cX + tau*s.dX
-		hitY := s.cY + tau*s.dY
-		hitZ := s.cZ + tau*s.dZ
-		offX, offY, offZ = hitX-entCX, hitY-entCY, hitZ-entCZ
-		shiftToTX, shiftToTY, shiftToTZ = s.tX-hitX, s.tY-hitY, s.tZ-hitZ
-		extraPen = -distTarget
-	}
-	m := s.manifold
-	if m.ComputeStaticTriangle(s.entity.BoundingBox, offX, offY, offZ, fc.nX, fc.nY, fc.nZ, v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, fc.pen) {
-		added := 0
-		for pi := 0; pi < m.GetCount(); pi++ {
-			ptX, ptY, ptZ, ptPen := m.GetPoint(pi)
-			if extraPen > 0.0 {
-				ptPen = math.Min(fc.pen, ptPen+extraPen)
-				if pi == 0 && ptPen < fc.pen {
-					ptPen = fc.pen
-				}
-			}
-			if ptPen <= 0 {
-				continue
-			}
-			ptX = math.Max(s.tX-s.eRadX, math.Min(s.tX+s.eRadX, ptX+shiftToTX))
-			ptY = math.Max(s.tY-s.eRadY, math.Min(s.tY+s.eRadY, ptY+shiftToTY))
-			ptZ = math.Max(s.tZ-s.eRadZ, math.Min(s.tZ+s.eRadZ, ptZ+shiftToTZ))
-			entry := s.addToBucketEntry(fc.bucket, nil, rIFace, -ptPen, ptPen, fc.nX, fc.nY, fc.nZ, ptX, ptY, ptZ, fc.maxZ, iMode)
-			if entry != nil && fc.bucket.IsWall() {
-				entry.SetCornerOrigin(fc.cornerHit, fc.origNX, fc.origNY, fc.origNZ, fc.origAX, fc.origAY, fc.origAZ)
-			}
-			added++
-		}
-		if added > 0 {
-			return
-		}
-	}
-	if !fc.cornerHit {
-		if activeMask := rFace.ActiveEdgeMask(); activeMask != EdgeAllActive && s.eRadX > 0 && s.eRadY > 0 && s.eRadZ > 0 {
-			invRX, invRY, invRZ := 1.0/s.eRadX, 1.0/s.eRadY, 1.0/s.eRadZ
-			_, _, _, feat := ClosestPointOnTriangleFeature((v0x-s.tX)*invRX, (v0y-s.tY)*invRY, (v0z-s.tZ)*invRZ, (v1x-s.tX)*invRX, (v1y-s.tY)*invRY, (v1z-s.tZ)*invRZ, (v2x-s.tX)*invRX, (v2y-s.tY)*invRY, (v2z-s.tZ)*invRZ)
-			if IsInactiveTriangleFeature(feat, activeMask) {
-				return
-			}
-		}
-	}
-	px, py, pz := s.staticFacesProjectStabilizedContact(fc)
-	entry := s.addToBucketEntry(fc.bucket, nil, rIFace, fc.dist, fc.pen, fc.nX, fc.nY, fc.nZ, px, py, pz, fc.maxZ, iMode)
-	if entry != nil && fc.bucket.IsWall() {
-		entry.SetCornerOrigin(fc.cornerHit, fc.origNX, fc.origNY, fc.origNZ, fc.origAX, fc.origAY, fc.origAZ)
-	}
-}
-
-// staticFacesProjectStabilizedContact projects the stabilized single-point support onto the static face plane,
-// clamped to the triangle's world AABB bounds.
-func (s *Cage) staticFacesProjectStabilizedContact(fc *StaticFaceContact) (float64, float64, float64) {
-	supX, supY, supZ := s.entity.GetStabilizedContactPoint(-fc.nX, -fc.nY, -fc.nZ)
-	entCX, entCY, entCZ := s.entity.GetCenter()
-	supX += s.tX - entCX
-	supY += s.tY - entCY
-	supZ += s.tZ - entCZ
-	px, py, pz := fc.Project(supX, supY, supZ)
-	if !s.entity.KeepUpright() {
-		px = math.Max(s.tX-s.eRadX, math.Min(s.tX+s.eRadX, px))
-		py = math.Max(s.tY-s.eRadY, math.Min(s.tY+s.eRadY, py))
-		pz = math.Max(s.tZ-s.eRadZ, math.Min(s.tZ+s.eRadZ, pz))
-	}
-	return px, py, pz
-}
-
-// addToBucket adds a collision cage to the specified bucket and updates the slot list if a new cage is created.[cite: 6]
-func (s *Cage) addToBucket(bucket BucketType, rCage *Cage, rFace IFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z float64, maxZ float64, iMode ImpactMode) bool {
-	return s.addToBucketEntry(bucket, rCage, rFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z, maxZ, iMode) != nil
-}
-
-// addToBucketEntry adds a collision entry to the selected bucket and tracks it in the cage slots.
-// It returns the created entry, or nil if no entry was added.
-func (s *Cage) addToBucketEntry(bucket BucketType, rCage *Cage, rFace IFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z float64, maxZ float64, iMode ImpactMode) *Entry {
-	s.cradle.SetDirty()
-	entry := s.buckets[bucket].Add(bucket, s, rCage, rFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z, maxZ, iMode)
-	if entry != nil {
-		s.slots.Add(entry)
-		return entry
-	}
-	return nil
-}
-
 // DynamicFacesDiscardPending clears queued faces without committing them when a speculative query does not hit.
 func (s *Cage) DynamicFacesDiscardPending() {
 	s.facesIdx = 0
-}
-
-// dynamicFacesFirstSolid returns the first dynamic face pair queued on the cage where either face is solid.
-func (s *Cage) dynamicFacesFirstSolid() (IFace, IFace, bool) {
-	for i := 0; i < s.facesIdx; i++ {
-		f := s.faces[i]
-		if f.rFace.IsSolid() || f.lFace.IsSolid() {
-			return f.rFace.IFace, f.lFace.IFace, true
-		}
-	}
-	return nil, nil, false
-}
-
-// dynamicFacesEvalManifold populates s.manifold for a dynamic pair and returns the partner's target geometry.
-func (s *Cage) dynamicFacesEvalManifold(rCage *Cage) (lUpright, rUpright bool, rTx, rTy, rTz, rDX, rDY, rDZ, rRadX, rRadY, rRadZ float64) {
-	lEnt := s.entity
-	rEnt := rCage.GetEntity()
-	lUpright = lEnt.KeepUpright()
-	rUpright = rEnt.KeepUpright()
-	s.eRadX, s.eRadY, s.eRadZ = lEnt.HalfExtents()
-
-	rEntDX, rEntDY, rEntDZ := rEnt.GetFrameDisplacement()
-	rCX, rCY, rCZ := rEnt.GetCenter()
-	rDX, rDY, rDZ = rEntDX, rEntDY, rEntDZ
-	if rCage.session == s.session {
-		rCX, rCY, rCZ = rCage.cX, rCage.cY, rCage.cZ
-		rDX, rDY, rDZ = rCage.dX, rCage.dY, rCage.dZ
-	}
-	rTx, rTy, rTz = rCX+rDX, rCY+rDY, rCZ+rDZ
-	rRadX, rRadY, rRadZ = rEnt.HalfExtents()
-
-	m := s.manifold
-	switch {
-	case lUpright && rUpright:
-		m.ComputeCylinderSweptAtOffset(
-			s.cX, s.cY, s.cZ, s.dX, s.dY, s.dZ, s.eRadX, s.eRadZ,
-			rCX, rCY, rCZ, rDX, rDY, rDZ, rRadX, rRadZ,
-		)
-	case lUpright:
-		m.ComputeCylinderOBBSweptAtOffset(
-			s.cX, s.cY, s.cZ, s.dX, s.dY, s.dZ, s.eRadX, s.eRadZ,
-			rEnt.BoundingBox, rEntDX, rEntDY, rEntDZ,
-		)
-	case rUpright:
-		m.ComputeOBBCylinderSweptAtOffset(
-			lEnt.BoundingBox, s.dX, s.dY, s.dZ,
-			rCX, rCY, rCZ, rDX, rDY, rDZ, rRadX, rRadZ,
-		)
-	default:
-		m.ComputeSweptAtOffset(lEnt.BoundingBox, rEnt.BoundingBox, s.dX, s.dY, s.dZ, rEntDX, rEntDY, rEntDZ)
-	}
-	return lUpright, rUpright, rTx, rTy, rTz, rDX, rDY, rDZ, rRadX, rRadY, rRadZ
 }
 
 // DynamicFacesWillHit reports whether the queued solid faces against rCage produce a real narrow-phase hit,
@@ -782,7 +551,59 @@ func (s *Cage) DynamicFacesShouldWake(rCage *Cage) bool {
 	return maxPtPen > penThresh && nz > -0.70
 }
 
-// dynamicFacesAcquireManifold evaluates a dynamic collision pair into s.pendingDyn without mutating rCage.
+// dynamicFacesFirstSolid returns the first dynamic face pair queued on the cage where either face is solid.
+func (s *Cage) dynamicFacesFirstSolid() (IFace, IFace, bool) {
+	for i := 0; i < s.facesIdx; i++ {
+		f := s.faces[i]
+		if f.rFace.IsSolid() || f.lFace.IsSolid() {
+			return f.rFace.IFace, f.lFace.IFace, true
+		}
+	}
+	return nil, nil, false
+}
+
+// dynamicFacesEvalManifold populates s.manifold for a dynamic pair and returns the partner's target geometry.
+func (s *Cage) dynamicFacesEvalManifold(rCage *Cage) (lUpright, rUpright bool, rTx, rTy, rTz, rDX, rDY, rDZ, rRadX, rRadY, rRadZ float64) {
+	lEnt := s.entity
+	rEnt := rCage.GetEntity()
+	lUpright = lEnt.KeepUpright()
+	rUpright = rEnt.KeepUpright()
+	s.eRadX, s.eRadY, s.eRadZ = lEnt.HalfExtents()
+
+	rEntDX, rEntDY, rEntDZ := rEnt.GetFrameDisplacement()
+	rCX, rCY, rCZ := rEnt.GetCenter()
+	rDX, rDY, rDZ = rEntDX, rEntDY, rEntDZ
+	if rCage.session == s.session {
+		rCX, rCY, rCZ = rCage.cX, rCage.cY, rCage.cZ
+		rDX, rDY, rDZ = rCage.dX, rCage.dY, rCage.dZ
+	}
+	rTx, rTy, rTz = rCX+rDX, rCY+rDY, rCZ+rDZ
+	rRadX, rRadY, rRadZ = rEnt.HalfExtents()
+
+	m := s.manifold
+	switch {
+	case lUpright && rUpright:
+		m.ComputeCylinderSweptAtOffset(
+			s.cX, s.cY, s.cZ, s.dX, s.dY, s.dZ, s.eRadX, s.eRadZ,
+			rCX, rCY, rCZ, rDX, rDY, rDZ, rRadX, rRadZ,
+		)
+	case lUpright:
+		m.ComputeCylinderOBBSweptAtOffset(
+			s.cX, s.cY, s.cZ, s.dX, s.dY, s.dZ, s.eRadX, s.eRadZ,
+			rEnt.BoundingBox, rEntDX, rEntDY, rEntDZ,
+		)
+	case rUpright:
+		m.ComputeOBBCylinderSweptAtOffset(
+			lEnt.BoundingBox, s.dX, s.dY, s.dZ,
+			rCX, rCY, rCZ, rDX, rDY, rDZ, rRadX, rRadZ,
+		)
+	default:
+		m.ComputeSweptAtOffset(lEnt.BoundingBox, rEnt.BoundingBox, s.dX, s.dY, s.dZ, rEntDX, rEntDY, rEntDZ)
+	}
+	return lUpright, rUpright, rTx, rTy, rTz, rDX, rDY, rDZ, rRadX, rRadY, rRadZ
+}
+
+// dynamicFacesAcquireManifold evaluates a dynamic collision pair into s.pending without mutating rCage.
 func (s *Cage) dynamicFacesAcquireManifold(rCage *Cage) {
 	out := s.pending.Current()
 	if s.dynamicFacesBuildPending(rCage, out) {
@@ -976,179 +797,10 @@ func (s *Cage) dynamicFacesApplyPending(pd *PendingDynamicContact) {
 	}
 }
 
-// TranslateWorldToLocal transforms the world-space AABB of the ellipsoid to local-space relative to the given delta values.[cite: 6]
-func (s *Cage) TranslateWorldToLocal(slot int, deltaX, deltaY, deltaZ float64) *rigid_body.Entity {
-	w := s.ellipsoidLocal[slot]
-	from := s.ellipsoid.GetAABB()
-	lMinX := from.GetMinX() - deltaX
-	lMaxX := from.GetMaxX() - deltaX
-	lMinY := from.GetMinY() - deltaY
-	lMaxY := from.GetMaxY() - deltaY
-	lMinZ := from.GetMinZ() - deltaZ
-	lMaxZ := from.GetMaxZ() - deltaZ
-	w.Rebuild(lMinX, lMinY, lMinZ, lMaxX-lMinX, lMaxY-lMinY, lMaxZ-lMinZ)
-	return w
-}
+// --- StaticFaces ---
 
-// TranslateCage translates the collision cage based on the given slot and reference cage, returning the local AABB and offsets.[cite: 6]
-func (s *Cage) TranslateCage(slot int, rCage *Cage) (aabb.IObject, float64, float64, float64) {
-	lEnt := s.entity
-	lOx, lOy, lOz := lEnt.GetCenter()
-	lOx += s.dX
-	lOy += s.dY
-	lOz += s.dZ
-	rEnt := rCage.GetEntity()
-	rOx, rOy, rOz := rEnt.GetCenter()
-	rDX, rDY, rDZ := rEnt.GetFrameDisplacement()
-	rOx += rDX
-	rOy += rDY
-	rOz += rDZ
-
-	from := s.ellipsoid.GetAABB()
-	wMinX, wMaxX := from.GetMinX()-rOx, from.GetMaxX()-rOx
-	wMinY, wMaxY := from.GetMinY()-rOy, from.GetMaxY()-rOy
-	wMinZ, wMaxZ := from.GetMinZ()-rOz, from.GetMaxZ()-rOz
-
-	wCx, wCy, wCz := (wMinX+wMaxX)*0.5, (wMinY+wMaxY)*0.5, (wMinZ+wMaxZ)*0.5
-	wHx, wHy, wHz := (wMaxX-wMinX)*0.5, (wMaxY-wMinY)*0.5, (wMaxZ-wMinZ)*0.5
-
-	a00, a01, a02, a10, a11, a12, a20, a21, a22 := rEnt.GetAxes()
-	locCx := wCx*a00 + wCy*a01 + wCz*a02
-	locCy := wCx*a10 + wCy*a11 + wCz*a12
-	locCz := wCx*a20 + wCy*a21 + wCz*a22
-
-	locHx := math.Abs(a00)*wHx + math.Abs(a01)*wHy + math.Abs(a02)*wHz
-	locHy := math.Abs(a10)*wHx + math.Abs(a11)*wHy + math.Abs(a12)*wHz
-	locHz := math.Abs(a20)*wHx + math.Abs(a21)*wHy + math.Abs(a22)*wHz
-
-	w := s.ellipsoidLocal[slot]
-	w.Rebuild(locCx-locHx, locCy-locHy, locCz-locHz, locHx*2.0, locHy*2.0, locHz*2.0)
-	return w, rOx - lOx, rOy - lOy, rOz - lOz
-}
-
-// Translate updates the local ellipsoid of the given slot based on the provided AABB source and displacement values.[cite: 6]
-func (s *Cage) Translate(slot int, src aabb.IObject, deltaX, deltaY, deltaZ float64) *rigid_body.Entity {
-	w := s.ellipsoidLocal[slot]
-	to := src.GetAABB()
-	rLocCx := (to.GetMinX() + to.GetMaxX()) * 0.5
-	rLocCy := (to.GetMinY() + to.GetMaxY()) * 0.5
-	rLocCz := (to.GetMinZ() + to.GetMaxZ()) * 0.5
-	rLocHx := (to.GetMaxX() - to.GetMinX()) * 0.5
-	rLocHy := (to.GetMaxY() - to.GetMinY()) * 0.5
-	rLocHz := (to.GetMaxZ() - to.GetMinZ()) * 0.5
-
-	wCx, wCy, wCz := rLocCx+deltaX, rLocCy+deltaY, rLocCz+deltaZ
-	wHx, wHy, wHz := rLocHx, rLocHy, rLocHz
-
-	lEnt := s.entity
-	if f, ok := src.(IFace); ok {
-		nX, nY, nZ := f.GetNormal()
-		if p := f.GetParent(); p != nil {
-
-			if rEnt := p.GetEntity(); rEnt != nil {
-				rA00, rA01, rA02, rA10, rA11, rA12, rA20, rA21, rA22 := rEnt.GetAxes()
-				wCx = rA00*rLocCx + rA10*rLocCy + rA20*rLocCz + deltaX
-				wCy = rA01*rLocCx + rA11*rLocCy + rA21*rLocCz + deltaY
-				wCz = rA02*rLocCx + rA12*rLocCy + rA22*rLocCz + deltaZ
-				wHx = math.Abs(rA00)*rLocHx + math.Abs(rA10)*rLocHy + math.Abs(rA20)*rLocHz
-				wHy = math.Abs(rA01)*rLocHx + math.Abs(rA11)*rLocHy + math.Abs(rA21)*rLocHz
-				wHz = math.Abs(rA02)*rLocHx + math.Abs(rA12)*rLocHy + math.Abs(rA22)*rLocHz
-				fnX, fnY, fnZ := nX, nY, nZ
-				nX = rA00*fnX + rA10*fnY + rA20*fnZ
-				nY = rA01*fnX + rA11*fnY + rA21*fnZ
-				nZ = rA02*fnX + rA12*fnY + rA22*fnZ
-				rDX, rDY, rDZ := rEnt.GetFrameDisplacement()
-				wHx += math.Abs(rDX - s.dX)
-				wHy += math.Abs(rDY - s.dY)
-				wHz += math.Abs(rDZ - s.dZ)
-			}
-		}
-		sx, sy, sz := s.sweptHalfExtents(lEnt)
-		wHx += math.Abs(nX) * sx * 2.0
-		wHy += math.Abs(nY) * sy * 2.0
-		wHz += math.Abs(nZ) * sz * 2.0
-	}
-
-	lA00, lA01, lA02, lA10, lA11, lA12, lA20, lA21, lA22 := lEnt.GetAxes()
-	lLocCx := wCx*lA00 + wCy*lA01 + wCz*lA02
-	lLocCy := wCx*lA10 + wCy*lA11 + wCz*lA12
-	lLocCz := wCx*lA20 + wCy*lA21 + wCz*lA22
-
-	lLocHx := math.Abs(lA00)*wHx + math.Abs(lA01)*wHy + math.Abs(lA02)*wHz
-	lLocHy := math.Abs(lA10)*wHx + math.Abs(lA11)*wHy + math.Abs(lA12)*wHz
-	lLocHz := math.Abs(lA20)*wHx + math.Abs(lA21)*wHy + math.Abs(lA22)*wHz
-
-	w.Rebuild(lLocCx-lLocHx, lLocCy-lLocHy, lLocCz-lLocHz, lLocHx*2.0, lLocHy*2.0, lLocHz*2.0)
-	return w
-}
-
-// HasSeen checks if the given Cage has already been marked as seen in the current Cage.[cite: 6]
-func (s *Cage) HasSeen(rCage *Cage) bool {
-	if rCage.id >= uint64(len(s.seen)) {
-		return s.session == 0
-	}
-	return s.seen[rCage.id] == s.session
-}
-
-// Seen marks a given Cage as observed by the current Cage within its internal tracking.[cite: 6]
-func (s *Cage) Seen(rCage *Cage) {
-	if rCage.id >= uint64(len(s.seen)) {
-		s.growSeen(rCage.id)
-	}
-	s.seen[rCage.id] = s.session
-}
-
-func (s *Cage) GetCurrBaseZ() float64 { return s.tZ - s.eRadZ }
-
-// GetBaseZ computes the base Z value of the collision cage by subtracting the ellipsoid radius in Z direction from its center Z coordinate.[cite: 6]
-func (s *Cage) GetBaseZ() float64 { return s.cZ - s.eRadZ }
-
-// GetSlotsLen returns the current number of active slots in the Cage.[cite: 6]
-func (s *Cage) GetSlotsLen() int { return s.slots.Len() }
-
-// GetSlot returns the Entry at the specified index in the slots slice.[cite: 6]
-func (s *Cage) GetSlot(i int) *Entry { return s.slots.At(i) }
-
-// GetVolumeObject returns the cage volume object, or nil if no volume object is set.
-func (s *Cage) GetVolumeObject() aabb.IObject { return s.volumeObj }
-
-// GetRad retrieves the ellipsoid radii along the X, Y, and Z axes.[cite: 6]
-func (s *Cage) GetRad() (float64, float64, float64) { return s.eRadX, s.eRadY, s.eRadZ }
-
-func (s *Cage) GetRadZ() float64 { return s.eRadZ }
-
-// GetC returns the center coordinates (cX, cY, cZ) of the Cage.[cite: 6]
-func (s *Cage) GetC() (float64, float64, float64) { return s.cX, s.cY, s.cZ }
-
-// GetDisplacement returns the displacement of the collision cage along the x, y, and z axes.[cite: 6]
-func (s *Cage) GetDisplacement() (float64, float64, float64) { return s.stepDX, s.stepDY, s.stepDZ }
-
-// GetT retrieves the current transformed coordinates (tX, tY, tZ) of the Cage.[cite: 6]
-func (s *Cage) GetT() (float64, float64, float64) { return s.tX, s.tY, s.tZ }
-
-// GetNetDisplacement returns the net center shift across the entire tick from start-of-step (cX, cY, cZ).
-func (s *Cage) GetNetDisplacement() (float64, float64, float64) {
-	curX, curY, curZ := s.entity.GetCenter()
-	return curX - s.cX, curY - s.cY, curZ - s.cZ
-}
-
-func (s *Cage) GetTZ() float64 { return s.tZ }
-
-// BucketCount returns the number of entries in the specified bucket.[cite: 6]
-func (s *Cage) BucketCount(t BucketType) int { return s.buckets[t].Count() }
-
-// HasEntryFor reports whether the specified bucket holds an active dynamic entry for entityId.
-func (s *Cage) HasEntryFor(t BucketType, entityId uint64) bool {
-	return s.buckets[t].HasEntryFor(entityId)
-}
-
-// IsBucketPenetrable reports whether pushing along bucket b's blocking direction is free of inelastic/pinned obstacles.
-func (s *Cage) IsBucketPenetrable(b BucketType, from uint64) bool {
-	return s.buckets[b].Penetrable(from, 0)
-}
-
-// NeedsStaticClamp reports whether the entity center moved or KeepUpright toggled since the last validated static clamp.
-func (s *Cage) NeedsStaticClamp() bool {
+// StaticFacesNeedsClamp reports whether the entity center moved or KeepUpright toggled since the last validated static clamp.
+func (s *Cage) StaticFacesNeedsClamp() bool {
 	if s.forceStaticClamp || s.entity.KeepUpright() != s.prevKeepUpright {
 		return true
 	}
@@ -1160,39 +812,22 @@ func (s *Cage) NeedsStaticClamp() bool {
 	return dx*dx+dy*dy+dz*dz > clampToleranceSq
 }
 
-// CommitStaticClamp records the current entity center and KeepUpright state as the latest statically clamped baseline.
-func (s *Cage) CommitStaticClamp() {
+// StaticFacesCommitClamp records the current entity center and KeepUpright state as the latest statically clamped baseline.
+func (s *Cage) StaticFacesCommitClamp() {
 	s.clampX, s.clampY, s.clampZ = s.entity.GetCenter()
 	s.prevKeepUpright = s.entity.KeepUpright()
 	s.forceStaticClamp = false
 }
 
-// IsBlockedAlong reports whether pushing this cage along unit direction (dirX, dirY, dirZ)
-// pushes into any active or clamped static world face.
-func (s *Cage) IsBlockedAlong(dirX, dirY, dirZ float64) bool {
-	const wallBlockDotThreshold = -0.85
-	if s.staticContact.IsBlockedAlong(dirX, dirY, dirZ, wallBlockDotThreshold) {
-		return true
-	}
-	return s.slots.HasImpactInelastic(dirX, dirY, dirZ, wallBlockDotThreshold)
+// StaticFacesGetClampState returns the current static clamp baseline coordinates and floor flag.
+func (s *Cage) StaticFacesGetClampState() (float64, float64, float64, bool) {
+	return s.clampX, s.clampY, s.clampZ, s.hasFloor
 }
 
-// sweptHalfExtents returns the broad-phase half-extents for s without inflating yaw-invariant KeepUpright entities.
-func (s *Cage) sweptHalfExtents(ent *rigid_body.Entity) (float64, float64, float64) {
-	if ent.KeepUpright() {
-		return s.eRadX, s.eRadY, s.eRadZ
-	}
-	sx, sy, sz := ent.GetSweptHalfExtents()
-	if sx < s.eRadX {
-		sx = s.eRadX
-	}
-	if sy < s.eRadY {
-		sy = s.eRadY
-	}
-	if sz < s.eRadZ {
-		sz = s.eRadZ
-	}
-	return sx, sy, sz
+// StaticFacesRestoreClampState restores the static clamp baseline coordinates and floor flag.
+func (s *Cage) StaticFacesRestoreClampState(cx, cy, cz float64, hasFloor bool) {
+	s.clampX, s.clampY, s.clampZ = cx, cy, cz
+	s.hasFloor = hasFloor
 }
 
 // StaticFacesBeginClamp prepares a temporary swept broad-phase cage from the last valid clamped center to the current entity center,
@@ -1229,95 +864,143 @@ func (s *Cage) StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origD
 	s.tX, s.tY, s.tZ = origTX, origTY, origTZ
 }
 
-// overlapsTargetXY reports whether the target XY footprint at tX, tY overlaps [minX, maxX] x [minY, maxY].
-func (s *Cage) overlapsTargetXY(minX, maxX, minY, maxY float64) bool {
-	return s.tX+s.eRadX > minX && maxX > s.tX-s.eRadX && s.tY+s.eRadY > minY && maxY > s.tY-s.eRadY
+// StaticFacesAdvanceClampTarget shifts the cage's current sweep target after an external static clamp pushout.
+func (s *Cage) StaticFacesAdvanceClampTarget(dx, dy, dz float64) {
+	s.tX += dx
+	s.tY += dy
+	s.tZ += dz
+	s.dX = s.tX - s.cX
+	s.dY = s.tY - s.cY
+	s.dZ = s.tZ - s.cZ
 }
 
-// GetAABB returns the axis-aligned bounding box (AABB) representing the broad-phase collision geometry of the cage.[cite: 6]
-func (s *Cage) GetAABB() *aabb.AABB { return s.ellipsoid.GetAABB() }
-
-// HasFloor reports whether the collision cage has floor or multi-contact cradle support.[cite: 6]
-func (s *Cage) HasFloor() bool {
-	if s.hasFloor {
-		return true
+// StaticFacesEvalClamp evaluates static contact geometry against lAABB and rFace without mutating Entity or Cinematic.
+func (s *Cage) StaticFacesEvalClamp(lAABB *aabb.AABB, rFace IFace) (nx, ny, nz, pen float64, floorHit, apply bool) {
+	if !rFace.IsSolid() {
+		return 0, 0, 0, 0, false, false
 	}
-	if s.entity.KeepUpright() || s.slots.Len() < 2 {
-		return false
+	evalFace := s.staticContact.evalFace
+	evalFace.SetIFace(rFace)
+	return s.staticFacesEvalClampFace(lAABB, evalFace)
+}
+
+// staticFacesEvalClampFace evaluates a solid face against the local AABB, updates geometric contact buffers,
+// and returns the contact normal, penetration, floor contact flag, and whether pushout is required.
+func (s *Cage) staticFacesEvalClampFace(lAABB *aabb.AABB, rFace *Face) (nx, ny, nz, pen float64, floorHit, apply bool) {
+	if !rFace.IsSolid() {
+		return 0, 0, 0, 0, false, false
 	}
-	return s.cradle.HasSupport(s.slots)
-}
-
-// SetCollisionGroup assigns a non-zero skeleton/island collision filter group ID.
-func (s *Cage) SetCollisionGroup(group uint64) {
-	s.collisionGroup = group
-}
-
-// GetCollisionGroup returns this cage's collision filter group ID (0 means default, collides with all).
-func (s *Cage) GetCollisionGroup() uint64 {
-	return s.collisionGroup
-}
-
-// GetSolver returns the owning Solver bound to this cage, or nil when unbound.
-func (s *Cage) GetSolver() *Solver {
-	return s.solver
-}
-
-// ZeroDisplacement resets any pending displacement delta and frame push baselines on this cage when entering sleep.
-func (s *Cage) ZeroDisplacement() {
-	s.dX, s.dY, s.dZ = 0, 0, 0
-	s.stepDX, s.stepDY, s.stepDZ = 0, 0, 0
-	s.passDX, s.passDY, s.passDZ = 0, 0, 0
-	s.applied = false
-	curX, curY, curZ := s.entity.GetCenter()
-	s.cX, s.cY, s.cZ = curX, curY, curZ
-	s.tX, s.tY, s.tZ = curX, curY, curZ
-	s.appliedX, s.appliedY, s.appliedZ = curX, curY, curZ
-}
-
-// SetSpawnOrigin records a safe pre-spawn or pre-rotation origin for the next Rebuild sweep and static clamp.
-func (s *Cage) SetSpawnOrigin(x, y, z float64) {
-	s.spawnX, s.spawnY, s.spawnZ = x, y, z
-	s.hasSpawnOrigin = true
-	s.forceStaticClamp = true
-}
-
-// HasSpawnOrigin reports whether a pending spawn origin is set on this cage.
-func (s *Cage) HasSpawnOrigin() bool {
-	return s.hasSpawnOrigin
-}
-
-// GetEntity returns the physics entity associated with the collision cage.[cite: 6]
-func (s *Cage) GetEntity() *rigid_body.Entity {
-	return s.entity
-}
-
-// SetApplied marks the collision cage as having applied its frame displacement and records entity center for tracking push-out offset.[cite: 6]
-func (s *Cage) SetApplied() {
-	s.applied = true
-	lEnt := s.entity
-	s.appliedX, s.appliedY, s.appliedZ = lEnt.GetCenter()
-}
-
-// GetStaticClampState returns the current static clamp baseline coordinates and floor flag.
-func (s *Cage) GetStaticClampState() (float64, float64, float64, bool) {
-	return s.clampX, s.clampY, s.clampZ, s.hasFloor
-}
-
-// RestoreStaticClampState restores the static clamp baseline coordinates and floor flag.
-func (s *Cage) RestoreStaticClampState(cx, cy, cz float64, hasFloor bool) {
-	s.clampX, s.clampY, s.clampZ = cx, cy, cz
-	s.hasFloor = hasFloor
-}
-
-// GetPushOffset returns the accumulated positional push-out offset of the entity in the current frame.[cite: 6]
-func (s *Cage) GetPushOffset() (float64, float64, float64) {
-	lEnt := s.entity
-	curX, curY, curZ := lEnt.GetCenter()
-	if s.applied {
-		return curX - s.appliedX, curY - s.appliedY, curZ - s.appliedZ
+	fc := s.staticContact
+	if !s.staticFacesEval(fc, lAABB, rFace) {
+		return 0, 0, 0, 0, false, false
 	}
-	return curX - s.cX, curY - s.cY, curZ - s.cZ
+	if fc.pen <= 0.0 {
+		if fc.bucket == BucketFloor && fc.dist <= floorGroundTolerance {
+			s.hasFloor = true
+			return 0, 0, 0, 0, true, false
+		}
+		return 0, 0, 0, 0, false, false
+	}
+	if fc.bucket == BucketFloor {
+		s.hasFloor = true
+		floorHit = true
+	}
+	if fc.bucket.IsWall() {
+		if fc.clampWallShouldSkip(s.GetCurrBaseZ(), s.GetBaseZ(), s.maxStep, s.dZ) {
+			return 0, 0, 0, 0, floorHit, false
+		}
+		if fc.cornerHit {
+			if fc.HasCoplanarFlatWall() || fc.AddClampCorner(rFace.IFace) {
+				return 0, 0, 0, 0, floorHit, false
+			}
+		} else {
+			fc.RecordFlatWall()
+		}
+	}
+	fc.AddClampNormal(fc.nX, fc.nY, fc.nZ)
+	return fc.nX, fc.nY, fc.nZ, fc.pen, floorHit, true
+}
+
+// StaticFacesCachedLen returns the number of solid faces buffered in the per-frame broadphase cache.
+func (s *Cage) StaticFacesCachedLen() int {
+	return s.staticContact.cachedFacesLen
+}
+
+// StaticFacesEvalCachedAt evaluates the cached static face at idx against lAABB for static clamping.
+func (s *Cage) StaticFacesEvalCachedAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, floorHit, apply bool) {
+	return s.staticFacesEvalClampFace(lAABB, s.staticContact.cachedFaces[idx])
+}
+
+// StaticFacesClampCornersLen returns the number of deferred corner faces queued for flush clamping.
+func (s *Cage) StaticFacesClampCornersLen() int {
+	return s.staticContact.clampCornersLen
+}
+
+// StaticFacesEvalFlushClampCornerAt evaluates the deferred clamp corner at idx against lAABB without mutating Entity or Cinematic.
+func (s *Cage) StaticFacesEvalFlushClampCornerAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, apply bool) {
+	fc := s.staticContact
+	if !s.staticFacesEval(fc, lAABB, fc.clampCorners[idx]) || fc.pen <= 0.0 {
+		return 0, 0, 0, 0, false
+	}
+	if fc.bucket.IsWall() {
+		if fc.clampWallShouldSkip(s.GetCurrBaseZ(), s.GetBaseZ(), s.maxStep, s.dZ) || fc.HasCoplanarFlatWall() {
+			return 0, 0, 0, 0, false
+		}
+	}
+	fc.AddClampNormal(fc.nX, fc.nY, fc.nZ)
+	return fc.nX, fc.nY, fc.nZ, fc.pen, true
+}
+
+// StaticFacesClearFlushClampCorners clears the deferred clamp corner queue after a flush clamp sweep.
+func (s *Cage) StaticFacesClearFlushClampCorners() {
+	s.staticContact.clampCornersLen = 0
+}
+
+// StaticFacesBeginCache initializes the per-frame cached static face list for the given broadphase AABB.
+func (s *Cage) StaticFacesBeginCache(lAABB *aabb.AABB) {
+	s.staticContact.BeginStaticFaceCache(lAABB)
+}
+
+// StaticFacesAddCached records a solid static face in this cage's per-frame broadphase cache.
+func (s *Cage) StaticFacesAddCached(rFace IFace) {
+	s.staticContact.AddCachedFace(rFace)
+}
+
+// StaticFacesCommitCache marks the cage's per-frame cached static faces as complete for reuse.
+func (s *Cage) StaticFacesCommitCache() {
+	s.staticContact.CommitStaticFaceCache()
+}
+
+// StaticFacesBeginPaddedQuery expands lAABB temporarily to cover nearby post-push clamping and starts the static face cache.
+func (s *Cage) StaticFacesBeginPaddedQuery(lAABB *aabb.AABB) (minX, minY, minZ, maxX, maxY, maxZ float64) {
+	minX, minY, minZ, maxX, maxY, maxZ = lAABB.GetMinMax()
+	padX := math.Max(s.eRadX, 4.0) + math.Abs(s.dX)
+	padY := math.Max(s.eRadY, 4.0) + math.Abs(s.dY)
+	padZ := math.Max(s.maxStep, math.Max(s.eRadZ, 4.0)) + math.Abs(s.dZ)
+	lAABB.Rebuild(minX-padX, minY-padY, minZ-padZ, maxX+padX, maxY+padY, maxZ+padZ)
+	s.StaticFacesBeginCache(lAABB)
+	return minX, minY, minZ, maxX, maxY, maxZ
+}
+
+// StaticFacesEndPaddedQuery restores the tight clamp AABB bounds and commits the cached static faces for reuse.
+func (s *Cage) StaticFacesEndPaddedQuery(lAABB *aabb.AABB, minX, minY, minZ, maxX, maxY, maxZ float64) {
+	lAABB.Rebuild(minX, minY, minZ, maxX, maxY, maxZ)
+	s.StaticFacesCommitCache()
+}
+
+// StaticFacesHasCache reports whether cached static faces cover lAABB without needing a fresh BVH query.
+func (s *Cage) StaticFacesHasCache(lAABB *aabb.AABB) bool {
+	return s.staticContact.HasStaticFaceCache(lAABB)
+}
+
+// StaticFacesCachePending copies pending static faces queued via AddFace into the per-frame broadphase cache.
+func (s *Cage) StaticFacesCachePending(lAABB *aabb.AABB) {
+	fc := s.staticContact
+	fc.BeginStaticFaceCache(lAABB)
+	for i := 0; i < s.facesIdx; i++ {
+		fc.AddCachedFace(s.faces[i].rFace.IFace)
+	}
+	fc.CommitStaticFaceCache()
 }
 
 // staticFacesEval evaluates a static world triangle against the cage sweep (bucket, plane normal,
@@ -1477,7 +1160,7 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 		}
 	}
 
-	// Calcolo TOI (Time Of Impact) tra il moto dell'ellissoide e la faccia statica[cite: 6]
+	// Compute TOI (Time Of Impact) between the ellipsoid sweep and the static face.
 	rCx := (rMinX + rMaxX) * 0.5
 	rCy := (rMinY + rMaxY) * 0.5
 	rCz := (rMinZ + rMaxZ) * 0.5
@@ -1502,9 +1185,8 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 		return false
 	}
 
-	// Separazione tra la compenetrazione già presente a t = 0 (pen0) e l'affondamento prodotto dal moto nel frame (deltaPen).
-	// Un piano infinito è fantasma se la compenetrazione proiettata eccede l'overlap fisico effettivo dell'AABB
-	// lungo l'asse principale della normale del piano.[cite: 6]
+	// Separate pre-existing penetration at t = 0 (pen0) from penetration added by frame motion (deltaPen).
+	// A plane is treated as phantom if projected penetration exceeds physical AABB overlap along its dominant axis.
 	pen0 := math.Max(0.0, rayEff-distStart)
 	deltaPen := math.Max(0.0, penetration-pen0)
 
@@ -1594,13 +1276,344 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 	return true
 }
 
-// growSeen expands the seen-session tracking slice to accommodate idx while preserving existing marks.
-func (s *Cage) growSeen(idx uint64) {
-	newCap := uint64(len(s.seen)) * 2
-	if newCap <= idx {
-		newCap = idx + 64
+// staticFacesAddTriangleManifold emits either the single closest contact for KeepUpright entities or a clipped OBB
+// multipoint manifold against static triangle rFace, falling back to a stabilized contact when clipping misses.
+func (s *Cage) staticFacesAddTriangleManifold(fc *StaticFaceContact, rFace *Face, iMode ImpactMode) {
+	rIFace := rFace.IFace
+	if s.entity.KeepUpright() {
+		px, py, pz := fc.contactX, fc.contactY, fc.contactZ
+		if !fc.hasContact {
+			px, py, pz = s.staticFacesProjectStabilizedContact(fc)
+		}
+		entry := s.addToBucketEntry(fc.bucket, nil, rIFace, fc.dist, fc.pen, fc.nX, fc.nY, fc.nZ, px, py, pz, fc.maxZ, iMode)
+		if entry != nil && fc.bucket.IsWall() {
+			entry.SetCornerOrigin(fc.cornerHit, fc.origNX, fc.origNY, fc.origNZ, fc.origAX, fc.origAY, fc.origAZ)
+		}
+		return
 	}
-	n := make([]uint64, newCap)
-	copy(n, s.seen)
-	s.seen = n
+	v0x, v0y, v0z := rFace.Get0()
+	v1x, v1y, v1z := rFace.Get1()
+	v2x, v2y, v2z := rFace.Get2()
+	entCX, entCY, entCZ := s.entity.GetCenter()
+	offX, offY, offZ := s.tX-entCX, s.tY-entCY, s.tZ-entCZ
+	distStart := (s.cX-v0x)*fc.nX + (s.cY-v0y)*fc.nY + (s.cZ-v0z)*fc.nZ
+	distTarget := (s.tX-v0x)*fc.nX + (s.tY-v0y)*fc.nY + (s.tZ-v0z)*fc.nZ
+	extraPen := 0.0
+	shiftToTX, shiftToTY, shiftToTZ := 0.0, 0.0, 0.0
+	if distTarget < 0.0 {
+		tau := 0.0
+		if denom := distStart - distTarget; denom > 1e-12 && distStart > 0.0 {
+			tau = math.Max(0.0, math.Min(1.0, distStart/denom))
+		}
+		hitX := s.cX + tau*s.dX
+		hitY := s.cY + tau*s.dY
+		hitZ := s.cZ + tau*s.dZ
+		offX, offY, offZ = hitX-entCX, hitY-entCY, hitZ-entCZ
+		shiftToTX, shiftToTY, shiftToTZ = s.tX-hitX, s.tY-hitY, s.tZ-hitZ
+		extraPen = -distTarget
+	}
+	m := s.manifold
+	if m.ComputeStaticTriangle(s.entity.BoundingBox, offX, offY, offZ, fc.nX, fc.nY, fc.nZ, v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, fc.pen) {
+		added := 0
+		for pi := 0; pi < m.GetCount(); pi++ {
+			ptX, ptY, ptZ, ptPen := m.GetPoint(pi)
+			if extraPen > 0.0 {
+				ptPen = math.Min(fc.pen, ptPen+extraPen)
+				if pi == 0 && ptPen < fc.pen {
+					ptPen = fc.pen
+				}
+			}
+			if ptPen <= 0 {
+				continue
+			}
+			ptX = math.Max(s.tX-s.eRadX, math.Min(s.tX+s.eRadX, ptX+shiftToTX))
+			ptY = math.Max(s.tY-s.eRadY, math.Min(s.tY+s.eRadY, ptY+shiftToTY))
+			ptZ = math.Max(s.tZ-s.eRadZ, math.Min(s.tZ+s.eRadZ, ptZ+shiftToTZ))
+			entry := s.addToBucketEntry(fc.bucket, nil, rIFace, -ptPen, ptPen, fc.nX, fc.nY, fc.nZ, ptX, ptY, ptZ, fc.maxZ, iMode)
+			if entry != nil && fc.bucket.IsWall() {
+				entry.SetCornerOrigin(fc.cornerHit, fc.origNX, fc.origNY, fc.origNZ, fc.origAX, fc.origAY, fc.origAZ)
+			}
+			added++
+		}
+		if added > 0 {
+			return
+		}
+	}
+	if !fc.cornerHit {
+		if activeMask := rFace.ActiveEdgeMask(); activeMask != EdgeAllActive && s.eRadX > 0 && s.eRadY > 0 && s.eRadZ > 0 {
+			invRX, invRY, invRZ := 1.0/s.eRadX, 1.0/s.eRadY, 1.0/s.eRadZ
+			_, _, _, feat := ClosestPointOnTriangleFeature((v0x-s.tX)*invRX, (v0y-s.tY)*invRY, (v0z-s.tZ)*invRZ, (v1x-s.tX)*invRX, (v1y-s.tY)*invRY, (v1z-s.tZ)*invRZ, (v2x-s.tX)*invRX, (v2y-s.tY)*invRY, (v2z-s.tZ)*invRZ)
+			if IsInactiveTriangleFeature(feat, activeMask) {
+				return
+			}
+		}
+	}
+	px, py, pz := s.staticFacesProjectStabilizedContact(fc)
+	entry := s.addToBucketEntry(fc.bucket, nil, rIFace, fc.dist, fc.pen, fc.nX, fc.nY, fc.nZ, px, py, pz, fc.maxZ, iMode)
+	if entry != nil && fc.bucket.IsWall() {
+		entry.SetCornerOrigin(fc.cornerHit, fc.origNX, fc.origNY, fc.origNZ, fc.origAX, fc.origAY, fc.origAZ)
+	}
+}
+
+// staticFacesProjectStabilizedContact projects the stabilized single-point support onto the static face plane,
+// clamped to the triangle's world AABB bounds.
+func (s *Cage) staticFacesProjectStabilizedContact(fc *StaticFaceContact) (float64, float64, float64) {
+	supX, supY, supZ := s.entity.GetStabilizedContactPoint(-fc.nX, -fc.nY, -fc.nZ)
+	entCX, entCY, entCZ := s.entity.GetCenter()
+	supX += s.tX - entCX
+	supY += s.tY - entCY
+	supZ += s.tZ - entCZ
+	px, py, pz := fc.Project(supX, supY, supZ)
+	if !s.entity.KeepUpright() {
+		px = math.Max(s.tX-s.eRadX, math.Min(s.tX+s.eRadX, px))
+		py = math.Max(s.tY-s.eRadY, math.Min(s.tY+s.eRadY, py))
+		pz = math.Max(s.tZ-s.eRadZ, math.Min(s.tZ+s.eRadZ, pz))
+	}
+	return px, py, pz
+}
+
+// --- Slots, Buckets & Push-Chain Queries ---
+
+// addToBucket adds a collision entry to the specified bucket and appends it to the active slot list.
+func (s *Cage) addToBucket(bucket BucketType, rCage *Cage, rFace IFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z float64, maxZ float64, iMode ImpactMode) bool {
+	return s.addToBucketEntry(bucket, rCage, rFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z, maxZ, iMode) != nil
+}
+
+// addToBucketEntry adds a collision entry to the selected bucket and tracks it in the cage slots.
+// It returns the created entry, or nil if no entry was added.
+func (s *Cage) addToBucketEntry(bucket BucketType, rCage *Cage, rFace IFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z float64, maxZ float64, iMode ImpactMode) *Entry {
+	s.cradle.SetDirty()
+	entry := s.buckets[bucket].Add(bucket, s, rCage, rFace, dist, pen, nX, nY, nZ, p0x, p0y, p0z, maxZ, iMode)
+	if entry != nil {
+		s.slots.Add(entry)
+		return entry
+	}
+	return nil
+}
+
+// GetSlots returns the cage's active collision slot collection.
+func (s *Cage) GetSlots() *Slots {
+	return s.slots
+}
+
+// GetSlotsLen returns the current number of active slots in the Cage.
+func (s *Cage) GetSlotsLen() int { return s.slots.Len() }
+
+// GetSlot returns the Entry at the specified index in the slots slice.
+func (s *Cage) GetSlot(i int) *Entry { return s.slots.At(i) }
+
+// BucketCount returns the number of entries in the specified bucket.
+func (s *Cage) BucketCount(t BucketType) int { return s.buckets[t].Count() }
+
+// HasEntryFor reports whether the specified bucket holds an active dynamic entry for entityId.
+func (s *Cage) HasEntryFor(t BucketType, entityId uint64) bool {
+	return s.buckets[t].HasEntryFor(entityId)
+}
+
+// IsBucketPenetrable reports whether pushing along bucket b's blocking direction is free of inelastic/pinned obstacles.
+func (s *Cage) IsBucketPenetrable(b BucketType, from uint64) bool {
+	return s.buckets[b].Penetrable(from, 0)
+}
+
+// IsBlockedAlong reports whether pushing this cage along unit direction (dirX, dirY, dirZ)
+// pushes into any active or clamped static world face.
+func (s *Cage) IsBlockedAlong(dirX, dirY, dirZ float64) bool {
+	const wallBlockDotThreshold = -0.85
+	if s.staticContact.IsBlockedAlong(dirX, dirY, dirZ, wallBlockDotThreshold) {
+		return true
+	}
+	return s.slots.HasImpactInelastic(dirX, dirY, dirZ, wallBlockDotThreshold)
+}
+
+// HasFloor reports whether the collision cage has floor or multi-contact cradle support.
+func (s *Cage) HasFloor() bool {
+	if s.hasFloor {
+		return true
+	}
+	if s.entity.KeepUpright() || s.slots.Len() < 2 {
+		return false
+	}
+	return s.cradle.HasSupport(s.slots)
+}
+
+// --- Coordinate Translation & Geometry Accessors ---
+
+// TranslateWorldToLocal transforms the world-space AABB of the ellipsoid to local space relative to the given delta offset.
+func (s *Cage) TranslateWorldToLocal(slot int, deltaX, deltaY, deltaZ float64) *rigid_body.Entity {
+	w := s.ellipsoidLocal[slot]
+	from := s.ellipsoid.GetAABB()
+	lMinX := from.GetMinX() - deltaX
+	lMaxX := from.GetMaxX() - deltaX
+	lMinY := from.GetMinY() - deltaY
+	lMaxY := from.GetMaxY() - deltaY
+	lMinZ := from.GetMinZ() - deltaZ
+	lMaxZ := from.GetMaxZ() - deltaZ
+	w.Rebuild(lMinX, lMinY, lMinZ, lMaxX-lMinX, lMaxY-lMinY, lMaxZ-lMinZ)
+	return w
+}
+
+// TranslateCage transforms this cage's swept AABB into rCage's local space and returns the scratch entity and relative offsets.
+func (s *Cage) TranslateCage(slot int, rCage *Cage) (aabb.IObject, float64, float64, float64) {
+	lEnt := s.entity
+	lOx, lOy, lOz := lEnt.GetCenter()
+	lOx += s.dX
+	lOy += s.dY
+	lOz += s.dZ
+	rEnt := rCage.GetEntity()
+	rOx, rOy, rOz := rEnt.GetCenter()
+	rDX, rDY, rDZ := rEnt.GetFrameDisplacement()
+	rOx += rDX
+	rOy += rDY
+	rOz += rDZ
+
+	from := s.ellipsoid.GetAABB()
+	wMinX, wMaxX := from.GetMinX()-rOx, from.GetMaxX()-rOx
+	wMinY, wMaxY := from.GetMinY()-rOy, from.GetMaxY()-rOy
+	wMinZ, wMaxZ := from.GetMinZ()-rOz, from.GetMaxZ()-rOz
+
+	wCx, wCy, wCz := (wMinX+wMaxX)*0.5, (wMinY+wMaxY)*0.5, (wMinZ+wMaxZ)*0.5
+	wHx, wHy, wHz := (wMaxX-wMinX)*0.5, (wMaxY-wMinY)*0.5, (wMaxZ-wMinZ)*0.5
+
+	a00, a01, a02, a10, a11, a12, a20, a21, a22 := rEnt.GetAxes()
+	locCx := wCx*a00 + wCy*a01 + wCz*a02
+	locCy := wCx*a10 + wCy*a11 + wCz*a12
+	locCz := wCx*a20 + wCy*a21 + wCz*a22
+
+	locHx := math.Abs(a00)*wHx + math.Abs(a01)*wHy + math.Abs(a02)*wHz
+	locHy := math.Abs(a10)*wHx + math.Abs(a11)*wHy + math.Abs(a12)*wHz
+	locHz := math.Abs(a20)*wHx + math.Abs(a21)*wHy + math.Abs(a22)*wHz
+
+	w := s.ellipsoidLocal[slot]
+	w.Rebuild(locCx-locHx, locCy-locHy, locCz-locHz, locHx*2.0, locHy*2.0, locHz*2.0)
+	return w, rOx - lOx, rOy - lOy, rOz - lOz
+}
+
+// Translate updates the local ellipsoid of the given slot based on src's AABB and displacement offset.
+func (s *Cage) Translate(slot int, src aabb.IObject, deltaX, deltaY, deltaZ float64) *rigid_body.Entity {
+	w := s.ellipsoidLocal[slot]
+	to := src.GetAABB()
+	rLocCx := (to.GetMinX() + to.GetMaxX()) * 0.5
+	rLocCy := (to.GetMinY() + to.GetMaxY()) * 0.5
+	rLocCz := (to.GetMinZ() + to.GetMaxZ()) * 0.5
+	rLocHx := (to.GetMaxX() - to.GetMinX()) * 0.5
+	rLocHy := (to.GetMaxY() - to.GetMinY()) * 0.5
+	rLocHz := (to.GetMaxZ() - to.GetMinZ()) * 0.5
+
+	wCx, wCy, wCz := rLocCx+deltaX, rLocCy+deltaY, rLocCz+deltaZ
+	wHx, wHy, wHz := rLocHx, rLocHy, rLocHz
+
+	lEnt := s.entity
+	if f, ok := src.(IFace); ok {
+		nX, nY, nZ := f.GetNormal()
+		if p := f.GetParent(); p != nil {
+
+			if rEnt := p.GetEntity(); rEnt != nil {
+				rA00, rA01, rA02, rA10, rA11, rA12, rA20, rA21, rA22 := rEnt.GetAxes()
+				wCx = rA00*rLocCx + rA10*rLocCy + rA20*rLocCz + deltaX
+				wCy = rA01*rLocCx + rA11*rLocCy + rA21*rLocCz + deltaY
+				wCz = rA02*rLocCx + rA12*rLocCy + rA22*rLocCz + deltaZ
+				wHx = math.Abs(rA00)*rLocHx + math.Abs(rA10)*rLocHy + math.Abs(rA20)*rLocHz
+				wHy = math.Abs(rA01)*rLocHx + math.Abs(rA11)*rLocHy + math.Abs(rA21)*rLocHz
+				wHz = math.Abs(rA02)*rLocHx + math.Abs(rA12)*rLocHy + math.Abs(rA22)*rLocHz
+				fnX, fnY, fnZ := nX, nY, nZ
+				nX = rA00*fnX + rA10*fnY + rA20*fnZ
+				nY = rA01*fnX + rA11*fnY + rA21*fnZ
+				nZ = rA02*fnX + rA12*fnY + rA22*fnZ
+				rDX, rDY, rDZ := rEnt.GetFrameDisplacement()
+				wHx += math.Abs(rDX - s.dX)
+				wHy += math.Abs(rDY - s.dY)
+				wHz += math.Abs(rDZ - s.dZ)
+			}
+		}
+		sx, sy, sz := s.sweptHalfExtents(lEnt)
+		wHx += math.Abs(nX) * sx * 2.0
+		wHy += math.Abs(nY) * sy * 2.0
+		wHz += math.Abs(nZ) * sz * 2.0
+	}
+
+	lA00, lA01, lA02, lA10, lA11, lA12, lA20, lA21, lA22 := lEnt.GetAxes()
+	lLocCx := wCx*lA00 + wCy*lA01 + wCz*lA02
+	lLocCy := wCx*lA10 + wCy*lA11 + wCz*lA12
+	lLocCz := wCx*lA20 + wCy*lA21 + wCz*lA22
+
+	lLocHx := math.Abs(lA00)*wHx + math.Abs(lA01)*wHy + math.Abs(lA02)*wHz
+	lLocHy := math.Abs(lA10)*wHx + math.Abs(lA11)*wHy + math.Abs(lA12)*wHz
+	lLocHz := math.Abs(lA20)*wHx + math.Abs(lA21)*wHy + math.Abs(lA22)*wHz
+
+	w.Rebuild(lLocCx-lLocHx, lLocCy-lLocHy, lLocCz-lLocHz, lLocHx*2.0, lLocHy*2.0, lLocHz*2.0)
+	return w
+}
+
+// sweptHalfExtents returns the broad-phase half-extents for s without inflating yaw-invariant KeepUpright entities.
+func (s *Cage) sweptHalfExtents(ent *rigid_body.Entity) (float64, float64, float64) {
+	if ent.KeepUpright() {
+		return s.eRadX, s.eRadY, s.eRadZ
+	}
+	sx, sy, sz := ent.GetSweptHalfExtents()
+	if sx < s.eRadX {
+		sx = s.eRadX
+	}
+	if sy < s.eRadY {
+		sy = s.eRadY
+	}
+	if sz < s.eRadZ {
+		sz = s.eRadZ
+	}
+	return sx, sy, sz
+}
+
+// overlapsTargetXY reports whether the target XY footprint at tX, tY overlaps [minX, maxX] x [minY, maxY].
+func (s *Cage) overlapsTargetXY(minX, maxX, minY, maxY float64) bool {
+	return s.tX+s.eRadX > minX && maxX > s.tX-s.eRadX && s.tY+s.eRadY > minY && maxY > s.tY-s.eRadY
+}
+
+// GetObject returns the object associated with the cage.
+func (s *Cage) GetObject() aabb.IObject {
+	return s.object
+}
+
+// GetEntity returns the physics entity associated with the collision cage.
+func (s *Cage) GetEntity() *rigid_body.Entity {
+	return s.entity
+}
+
+// GetSolver returns the owning Solver bound to this cage, or nil when unbound.
+func (s *Cage) GetSolver() *Solver {
+	return s.solver
+}
+
+// GetVolumeObject returns the cage volume object, or nil if no volume object is set.
+func (s *Cage) GetVolumeObject() aabb.IObject { return s.volumeObj }
+
+// GetAABB returns the axis-aligned bounding box (AABB) representing the broad-phase collision geometry of the cage.
+func (s *Cage) GetAABB() *aabb.AABB { return s.ellipsoid.GetAABB() }
+
+// GetRad retrieves the ellipsoid radii along the X, Y, and Z axes.
+func (s *Cage) GetRad() (float64, float64, float64) { return s.eRadX, s.eRadY, s.eRadZ }
+
+// GetRadZ returns the cage's vertical half-extent along Z.
+func (s *Cage) GetRadZ() float64 { return s.eRadZ }
+
+// GetC returns the start-of-step center coordinates (cX, cY, cZ) of the Cage.
+func (s *Cage) GetC() (float64, float64, float64) { return s.cX, s.cY, s.cZ }
+
+// GetBaseZ returns the start-of-step base Z coordinate (cZ - eRadZ).
+func (s *Cage) GetBaseZ() float64 { return s.cZ - s.eRadZ }
+
+// GetT retrieves the target center coordinates (tX, tY, tZ) of the Cage.
+func (s *Cage) GetT() (float64, float64, float64) { return s.tX, s.tY, s.tZ }
+
+// GetTZ returns the cage's target center Z coordinate.
+func (s *Cage) GetTZ() float64 { return s.tZ }
+
+// GetCurrBaseZ returns the target base Z coordinate (tZ - eRadZ).
+func (s *Cage) GetCurrBaseZ() float64 { return s.tZ - s.eRadZ }
+
+// GetDisplacement returns the pre-collision step displacement along the X, Y, and Z axes.
+func (s *Cage) GetDisplacement() (float64, float64, float64) { return s.stepDX, s.stepDY, s.stepDZ }
+
+// GetNetDisplacement returns the net center shift across the entire tick from start-of-step (cX, cY, cZ).
+func (s *Cage) GetNetDisplacement() (float64, float64, float64) {
+	curX, curY, curZ := s.entity.GetCenter()
+	return curX - s.cX, curY - s.cY, curZ - s.cZ
 }

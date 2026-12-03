@@ -286,7 +286,7 @@ func TestSingleSidedBackfacingWallIgnoredAtConcaveCorner(t *testing.T) {
 	objSeam := newTestUprightObject(3159.966, 3171.839, 54.999, 5.0, 5.0, 66.0)
 	cageSeam := newTestCage(44, objSeam)
 	cageSeam.Rebuild(18.0, 1)
-	cageSeam.CommitStaticClamp()
+	cageSeam.StaticFacesCommitClamp()
 	seam1 := newTestFace([3]float64{3161.3, 3178.3, -22}, [3]float64{3142.3, 3149.7, -22}, [3]float64{3142.3, 3149.7, 154}, -0.833, 0.554, 0)
 	seam2 := newTestFace([3]float64{3161.3, 3178.3, -22}, [3]float64{3142.3, 3149.7, 154}, [3]float64{3161.3, 3178.3, 154}, -0.833, 0.554, 0)
 	seam1.singleSided = true
@@ -508,7 +508,7 @@ func TestKeepUprightHighSpeedSweptWallsAndZeroAllocs(t *testing.T) {
 	objUp := newTestUprightObject(20.0, 0.0, 50.0, 40.0, 40.0, 60.0)
 	cageUp := newTestCage(35, objUp)
 	cageUp.Rebuild(18.0, 1)
-	cageUp.CommitStaticClamp()
+	cageUp.StaticFacesCommitClamp()
 	objUp.ent.AddTo(200.0, 0.0, 160.0)
 	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, lAABB := cageUp.StaticFacesBeginClamp()
 	objUp.solver.StaticFaceClamp(lAABB, wall1)
@@ -545,7 +545,7 @@ func TestKeepUprightPressedCornerGrazingClamps(t *testing.T) {
 	obj58 := newTestUprightObject(3159.966, 3171.839, 54.999, 5.0, 5.0, 66.0)
 	cage58 := newTestCage(99, obj58)
 	cage58.Rebuild(18.0, 1)
-	cage58.CommitStaticClamp()
+	cage58.StaticFacesCommitClamp()
 	obj58.ent.AddTo(3228.837-3159.966, 3338.109-3171.839, 0.0)
 	oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2, box58 := cage58.StaticFacesBeginClamp()
 	m1 := obj58.solver.StaticFaceClamp(box58, f2a)
@@ -693,20 +693,20 @@ func TestKeepUprightDynamicColliderSwitching(t *testing.T) {
 	if !cage.HasFloor() {
 		t.Fatalf("upright phase: expected HasFloor() while grounded")
 	}
-	cage.CommitStaticClamp()
+	cage.StaticFacesCommitClamp()
 
-	// Disable KeepUpright dynamically mid-tick (before Rebuild): NeedsStaticClamp triggers
+	// Disable KeepUpright dynamically mid-tick (before Rebuild): StaticFacesNeedsClamp triggers
 	// and StaticFacesBeginClamp immediately refreshes extents to the rotated OBB.
 	obj.ent.SetKeepUpright(false)
-	if !cage.NeedsStaticClamp() {
-		t.Fatalf("mid-tick disable: expected NeedsStaticClamp() after SetKeepUpright(false)")
+	if !cage.StaticFacesNeedsClamp() {
+		t.Fatalf("mid-tick disable: expected StaticFacesNeedsClamp() after SetKeepUpright(false)")
 	}
 	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, _ := cage.StaticFacesBeginClamp()
 	if clx, cly, clz := cage.GetRad(); clx <= 28.0 || cly <= 28.0 || math.Abs(clz-30.0) > 1e-6 {
 		t.Fatalf("mid-tick disable: expected StaticFacesBeginClamp to refresh rotated OBB half-extents (~28.28,~28.28,30), got (%v,%v,%v)", clx, cly, clz)
 	}
 	cage.StaticFacesEndClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
-	cage.CommitStaticClamp()
+	cage.StaticFacesCommitClamp()
 
 	// Next tick with KeepUpright=false: uses rotated OBB extents and multi-point OBBManifold.
 	cage.Rebuild(0.0, 2)
@@ -731,8 +731,8 @@ func TestKeepUprightDynamicColliderSwitching(t *testing.T) {
 
 	// Re-enable KeepUpright dynamically: returns to yaw-invariant upright collider extents.
 	obj.ent.SetKeepUpright(true)
-	if !cage.NeedsStaticClamp() {
-		t.Fatalf("re-enable: expected NeedsStaticClamp() after SetKeepUpright(true)")
+	if !cage.StaticFacesNeedsClamp() {
+		t.Fatalf("re-enable: expected StaticFacesNeedsClamp() after SetKeepUpright(true)")
 	}
 	cage.Rebuild(18.0, 3)
 	if brx, bry, brz := cage.GetRad(); math.Abs(brx-20.0) > 1e-6 || math.Abs(bry-20.0) > 1e-6 || math.Abs(brz-30.0) > 1e-6 {

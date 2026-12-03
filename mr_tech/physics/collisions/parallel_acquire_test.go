@@ -82,7 +82,7 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 		solver.ClampCachedStaticFaces(lAABB)
 		solver.StaticFaceFlushClamp(lAABB)
 		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
-		cage.CommitStaticClamp()
+		cage.StaticFacesCommitClamp()
 	}
 	return solvers, faces, staticFaces, queryFn, clampFn
 }
@@ -256,7 +256,7 @@ func runPileSimulationWithMode(t *testing.T, fps uint64, nBoxes int, cols int, w
 		solver.ClampCachedStaticFaces(lAABB)
 		solver.StaticFaceFlushClamp(lAABB)
 		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
-		cage.CommitStaticClamp()
+		cage.StaticFacesCommitClamp()
 	}
 
 	coord := NewCoordinator(10, nBoxes+16, queryFn, clampFn)
@@ -403,7 +403,7 @@ func TestParallelAcquireMultiWaveWakeCascade(t *testing.T) {
 		solver.ClampCachedStaticFaces(lAABB)
 		solver.StaticFaceFlushClamp(lAABB)
 		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
-		cage.CommitStaticClamp()
+		cage.StaticFacesCommitClamp()
 	}
 
 	coord := NewCoordinator(10, nSleeping+4, queryFn, clampFn)

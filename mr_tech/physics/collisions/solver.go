@@ -273,7 +273,7 @@ func (t *Solver) NeedsStaticClamp() bool {
 	if t.ignoreStatic {
 		return false
 	}
-	return t.cage.NeedsStaticClamp()
+	return t.cage.StaticFacesNeedsClamp()
 }
 
 // resolveStaticContact resolves velocity and inelastic penetration on t.entity and advances t.cage's sweep target.
@@ -337,9 +337,9 @@ func (t *Solver) ApplySafeStepUp(stepZ float64, clampStatic ClampStaticFn) {
 	cage := t.cage
 	preX, preY, preZ := ent.GetCenter()
 	preVX, preVY, preVZ := ent.GetVelocity()
-	origCX, origCY, origCZ, origHasFloor := cage.GetStaticClampState()
+	origCX, origCY, origCZ, origHasFloor := cage.StaticFacesGetClampState()
 
-	cage.RestoreStaticClampState(preX, preY, preZ, origHasFloor)
+	cage.StaticFacesRestoreClampState(preX, preY, preZ, origHasFloor)
 	ent.AddTo(0, 0, stepZ)
 	clampStatic(cage)
 	postX, postY, postZ := ent.GetCenter()
@@ -349,11 +349,11 @@ func (t *Solver) ApplySafeStepUp(stepZ float64, clampStatic ClampStaticFn) {
 	if dzAfter < stepZ-0.25 || dXY > 2.0 {
 		ent.AddTo(preX-postX, preY-postY, preZ-postZ)
 		ent.SetV(preVX, preVY, preVZ)
-		cage.RestoreStaticClampState(origCX, origCY, origCZ, origHasFloor)
+		cage.StaticFacesRestoreClampState(origCX, origCY, origCZ, origHasFloor)
 		return
 	}
 	ent.SetV(preVX, preVY, preVZ)
-	cage.RestoreStaticClampState(origCX, origCY, origCZ, origHasFloor)
+	cage.StaticFacesRestoreClampState(origCX, origCY, origCZ, origHasFloor)
 }
 
 // TryMarkStaged marks this solver for epoch and returns true only on the first call per epoch.

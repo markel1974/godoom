@@ -52,7 +52,7 @@ type StaticFaceContact struct {
 	cacheMaxX      float64
 	cacheMaxY      float64
 	cacheMaxZ      float64
-	prism          TrianglePrism
+	prism          *TrianglePrism
 }
 
 // NewStaticFaceContact creates a new StaticFaceContact with zeroed contact state.
@@ -71,6 +71,7 @@ func NewStaticFaceContact() *StaticFaceContact {
 		clampCorners: clampCorners,
 		cachedFaces:  cachedFaces,
 		evalFace:     NewFace(),
+		prism:        NewTrianglePrism(),
 	}
 }
 
@@ -91,6 +92,10 @@ func (fc *StaticFaceContact) ResetFlatWalls() {
 // ResetClampCorners clears the queued clamp corner contacts.
 func (fc *StaticFaceContact) ResetClampCorners() {
 	fc.clampCornersLen = 0
+}
+
+func (fc *StaticFaceContact) ComputePrismPenetration(s *Cage, rFace *Face, cx, cy, cz, nx, ny, nz float64) (float64, float64, bool) {
+	return fc.prism.Penetration(s, rFace, cx, cy, cz, nx, ny, nz)
 }
 
 // IsBlockedAlong reports whether the direction is blocked by any stored clamp normal below threshold.
@@ -121,14 +126,14 @@ func (fc *StaticFaceContact) Commit(s *Cage, lAABB *aabb.AABB) {
 	for x := 0; x < s.facesIdx; x++ {
 		rFace := s.faces[x].rFace
 		if !rFace.IsSolid() {
-			continue // Skybox or non-solid surface: ignore collision and volume tracking[cite: 6]
+			continue // Skybox or non-solid surface: ignore collision and volume tracking
 		}
 
 		if !s.staticFacesEval(fc, lAABB, rFace) {
 			continue
 		}
 
-		// Volume Priority per le mesh statiche[cite: 6]
+		// Volume Priority per le mesh statiche
 		if fc.dist < s.distance {
 			if volume := rFace.GetParent(); volume != nil {
 				s.volumeObj = volume.GetObject()
@@ -300,24 +305,6 @@ func (fc *StaticFaceContact) growClampCorners() {
 	fc.clampCorners = n
 }
 
-// growClampNormals expands the reusable clampNormals buffer while preserving recorded normals.
-func (fc *StaticFaceContact) growClampNormals() {
-	n := make([][3]float64, nextGrowCap(len(fc.clampNormals), staticFaceClampMax))
-	copy(n, fc.clampNormals)
-	fc.clampNormals = n
-}
-
-// growCachedFaces expands the reusable cachedFaces buffer while preserving collected static faces.
-func (fc *StaticFaceContact) growCachedFaces() {
-	oldLen := len(fc.cachedFaces)
-	n := make([]*Face, nextGrowCap(oldLen, staticFaceCacheInitCap))
-	copy(n, fc.cachedFaces)
-	for i := oldLen; i < len(n); i++ {
-		n[i] = NewFace()
-	}
-	fc.cachedFaces = n
-}
-
 // BeginStaticFaceCache initializes the per-frame static broadphase cache for the given AABB bounds.
 func (fc *StaticFaceContact) BeginStaticFaceCache(lAABB *aabb.AABB) {
 	fc.cacheMinX, fc.cacheMinY, fc.cacheMinZ, fc.cacheMaxX, fc.cacheMaxY, fc.cacheMaxZ = lAABB.GetMinMax()
@@ -368,4 +355,22 @@ func (fc *StaticFaceContact) clampWallShouldSkip(curBaseZ, preBaseZ, maxStep, dZ
 func nextGrowCap(cur, initialCap int) int {
 	newCap := max(cur*2, initialCap)
 	return newCap
+}
+
+// growClampNormals expands the reusable clampNormals buffer while preserving recorded normals.
+func (fc *StaticFaceContact) growClampNormals() {
+	n := make([][3]float64, nextGrowCap(len(fc.clampNormals), staticFaceClampMax))
+	copy(n, fc.clampNormals)
+	fc.clampNormals = n
+}
+
+// growCachedFaces expands the reusable cachedFaces buffer while preserving collected static faces.
+func (fc *StaticFaceContact) growCachedFaces() {
+	oldLen := len(fc.cachedFaces)
+	n := make([]*Face, nextGrowCap(oldLen, staticFaceCacheInitCap))
+	copy(n, fc.cachedFaces)
+	for i := oldLen; i < len(n); i++ {
+		n[i] = NewFace()
+	}
+	fc.cachedFaces = n
 }

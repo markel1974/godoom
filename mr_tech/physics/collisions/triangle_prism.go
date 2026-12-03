@@ -17,6 +17,11 @@ type TrianglePrism struct {
 	ex, ey, ez    [3]float64
 }
 
+// NewTrianglePrism creates a new TrianglePrism with zeroed reusable geometry state.
+func NewTrianglePrism() *TrianglePrism {
+	return &TrianglePrism{}
+}
+
 // MergeContact tests a local point against the prism and merges its contact depth and lowest world Z.
 // It returns the updated best depth, minimum world Z, and whether any contact has been found.
 func (pr *TrianglePrism) MergeContact(bestDepth, minWorldZ float64, found bool, qx, qy, qz float64) (float64, float64, bool) {
@@ -40,43 +45,6 @@ func (pr *TrianglePrism) MergeContact(bestDepth, minWorldZ float64, found bool, 
 		minWorldZ = wz
 	}
 	return bestDepth, minWorldZ, true
-}
-
-// unitPrismHalfSpaceNormal returns the unit normal for a prism side half-space from an edge and face normal.
-// It returns false when the cross product is too small to normalize.
-func (pr *TrianglePrism) unitPrismHalfSpaceNormal(ex, ey, ez, nx, ny, nz float64) (float64, float64, float64, bool) {
-	mx := ey*nz - ez*ny
-	my := ez*nx - ex*nz
-	mz := ex*ny - ey*nx
-	lenSq := mx*mx + my*my + mz*mz
-	if lenSq <= 1e-24 {
-		return 0.0, 0.0, 0.0, false
-	}
-	inv := 1.0 / math.Sqrt(lenSq)
-	return mx * inv, my * inv, mz * inv, true
-}
-
-// updateRaySlabRange clips a ray parameter interval against one centered slab and reports whether it remains valid.
-func (pr *TrianglePrism) updateRaySlabRange(origin, dir, halfExtent, tMin, tMax float64) (float64, float64, bool) {
-	if math.Abs(dir) <= 1e-12 {
-		if math.Abs(origin) > halfExtent+obbPrismEpsilon {
-			return tMin, tMax, false
-		}
-		return tMin, tMax, true
-	}
-	inv := 1.0 / dir
-	t1 := (-halfExtent - origin) * inv
-	t2 := (halfExtent - origin) * inv
-	if t1 > t2 {
-		t1, t2 = t2, t1
-	}
-	if t1 > tMin {
-		tMin = t1
-	}
-	if t2 < tMax {
-		tMax = t2
-	}
-	return tMin, tMax, tMin <= tMax
 }
 
 // Penetration computes the deepest overlap of a cage with a triangular face prism.
@@ -190,4 +158,41 @@ func (pr *TrianglePrism) Penetration(s *Cage, rFace *Face, cx, cy, cz, nx, ny, n
 		}
 	}
 	return best, minWZ, found
+}
+
+// unitPrismHalfSpaceNormal returns the unit normal for a prism side half-space from an edge and face normal.
+// It returns false when the cross product is too small to normalize.
+func (pr *TrianglePrism) unitPrismHalfSpaceNormal(ex, ey, ez, nx, ny, nz float64) (float64, float64, float64, bool) {
+	mx := ey*nz - ez*ny
+	my := ez*nx - ex*nz
+	mz := ex*ny - ey*nx
+	lenSq := mx*mx + my*my + mz*mz
+	if lenSq <= 1e-24 {
+		return 0.0, 0.0, 0.0, false
+	}
+	inv := 1.0 / math.Sqrt(lenSq)
+	return mx * inv, my * inv, mz * inv, true
+}
+
+// updateRaySlabRange clips a ray parameter interval against one centered slab and reports whether it remains valid.
+func (pr *TrianglePrism) updateRaySlabRange(origin, dir, halfExtent, tMin, tMax float64) (float64, float64, bool) {
+	if math.Abs(dir) <= 1e-12 {
+		if math.Abs(origin) > halfExtent+obbPrismEpsilon {
+			return tMin, tMax, false
+		}
+		return tMin, tMax, true
+	}
+	inv := 1.0 / dir
+	t1 := (-halfExtent - origin) * inv
+	t2 := (halfExtent - origin) * inv
+	if t1 > t2 {
+		t1, t2 = t2, t1
+	}
+	if t1 > tMin {
+		tMin = t1
+	}
+	if t2 < tMax {
+		tMax = t2
+	}
+	return tMin, tMax, tMin <= tMax
 }

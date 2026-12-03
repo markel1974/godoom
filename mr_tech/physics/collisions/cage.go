@@ -180,7 +180,7 @@ func NewCage(id uint64) *Cage {
 		staticContact:    NewStaticFaceContact(),
 		cradle:           NewCradleCache(),
 		pending:          NewPendingDynamicContacts(16),
-		touchPartners:    make([]*Cage, 16),
+		touchPartners:    make([]*Cage, 4),
 		touchPartnersLen: 0,
 	}
 	for i := 0; i < len(c.faces); i++ {
@@ -1262,10 +1262,10 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 			return false
 		}
 		if distTarget >= -satFilterEpsilon {
-			if clipPen, clipMinZ, hasClip := out.prism.Penetration(s, rFace, s.tX, s.tY, s.tZ, nX, nY, nZ); hasClip {
+			if clipPen, clipMinZ, hasClip := out.ComputePrismPenetration(s, rFace, s.tX, s.tY, s.tZ, nX, nY, nZ); hasClip {
 				if bucket.IsWall() && rMaxZ-clipMinZ <= floorGroundTolerance {
 					effPreMinZ := clipMinZ - s.dZ
-					if _, preMinZ, preHas := out.prism.Penetration(s, rFace, s.cX, s.cY, s.cZ, nX, nY, nZ); preHas {
+					if _, preMinZ, preHas := out.ComputePrismPenetration(s, rFace, s.cX, s.cY, s.cZ, nX, nY, nZ); preHas {
 						effPreMinZ = preMinZ
 					}
 					if (rMaxZ <= clipMinZ+satFilterEpsilon && effPreMinZ+s.maxStep >= rMaxZ-satFilterEpsilon) ||

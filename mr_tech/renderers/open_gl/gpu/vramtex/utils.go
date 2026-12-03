@@ -166,47 +166,59 @@ func dirToCubeUV(nx, ny, nz float64) (int, float64, float64) {
 	return face, uc / ma, vc / ma
 }
 
-// sampleCubeLinear performs bilinear sampling of a cubemap using normalized direction coordinates (nx, ny, nz).
+// sampleCubeTexel reads a single texel (px, py) on face f, wrapping seamlessly onto adjacent cube faces when out of bounds.
+func sampleCubeTexel(faces [6][]float32, dim, f, px, py int) (float64, float64, float64) {
+	if px < 0 || px >= dim || py < 0 || py >= dim {
+		u := ((float64(px)+0.5)/float64(dim))*2.0 - 1.0
+		v := ((float64(py)+0.5)/float64(dim))*2.0 - 1.0
+		dx, dy, dz := cubeUVToDir(f, u, v)
+		var nu, nv float64
+		f, nu, nv = dirToCubeUV(dx, dy, dz)
+		px = min(max(int(math.Floor((nu*0.5+0.5)*float64(dim))), 0), dim-1)
+		py = min(max(int(math.Floor((nv*0.5+0.5)*float64(dim))), 0), dim-1)
+	}
+	src := faces[f]
+	off := (py*dim + px) * 3
+	return float64(src[off]), float64(src[off+1]), float64(src[off+2])
+}
+
+// sampleCubeLinear performs seamless bilinear sampling of a cubemap using normalized direction coordinates (nx, ny, nz).
 // Returns the interpolated red, green, and blue color components as float64 values.
 // The cubemap is represented by 6 faces, each a 1D array of float32 colors, and `dim` specifies the face resolution.
 func sampleCubeLinear(faces [6][]float32, dim int, nx, ny, nz float64) (float64, float64, float64) {
 	f, u, v := dirToCubeUV(nx, ny, nz)
 	fx := (u*0.5+0.5)*float64(dim) - 0.5
 	fy := (v*0.5+0.5)*float64(dim) - 0.5
-	if fx < 0 {
-		fx = 0
-	} else if fx > float64(dim-1) {
-		fx = float64(dim - 1)
-	}
-	if fy < 0 {
-		fy = 0
-	} else if fy > float64(dim-1) {
-		fy = float64(dim - 1)
-	}
-	x0 := int(fx)
-	y0 := int(fy)
+	x0 := int(math.Floor(fx))
+	y0 := int(math.Floor(fy))
 	x1 := x0 + 1
-	if x1 >= dim {
-		x1 = dim - 1
-	}
 	y1 := y0 + 1
-	if y1 >= dim {
-		y1 = dim - 1
-	}
 	tx := fx - float64(x0)
 	ty := fy - float64(y0)
-	src := faces[f]
-	i00 := (y0*dim + x0) * 3
-	i10 := (y0*dim + x1) * 3
-	i01 := (y1*dim + x0) * 3
-	i11 := (y1*dim + x1) * 3
 	w00 := (1 - tx) * (1 - ty)
 	w10 := tx * (1 - ty)
 	w01 := (1 - tx) * ty
 	w11 := tx * ty
-	r := float64(src[i00])*w00 + float64(src[i10])*w10 + float64(src[i01])*w01 + float64(src[i11])*w11
-	g := float64(src[i00+1])*w00 + float64(src[i10+1])*w10 + float64(src[i01+1])*w01 + float64(src[i11+1])*w11
-	b := float64(src[i00+2])*w00 + float64(src[i10+2])*w10 + float64(src[i01+2])*w01 + float64(src[i11+2])*w11
+
+	if x0 >= 0 && x1 < dim && y0 >= 0 && y1 < dim {
+		src := faces[f]
+		i00 := (y0*dim + x0) * 3
+		i10 := (y0*dim + x1) * 3
+		i01 := (y1*dim + x0) * 3
+		i11 := (y1*dim + x1) * 3
+		r := float64(src[i00])*w00 + float64(src[i10])*w10 + float64(src[i01])*w01 + float64(src[i11])*w11
+		g := float64(src[i00+1])*w00 + float64(src[i10+1])*w10 + float64(src[i01+1])*w01 + float64(src[i11+1])*w11
+		b := float64(src[i00+2])*w00 + float64(src[i10+2])*w10 + float64(src[i01+2])*w01 + float64(src[i11+2])*w11
+		return r, g, b
+	}
+
+	r00, g00, b00 := sampleCubeTexel(faces, dim, f, x0, y0)
+	r10, g10, b10 := sampleCubeTexel(faces, dim, f, x1, y0)
+	r01, g01, b01 := sampleCubeTexel(faces, dim, f, x0, y1)
+	r11, g11, b11 := sampleCubeTexel(faces, dim, f, x1, y1)
+	r := r00*w00 + r10*w10 + r01*w01 + r11*w11
+	g := g00*w00 + g10*w10 + g01*w01 + g11*w11
+	b := b00*w00 + b10*w10 + b01*w01 + b11*w11
 	return r, g, b
 }
 

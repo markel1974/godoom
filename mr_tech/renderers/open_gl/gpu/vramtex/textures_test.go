@@ -236,6 +236,24 @@ func TestCubeUVRoundTripAndPrefilterMonotonicity(t *testing.T) {
 	if !(peak0 >= peak1 && peak1 > peak5 && peak5 > 0) {
 		t.Fatalf("expected sun peak to smooth monotonically across roughness mips: mip0=%v mip1=%v mip5=%v", peak0, peak1, peak5)
 	}
+
+	// Verify seamless cross-face bilinear sampling across the +X (face 0) / +Z (face 4) edge.
+	const edgeDim = 4
+	var edgeFaces [6][]float32
+	for f := range 6 {
+		edgeFaces[f] = make([]float32, edgeDim*edgeDim*3)
+		for i := 0; i < len(edgeFaces[f]); i += 3 {
+			if f == 4 {
+				edgeFaces[f][i] = 1.0
+			}
+		}
+	}
+	// Sample just inside face 0 near u=-1 (bordering face 4): must blend > 0 from face 4.
+	rA, _, _ := sampleCubeLinear(edgeFaces, edgeDim, 1.0, 0.0, 0.999)
+	rB, _, _ := sampleCubeLinear(edgeFaces, edgeDim, 0.999, 0.0, 1.0)
+	if rA <= 0.4 || math.Abs(rA-rB) > 0.05 {
+		t.Fatalf("expected seamless edge blend across face 0 / face 4, got rA=%v rB=%v", rA, rB)
+	}
 }
 
 func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {

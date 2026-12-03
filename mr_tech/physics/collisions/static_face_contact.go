@@ -124,7 +124,7 @@ func (fc *StaticFaceContact) Commit(s *Cage, lAABB *aabb.AABB) {
 			continue // Skybox or non-solid surface: ignore collision and volume tracking[cite: 6]
 		}
 
-		if !s.evalStaticFace(lAABB, rFace, fc) {
+		if !s.staticFacesEval(fc, lAABB, rFace) {
 			continue
 		}
 
@@ -179,7 +179,7 @@ func (fc *StaticFaceContact) Commit(s *Cage, lAABB *aabb.AABB) {
 			}
 		}
 
-		s.staticFaceAddTriangleManifold(fc, rFace, iMode)
+		s.staticFacesAddTriangleManifold(fc, rFace, iMode)
 
 		if fc.bucket == BucketFloor {
 			s.hasFloor = true

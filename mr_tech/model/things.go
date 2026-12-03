@@ -147,7 +147,7 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 			return false
 		}
 		if lCage.IsAcquiring() {
-			if !lCage.CanAcquireDynamic(rCage) {
+			if !lCage.DynamicFacesCanAcquire(rCage) {
 				return false
 			}
 		} else {
@@ -179,7 +179,7 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 		})
 		if wasSleeping {
 			if pairCounter == 0 || !lCage.DynamicFacesWillHit(rCage) {
-				lCage.DiscardPendingFaces()
+				lCage.DynamicFacesDiscardPending()
 				return false
 			}
 			if lCage.DynamicFacesShouldWake(rCage) {

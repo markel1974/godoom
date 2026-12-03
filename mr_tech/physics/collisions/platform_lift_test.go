@@ -72,22 +72,22 @@ func TestKinematicStepUpSymmetryBothOrders(t *testing.T) {
 
 			clampFloor := func(cage *Cage) {
 				solver := cage.GetSolver()
-				ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.BeginStaticClamp()
+				ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
 				solver.StaticFaceClamp(lAABB, floor)
 				solver.StaticFaceFlushClamp(lAABB)
-				cage.EndStaticClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+				cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			}
 
 			queryFn := func(cage *Cage, wake WakeRunningFn) {
 				if cage == cActor {
 					cage.AddFace(floor, nil)
 					cage.Commit(nil)
-					if cage.CanAcquireDynamic(cPlat) {
+					if cage.DynamicFacesCanAcquire(cPlat) {
 						cage.AddFace(fPlat, fActor)
 						cage.Commit(cPlat)
 					}
 				} else if cage == cPlat {
-					if cage.CanAcquireDynamic(cActor) {
+					if cage.DynamicFacesCanAcquire(cActor) {
 						cage.AddFace(fActor, fPlat)
 						cage.Commit(cActor)
 					}
@@ -165,14 +165,14 @@ func TestKinematicFlushFloorTouchNotificationAndWakeBothOrders(t *testing.T) {
 
 			queryFn := func(cage *Cage, wake WakeRunningFn) {
 				if cage == cActor {
-					if !cage.CanAcquireDynamic(cPlat) {
+					if !cage.DynamicFacesCanAcquire(cPlat) {
 						return
 					}
 					wasSleeping := sPlat.IsSleeping()
 					cage.AddFace(fPlat, fActor)
 					if wasSleeping {
 						if !cage.DynamicFacesWillHit(cPlat) {
-							cage.DiscardPendingFaces()
+							cage.DynamicFacesDiscardPending()
 							return
 						}
 						if cage.DynamicFacesShouldWake(cPlat) {
@@ -181,7 +181,7 @@ func TestKinematicFlushFloorTouchNotificationAndWakeBothOrders(t *testing.T) {
 					}
 					cage.Commit(cPlat)
 				} else if cage == cPlat {
-					if !cage.CanAcquireDynamic(cActor) {
+					if !cage.DynamicFacesCanAcquire(cActor) {
 						return
 					}
 					cage.AddFace(fActor, fPlat)

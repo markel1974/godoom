@@ -186,11 +186,11 @@ func TestKeepUprightFlatWallDiagonalSeamNoSnag(t *testing.T) {
 	objClamp.ent.SetV(100.0, 0.0, 0.0)
 	cageClamp := newTestCage(11, objClamp)
 	cageClamp.Rebuild(18.0, 1)
-	origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, lAABB := cageClamp.BeginStaticClamp()
+	origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, lAABB := cageClamp.StaticFacesBeginClamp()
 	objClamp.solver.StaticFaceClamp(lAABB, t1)
 	objClamp.solver.StaticFaceClamp(lAABB, t2)
 	objClamp.solver.StaticFaceFlushClamp(lAABB)
-	cageClamp.EndStaticClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
+	cageClamp.StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
 	cx, cy, _ := objClamp.ent.GetCenter()
 	if math.Abs(cx-115.0) > 1e-9 || math.Abs(cy-180.0) > 0.01 {
 		t.Fatalf("expected static clamp to push purely along -Y near (115, 180), got (%v, %v)", cx, cy)
@@ -292,12 +292,12 @@ func TestSingleSidedBackfacingWallIgnoredAtConcaveCorner(t *testing.T) {
 	seam1.singleSided = true
 	seam2.singleSided = true
 	objSeam.ent.AddTo(3154.435-3159.966, 3251.452-3171.839, 0.0)
-	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, box := cageSeam.BeginStaticClamp()
+	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, box := cageSeam.StaticFacesBeginClamp()
 	if objSeam.solver.StaticFaceClamp(box, seam1) || objSeam.solver.StaticFaceClamp(box, seam2) || objSeam.solver.StaticFaceFlushClamp(box) {
 		px, py, _ := objSeam.ent.GetCenter()
 		t.Fatalf("expected exiting backfacing concave facet not to pull inward, got (%.3f,%.3f)", px, py)
 	}
-	cageSeam.EndStaticClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
+	cageSeam.StaticFacesEndClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
 }
 
 func TestEvaluateStaticFaceAllocs(t *testing.T) {
@@ -510,11 +510,11 @@ func TestKeepUprightHighSpeedSweptWallsAndZeroAllocs(t *testing.T) {
 	cageUp.Rebuild(18.0, 1)
 	cageUp.CommitStaticClamp()
 	objUp.ent.AddTo(200.0, 0.0, 160.0)
-	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, lAABB := cageUp.BeginStaticClamp()
+	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, lAABB := cageUp.StaticFacesBeginClamp()
 	objUp.solver.StaticFaceClamp(lAABB, wall1)
 	objUp.solver.StaticFaceClamp(lAABB, wall2)
 	objUp.solver.StaticFaceFlushClamp(lAABB)
-	cageUp.EndStaticClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
+	cageUp.StaticFacesEndClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
 	if px, _, _ := objUp.ent.GetCenter(); px > 80.5 {
 		t.Fatalf("expected static clamp to stop upward launch at x<=80.5, got x=%v", px)
 	}
@@ -525,10 +525,10 @@ func TestKeepUprightHighSpeedSweptWallsAndZeroAllocs(t *testing.T) {
 		cageLintel.AddFace(lintel1, nil)
 		cageLintel.AddFace(lintel2, nil)
 		cageLintel.Commit(nil)
-		ocx, ocy, ocz, odx, ody, odz, otx, oty, otz, box := cageUp.BeginStaticClamp()
+		ocx, ocy, ocz, odx, ody, odz, otx, oty, otz, box := cageUp.StaticFacesBeginClamp()
 		objUp.solver.StaticFaceClamp(box, wall1)
 		objUp.solver.StaticFaceFlushClamp(box)
-		cageUp.EndStaticClamp(ocx, ocy, ocz, odx, ody, odz, otx, oty, otz)
+		cageUp.StaticFacesEndClamp(ocx, ocy, ocz, odx, ody, odz, otx, oty, otz)
 	})
 	if allocs > 0 {
 		t.Fatalf("expected 0 heap allocations in swept wall Commit/ClampStaticFace hot paths, got %v", allocs)
@@ -547,11 +547,11 @@ func TestKeepUprightPressedCornerGrazingClamps(t *testing.T) {
 	cage58.Rebuild(18.0, 1)
 	cage58.CommitStaticClamp()
 	obj58.ent.AddTo(3228.837-3159.966, 3338.109-3171.839, 0.0)
-	oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2, box58 := cage58.BeginStaticClamp()
+	oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2, box58 := cage58.StaticFacesBeginClamp()
 	m1 := obj58.solver.StaticFaceClamp(box58, f2a)
 	m2 := obj58.solver.StaticFaceClamp(box58, f2b)
 	mf := obj58.solver.StaticFaceFlushClamp(box58)
-	cage58.EndStaticClamp(oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2)
+	cage58.StaticFacesEndClamp(oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2)
 	if !m1 && !m2 && !mf {
 		t.Fatalf("expected pressed-corner crossing across (3161.29,3178.34) to clamp")
 	}
@@ -696,16 +696,16 @@ func TestKeepUprightDynamicColliderSwitching(t *testing.T) {
 	cage.CommitStaticClamp()
 
 	// Disable KeepUpright dynamically mid-tick (before Rebuild): NeedsStaticClamp triggers
-	// and BeginStaticClamp immediately refreshes extents to the rotated OBB.
+	// and StaticFacesBeginClamp immediately refreshes extents to the rotated OBB.
 	obj.ent.SetKeepUpright(false)
 	if !cage.NeedsStaticClamp() {
 		t.Fatalf("mid-tick disable: expected NeedsStaticClamp() after SetKeepUpright(false)")
 	}
-	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, _ := cage.BeginStaticClamp()
+	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, _ := cage.StaticFacesBeginClamp()
 	if clx, cly, clz := cage.GetRad(); clx <= 28.0 || cly <= 28.0 || math.Abs(clz-30.0) > 1e-6 {
-		t.Fatalf("mid-tick disable: expected BeginStaticClamp to refresh rotated OBB half-extents (~28.28,~28.28,30), got (%v,%v,%v)", clx, cly, clz)
+		t.Fatalf("mid-tick disable: expected StaticFacesBeginClamp to refresh rotated OBB half-extents (~28.28,~28.28,30), got (%v,%v,%v)", clx, cly, clz)
 	}
-	cage.EndStaticClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
+	cage.StaticFacesEndClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
 	cage.CommitStaticClamp()
 
 	// Next tick with KeepUpright=false: uses rotated OBB extents and multi-point OBBManifold.

@@ -165,13 +165,12 @@ func NewCageSequence() *Cage {
 // NewCage creates and returns a new instance of Cage initialized with the specified IThing object.[cite: 6]
 func NewCage(id uint64) *Cage {
 	c := &Cage{
-		id:        id,
-		seen:      make([]uint64, 64),
-		solver:    nil,
-		ellipsoid: rigid_body.NewEntity(0, 0, 0, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), 0),
-		volumeObj: nil,
-		slots:     NewSlots(),
-
+		id:            id,
+		seen:          make([]uint64, 64),
+		solver:        nil,
+		ellipsoid:     rigid_body.NewEntity(0, 0, 0, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), 0),
+		volumeObj:     nil,
+		slots:         NewSlots(),
 		faces:         make([]*Faces, 8),
 		facesIdx:      0,
 		hasFloor:      false,
@@ -312,9 +311,9 @@ func (s *Cage) IsAcquiring() bool {
 	return s.acquiring
 }
 
-// CanAcquireDynamic reports whether this cage owns evaluating the dynamic pair (s, rCage)
+// DynamicFacesCanAcquire reports whether this cage owns evaluating the dynamic pair (s, rCage)
 // during parallel read-only acquisition without writing to rCage.
-func (s *Cage) CanAcquireDynamic(rCage *Cage) bool {
+func (s *Cage) DynamicFacesCanAcquire(rCage *Cage) bool {
 	if s == rCage {
 		return false
 	}
@@ -330,13 +329,13 @@ func (s *Cage) CanAcquireDynamic(rCage *Cage) bool {
 	return true
 }
 
-// SortPendingDynamic deterministically sorts buffered dynamic contacts by partner ID.
-func (s *Cage) SortPendingDynamic() {
+// DynamicFacesSortPending deterministically sorts buffered dynamic contacts by partner ID.
+func (s *Cage) DynamicFacesSortPending() {
 	s.pending.Sort()
 }
 
-// FlushPendingDynamic merges buffered read-only dynamic contacts symmetrically into buckets and slots.
-func (s *Cage) FlushPendingDynamic() {
+// DynamicFacesFlushPending merges buffered read-only dynamic contacts symmetrically into buckets and slots.
+func (s *Cage) DynamicFacesFlushPending() {
 	n := s.pending.Len()
 	for i := range n {
 		pd := s.pending.At(i)
@@ -350,7 +349,7 @@ func (s *Cage) FlushPendingDynamic() {
 				s.AddFace(pd.rFace, pd.recipFace)
 				var refreshed PendingDynamicContact
 				ok := s.dynamicFacesBuildPending(rCage, &refreshed)
-				s.DiscardPendingFaces()
+				s.DynamicFacesDiscardPending()
 				if ok {
 					s.dynamicFacesApplyPending(&refreshed)
 				}
@@ -419,24 +418,24 @@ func (s *Cage) TouchPartnerAt(idx int) *Cage {
 	return s.touchPartners[idx]
 }
 
-// EvalStaticFaceClamp evaluates static contact geometry against lAABB and rFace without mutating Entity or Cinematic.
-func (s *Cage) EvalStaticFaceClamp(lAABB *aabb.AABB, rFace IFace) (nx, ny, nz, pen float64, floorHit, apply bool) {
+// StaticFacesEvalClamp evaluates static contact geometry against lAABB and rFace without mutating Entity or Cinematic.
+func (s *Cage) StaticFacesEvalClamp(lAABB *aabb.AABB, rFace IFace) (nx, ny, nz, pen float64, floorHit, apply bool) {
 	if !rFace.IsSolid() {
 		return 0, 0, 0, 0, false, false
 	}
 	evalFace := s.staticContact.evalFace
 	evalFace.SetIFace(rFace)
-	return s.evalStaticClampFace(lAABB, evalFace)
+	return s.staticFacesEvalClampFace(lAABB, evalFace)
 }
 
-// evalStaticClampFace evaluates a solid face against the local AABB, updates geometric contact buffers,
+// staticFacesEvalClampFace evaluates a solid face against the local AABB, updates geometric contact buffers,
 // and returns the contact normal, penetration, floor contact flag, and whether pushout is required.
-func (s *Cage) evalStaticClampFace(lAABB *aabb.AABB, rFace *Face) (nx, ny, nz, pen float64, floorHit, apply bool) {
+func (s *Cage) staticFacesEvalClampFace(lAABB *aabb.AABB, rFace *Face) (nx, ny, nz, pen float64, floorHit, apply bool) {
 	if !rFace.IsSolid() {
 		return 0, 0, 0, 0, false, false
 	}
 	fc := s.staticContact
-	if !s.evalStaticFace(lAABB, rFace, fc) {
+	if !s.staticFacesEval(fc, lAABB, rFace) {
 		return 0, 0, 0, 0, false, false
 	}
 	if fc.pen <= 0.0 {
@@ -466,25 +465,25 @@ func (s *Cage) evalStaticClampFace(lAABB *aabb.AABB, rFace *Face) (nx, ny, nz, p
 	return fc.nX, fc.nY, fc.nZ, fc.pen, floorHit, true
 }
 
-// StaticFaceCachedLen returns the number of solid faces buffered in the per-frame broadphase cache.
-func (s *Cage) StaticFaceCachedLen() int {
+// StaticFacesCachedLen returns the number of solid faces buffered in the per-frame broadphase cache.
+func (s *Cage) StaticFacesCachedLen() int {
 	return s.staticContact.cachedFacesLen
 }
 
-// StaticFaceEvalCachedAt evaluates the cached static face at idx against lAABB for static clamping.
-func (s *Cage) StaticFaceEvalCachedAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, floorHit, apply bool) {
-	return s.evalStaticClampFace(lAABB, s.staticContact.cachedFaces[idx])
+// StaticFacesEvalCachedAt evaluates the cached static face at idx against lAABB for static clamping.
+func (s *Cage) StaticFacesEvalCachedAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, floorHit, apply bool) {
+	return s.staticFacesEvalClampFace(lAABB, s.staticContact.cachedFaces[idx])
 }
 
-// StaticFaceClampCornersLen returns the number of deferred corner faces queued for flush clamping.
-func (s *Cage) StaticFaceClampCornersLen() int {
+// StaticFacesClampCornersLen returns the number of deferred corner faces queued for flush clamping.
+func (s *Cage) StaticFacesClampCornersLen() int {
 	return s.staticContact.clampCornersLen
 }
 
-// StaticFaceEvalFlushClampCornerAt evaluates the deferred clamp corner at idx against lAABB without mutating Entity or Cinematic.
-func (s *Cage) StaticFaceEvalFlushClampCornerAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, apply bool) {
+// StaticFacesEvalFlushClampCornerAt evaluates the deferred clamp corner at idx against lAABB without mutating Entity or Cinematic.
+func (s *Cage) StaticFacesEvalFlushClampCornerAt(idx int, lAABB *aabb.AABB) (nx, ny, nz, pen float64, apply bool) {
 	fc := s.staticContact
-	if !s.evalStaticFace(lAABB, fc.clampCorners[idx], fc) || fc.pen <= 0.0 {
+	if !s.staticFacesEval(fc, lAABB, fc.clampCorners[idx]) || fc.pen <= 0.0 {
 		return 0, 0, 0, 0, false
 	}
 	if fc.bucket.IsWall() {
@@ -496,13 +495,13 @@ func (s *Cage) StaticFaceEvalFlushClampCornerAt(idx int, lAABB *aabb.AABB) (nx, 
 	return fc.nX, fc.nY, fc.nZ, fc.pen, true
 }
 
-// StaticFaceClearFlushClampCorners clears the deferred clamp corner queue after a flush clamp sweep.
-func (s *Cage) StaticFaceClearFlushClampCorners() {
+// StaticFacesClearFlushClampCorners clears the deferred clamp corner queue after a flush clamp sweep.
+func (s *Cage) StaticFacesClearFlushClampCorners() {
 	s.staticContact.clampCornersLen = 0
 }
 
-// AdvanceStaticClampTarget shifts the cage's current sweep target after an external static clamp pushout.
-func (s *Cage) AdvanceStaticClampTarget(dx, dy, dz float64) {
+// StaticFacesAdvanceClampTarget shifts the cage's current sweep target after an external static clamp pushout.
+func (s *Cage) StaticFacesAdvanceClampTarget(dx, dy, dz float64) {
 	s.tX += dx
 	s.tY += dy
 	s.tZ += dz
@@ -511,45 +510,45 @@ func (s *Cage) AdvanceStaticClampTarget(dx, dy, dz float64) {
 	s.dZ = s.tZ - s.cZ
 }
 
-// StaticFaceBeginCache initializes the per-frame cached static face list for the given broadphase AABB.
-func (s *Cage) StaticFaceBeginCache(lAABB *aabb.AABB) {
+// StaticFacesBeginCache initializes the per-frame cached static face list for the given broadphase AABB.
+func (s *Cage) StaticFacesBeginCache(lAABB *aabb.AABB) {
 	s.staticContact.BeginStaticFaceCache(lAABB)
 }
 
-// StaticFaceAddCached records a solid static face in this cage's per-frame broadphase cache.
-func (s *Cage) StaticFaceAddCached(rFace IFace) {
+// StaticFacesAddCached records a solid static face in this cage's per-frame broadphase cache.
+func (s *Cage) StaticFacesAddCached(rFace IFace) {
 	s.staticContact.AddCachedFace(rFace)
 }
 
-// StaticFaceCommitCache marks the cage's per-frame cached static faces as complete for reuse.
-func (s *Cage) StaticFaceCommitCache() {
+// StaticFacesCommitCache marks the cage's per-frame cached static faces as complete for reuse.
+func (s *Cage) StaticFacesCommitCache() {
 	s.staticContact.CommitStaticFaceCache()
 }
 
-// StaticFaceBeginPaddedQuery expands lAABB temporarily to cover nearby post-push clamping and starts the static face cache.
-func (s *Cage) StaticFaceBeginPaddedQuery(lAABB *aabb.AABB) (minX, minY, minZ, maxX, maxY, maxZ float64) {
+// StaticFacesBeginPaddedQuery expands lAABB temporarily to cover nearby post-push clamping and starts the static face cache.
+func (s *Cage) StaticFacesBeginPaddedQuery(lAABB *aabb.AABB) (minX, minY, minZ, maxX, maxY, maxZ float64) {
 	minX, minY, minZ, maxX, maxY, maxZ = lAABB.GetMinMax()
 	padX := math.Max(s.eRadX, 4.0) + math.Abs(s.dX)
 	padY := math.Max(s.eRadY, 4.0) + math.Abs(s.dY)
 	padZ := math.Max(s.maxStep, math.Max(s.eRadZ, 4.0)) + math.Abs(s.dZ)
 	lAABB.Rebuild(minX-padX, minY-padY, minZ-padZ, maxX+padX, maxY+padY, maxZ+padZ)
-	s.StaticFaceBeginCache(lAABB)
+	s.StaticFacesBeginCache(lAABB)
 	return minX, minY, minZ, maxX, maxY, maxZ
 }
 
-// StaticFaceEndPaddedQuery restores the tight clamp AABB bounds and commits the cached static faces for reuse.
-func (s *Cage) StaticFaceEndPaddedQuery(lAABB *aabb.AABB, minX, minY, minZ, maxX, maxY, maxZ float64) {
+// StaticFacesEndPaddedQuery restores the tight clamp AABB bounds and commits the cached static faces for reuse.
+func (s *Cage) StaticFacesEndPaddedQuery(lAABB *aabb.AABB, minX, minY, minZ, maxX, maxY, maxZ float64) {
 	lAABB.Rebuild(minX, minY, minZ, maxX, maxY, maxZ)
-	s.StaticFaceCommitCache()
+	s.StaticFacesCommitCache()
 }
 
-// StaticFaceHasCache reports whether cached static faces cover lAABB without needing a fresh BVH query.
-func (s *Cage) StaticFaceHasCache(lAABB *aabb.AABB) bool {
+// StaticFacesHasCache reports whether cached static faces cover lAABB without needing a fresh BVH query.
+func (s *Cage) StaticFacesHasCache(lAABB *aabb.AABB) bool {
 	return s.staticContact.HasStaticFaceCache(lAABB)
 }
 
-// StaticFaceCachePending copies pending static faces queued via AddFace into the per-frame broadphase cache.
-func (s *Cage) StaticFaceCachePending(lAABB *aabb.AABB) {
+// StaticFacesCachePending copies pending static faces queued via AddFace into the per-frame broadphase cache.
+func (s *Cage) StaticFacesCachePending(lAABB *aabb.AABB) {
 	fc := s.staticContact
 	fc.BeginStaticFaceCache(lAABB)
 	for i := 0; i < s.facesIdx; i++ {
@@ -558,14 +557,14 @@ func (s *Cage) StaticFaceCachePending(lAABB *aabb.AABB) {
 	fc.CommitStaticFaceCache()
 }
 
-// staticFaceAddTriangleManifold emits either the single closest contact for KeepUpright entities or a clipped OBB
+// staticFacesAddTriangleManifold emits either the single closest contact for KeepUpright entities or a clipped OBB
 // multipoint manifold against static triangle rFace, falling back to a stabilized contact when clipping misses.
-func (s *Cage) staticFaceAddTriangleManifold(fc *StaticFaceContact, rFace *Face, iMode ImpactMode) {
+func (s *Cage) staticFacesAddTriangleManifold(fc *StaticFaceContact, rFace *Face, iMode ImpactMode) {
 	rIFace := rFace.IFace
 	if s.entity.KeepUpright() {
 		px, py, pz := fc.contactX, fc.contactY, fc.contactZ
 		if !fc.hasContact {
-			px, py, pz = s.staticFaceProjectStabilizedContact(fc)
+			px, py, pz = s.staticFacesProjectStabilizedContact(fc)
 		}
 		entry := s.addToBucketEntry(fc.bucket, nil, rIFace, fc.dist, fc.pen, fc.nX, fc.nY, fc.nZ, px, py, pz, fc.maxZ, iMode)
 		if entry != nil && fc.bucket.IsWall() {
@@ -630,16 +629,16 @@ func (s *Cage) staticFaceAddTriangleManifold(fc *StaticFaceContact, rFace *Face,
 			}
 		}
 	}
-	px, py, pz := s.staticFaceProjectStabilizedContact(fc)
+	px, py, pz := s.staticFacesProjectStabilizedContact(fc)
 	entry := s.addToBucketEntry(fc.bucket, nil, rIFace, fc.dist, fc.pen, fc.nX, fc.nY, fc.nZ, px, py, pz, fc.maxZ, iMode)
 	if entry != nil && fc.bucket.IsWall() {
 		entry.SetCornerOrigin(fc.cornerHit, fc.origNX, fc.origNY, fc.origNZ, fc.origAX, fc.origAY, fc.origAZ)
 	}
 }
 
-// staticFaceProjectStabilizedContact projects the stabilized single-point support onto the static face plane,
+// staticFacesProjectStabilizedContact projects the stabilized single-point support onto the static face plane,
 // clamped to the triangle's world AABB bounds.
-func (s *Cage) staticFaceProjectStabilizedContact(fc *StaticFaceContact) (float64, float64, float64) {
+func (s *Cage) staticFacesProjectStabilizedContact(fc *StaticFaceContact) (float64, float64, float64) {
 	supX, supY, supZ := s.entity.GetStabilizedContactPoint(-fc.nX, -fc.nY, -fc.nZ)
 	entCX, entCY, entCZ := s.entity.GetCenter()
 	supX += s.tX - entCX
@@ -671,8 +670,8 @@ func (s *Cage) addToBucketEntry(bucket BucketType, rCage *Cage, rFace IFace, dis
 	return nil
 }
 
-// DiscardPendingFaces clears queued faces without committing them when a speculative query does not hit.
-func (s *Cage) DiscardPendingFaces() {
+// DynamicFacesDiscardPending clears queued faces without committing them when a speculative query does not hit.
+func (s *Cage) DynamicFacesDiscardPending() {
 	s.facesIdx = 0
 }
 
@@ -1196,9 +1195,9 @@ func (s *Cage) sweptHalfExtents(ent *rigid_body.Entity) (float64, float64, float
 	return sx, sy, sz
 }
 
-// BeginStaticClamp prepares a temporary swept broad-phase cage from the last valid clamped center to the current entity center,
-// returning saved frame center, displacement, and target values for restoration in EndStaticClamp.
-func (s *Cage) BeginStaticClamp() (origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ float64, lAABB *aabb.AABB) {
+// StaticFacesBeginClamp prepares a temporary swept broad-phase cage from the last valid clamped center to the current entity center,
+// returning saved frame center, displacement, and target values for restoration in StaticFacesEndClamp.
+func (s *Cage) StaticFacesBeginClamp() (origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ float64, lAABB *aabb.AABB) {
 	origCX, origCY, origCZ = s.cX, s.cY, s.cZ
 	origDX, origDY, origDZ = s.dX, s.dY, s.dZ
 	origTX, origTY, origTZ = s.tX, s.tY, s.tZ
@@ -1222,8 +1221,8 @@ func (s *Cage) BeginStaticClamp() (origCX, origCY, origCZ, origDX, origDY, origD
 	return origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, s.ellipsoid.GetAABB()
 }
 
-// EndStaticClamp restores the pre-clamp cage center, displacement, and target fields after post-push static clamping.
-func (s *Cage) EndStaticClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ float64) {
+// StaticFacesEndClamp restores the pre-clamp cage center, displacement, and target fields after post-push static clamping.
+func (s *Cage) StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ float64) {
 	s.cX, s.cY, s.cZ = origCX, origCY, origCZ
 	s.dX, s.dY, s.dZ = origDX, origDY, origDZ
 	s.passDX, s.passDY, s.passDZ = origDX, origDY, origDZ
@@ -1321,10 +1320,10 @@ func (s *Cage) GetPushOffset() (float64, float64, float64) {
 	return curX - s.cX, curY - s.cY, curZ - s.cZ
 }
 
-// evalStaticFace evaluates a static world triangle against the cage sweep (bucket, plane normal,
+// staticFacesEval evaluates a static world triangle against the cage sweep (bucket, plane normal,
 // signed separation distance, anti-phantom-plane filtered penetration, and world face bounds) into out
 // without heap allocation or large value copies in the hot path.
-func (s *Cage) evalStaticFace(lAABB *aabb.AABB, rFace *Face, out *StaticFaceContact) bool {
+func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *Face) bool {
 	nX, nY, nZ := rFace.GetNormal()
 	nAbsX, nAbsY, nAbsZ := rFace.GetNormalAbs()
 	if nAbsX == 0 && nAbsY == 0 && nAbsZ == 0 {

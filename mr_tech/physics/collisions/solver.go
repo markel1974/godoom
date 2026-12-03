@@ -282,13 +282,13 @@ func (t *Solver) resolveStaticContact(nx, ny, nz, pen float64) bool {
 	if !ok {
 		return false
 	}
-	t.cage.AdvanceStaticClampTarget(nx*p, ny*p, nz*p)
+	t.cage.StaticFacesAdvanceClampTarget(nx*p, ny*p, nz*p)
 	return true
 }
 
 // StaticFaceClamp evaluates a single static face against lAABB and resolves any penetration on t.entity.
 func (t *Solver) StaticFaceClamp(lAABB *aabb.AABB, rFace IFace) bool {
-	nx, ny, nz, pen, floorHit, apply := t.cage.EvalStaticFaceClamp(lAABB, rFace)
+	nx, ny, nz, pen, floorHit, apply := t.cage.StaticFacesEvalClamp(lAABB, rFace)
 	if floorHit {
 		t.entity.SetOnGround(true)
 	}
@@ -302,9 +302,9 @@ func (t *Solver) StaticFaceClamp(lAABB *aabb.AABB, rFace IFace) bool {
 func (t *Solver) ClampCachedStaticFaces(lAABB *aabb.AABB) bool {
 	moved := false
 	cage := t.cage
-	n := cage.StaticFaceCachedLen()
+	n := cage.StaticFacesCachedLen()
 	for i := 0; i < n; i++ {
-		nx, ny, nz, pen, floorHit, apply := cage.StaticFaceEvalCachedAt(i, lAABB)
+		nx, ny, nz, pen, floorHit, apply := cage.StaticFacesEvalCachedAt(i, lAABB)
 		if floorHit {
 			t.entity.SetOnGround(true)
 		}
@@ -319,14 +319,14 @@ func (t *Solver) ClampCachedStaticFaces(lAABB *aabb.AABB) bool {
 func (t *Solver) StaticFaceFlushClamp(lAABB *aabb.AABB) bool {
 	moved := false
 	cage := t.cage
-	n := cage.StaticFaceClampCornersLen()
+	n := cage.StaticFacesClampCornersLen()
 	for i := 0; i < n; i++ {
-		nx, ny, nz, pen, apply := cage.StaticFaceEvalFlushClampCornerAt(i, lAABB)
+		nx, ny, nz, pen, apply := cage.StaticFacesEvalFlushClampCornerAt(i, lAABB)
 		if apply && t.resolveStaticContact(nx, ny, nz, pen) {
 			moved = true
 		}
 	}
-	cage.StaticFaceClearFlushClampCorners()
+	cage.StaticFacesClearFlushClampCorners()
 	return moved
 }
 

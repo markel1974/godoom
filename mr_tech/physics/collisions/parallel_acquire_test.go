@@ -47,7 +47,7 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 		for _, sf := range staticFaces {
 			cage.AddFace(sf, nil)
 		}
-		cage.StaticFaceCachePending(cage.GetAABB())
+		cage.StaticFacesCachePending(cage.GetAABB())
 		cage.Commit(nil)
 
 		la := cage.GetAABB()
@@ -55,7 +55,7 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 		for j := range seedCount {
 			rCage := solvers[j].GetCage()
 			wasSleep := solvers[j].IsSleeping()
-			if !cage.CanAcquireDynamic(rCage) {
+			if !cage.DynamicFacesCanAcquire(rCage) {
 				continue
 			}
 			ra := rCage.GetAABB()
@@ -66,7 +66,7 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 			cage.AddFace(faces[j], faces[0])
 			if wasSleep {
 				if !cage.DynamicFacesWillHit(rCage) {
-					cage.DiscardPendingFaces()
+					cage.DynamicFacesDiscardPending()
 					continue
 				}
 				if cage.DynamicFacesShouldWake(rCage) {
@@ -78,10 +78,10 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 	}
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
-		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.BeginStaticClamp()
+		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
 		solver.ClampCachedStaticFaces(lAABB)
 		solver.StaticFaceFlushClamp(lAABB)
-		cage.EndStaticClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.CommitStaticClamp()
 	}
 	return solvers, faces, staticFaces, queryFn, clampFn
@@ -222,14 +222,14 @@ func runPileSimulationWithMode(t *testing.T, fps uint64, nBoxes int, cols int, w
 		for _, sf := range staticFaces {
 			cage.AddFace(sf, nil)
 		}
-		cage.StaticFaceCachePending(cage.GetAABB())
+		cage.StaticFacesCachePending(cage.GetAABB())
 		cage.Commit(nil)
 		la := cage.GetAABB()
 		lMinX, lMinY, lMinZ, lMaxX, lMaxY, lMaxZ := la.GetMinMax()
 		for j := range nBoxes {
 			rCage := solvers[j].GetCage()
 			wasSleep := solvers[j].IsSleeping()
-			if !cage.CanAcquireDynamic(rCage) {
+			if !cage.DynamicFacesCanAcquire(rCage) {
 				continue
 			}
 			ra := rCage.GetAABB()
@@ -240,7 +240,7 @@ func runPileSimulationWithMode(t *testing.T, fps uint64, nBoxes int, cols int, w
 			cage.AddFace(faces[j], faces[0])
 			if wasSleep {
 				if !cage.DynamicFacesWillHit(rCage) {
-					cage.DiscardPendingFaces()
+					cage.DynamicFacesDiscardPending()
 					continue
 				}
 				if cage.DynamicFacesShouldWake(rCage) {
@@ -252,10 +252,10 @@ func runPileSimulationWithMode(t *testing.T, fps uint64, nBoxes int, cols int, w
 	}
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
-		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.BeginStaticClamp()
+		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
 		solver.ClampCachedStaticFaces(lAABB)
 		solver.StaticFaceFlushClamp(lAABB)
-		cage.EndStaticClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.CommitStaticClamp()
 	}
 
@@ -376,18 +376,18 @@ func TestParallelAcquireMultiWaveWakeCascade(t *testing.T) {
 
 	queryFn := func(cage *Cage, wake WakeRunningFn) {
 		cage.AddFace(floorFace, nil)
-		cage.StaticFaceCachePending(cage.GetAABB())
+		cage.StaticFacesCachePending(cage.GetAABB())
 		cage.Commit(nil)
 		for j, rSolver := range solvers {
 			rCage := rSolver.GetCage()
 			wasSleep := rSolver.IsSleeping()
-			if !cage.CanAcquireDynamic(rCage) {
+			if !cage.DynamicFacesCanAcquire(rCage) {
 				continue
 			}
 			cage.AddFace(faces[j], faces[0])
 			if wasSleep {
 				if !cage.DynamicFacesWillHit(rCage) {
-					cage.DiscardPendingFaces()
+					cage.DynamicFacesDiscardPending()
 					continue
 				}
 				if cage.DynamicFacesShouldWake(rCage) {
@@ -399,10 +399,10 @@ func TestParallelAcquireMultiWaveWakeCascade(t *testing.T) {
 	}
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
-		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.BeginStaticClamp()
+		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
 		solver.ClampCachedStaticFaces(lAABB)
 		solver.StaticFaceFlushClamp(lAABB)
-		cage.EndStaticClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.CommitStaticClamp()
 	}
 
@@ -582,7 +582,7 @@ func TestParallelAcquireAsymmetricSolidFacesAndCallback(t *testing.T) {
 			}
 			rCage := pairObj[otherIdx].solver.GetCage()
 			if cage.IsAcquiring() {
-				if !cage.CanAcquireDynamic(rCage) {
+				if !cage.DynamicFacesCanAcquire(rCage) {
 					return
 				}
 			} else {
@@ -605,7 +605,7 @@ func TestParallelAcquireAsymmetricSolidFacesAndCallback(t *testing.T) {
 			cage.AddFace(pairFace[otherIdx], pairFace[selfIdx])
 			if wasSleep {
 				if !cage.DynamicFacesWillHit(rCage) {
-					cage.DiscardPendingFaces()
+					cage.DynamicFacesDiscardPending()
 					return
 				}
 				if cage.DynamicFacesShouldWake(rCage) && wake != nil {

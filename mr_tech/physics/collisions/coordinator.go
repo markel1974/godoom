@@ -84,7 +84,7 @@ func NewCoordinator(solverIterations, initialCap int, queryContactsFn QueryConta
 		for idx := base + start; idx < base+end; idx++ {
 			cage := c.running[idx].cage
 			c.queryContactsFn(cage, wakeFn)
-			cage.SortPendingDynamic()
+			cage.DynamicFacesSortPending()
 		}
 	}
 	c.clampRunner = func(_ int, start, end int) {
@@ -688,7 +688,7 @@ func (c *Coordinator) mergeWaveDynamicContacts(waveStart, waveEnd int) {
 	for _, idx := range c.mergeOrder {
 		cage := c.running[idx].cage
 		cage.EndAcquire()
-		cage.FlushPendingDynamic()
+		cage.DynamicFacesFlushPending()
 	}
 }
 

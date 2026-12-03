@@ -68,7 +68,7 @@ func runPileSimulation(t *testing.T, fps uint64, nBoxes int, cols int, wallHalf 
 		for _, sf := range staticFaces {
 			cage.AddFace(sf, nil)
 		}
-		cage.StaticFaceCachePending(cage.GetAABB())
+		cage.StaticFacesCachePending(cage.GetAABB())
 		cage.Commit(nil)
 
 		la := cage.GetAABB()
@@ -76,7 +76,7 @@ func runPileSimulation(t *testing.T, fps uint64, nBoxes int, cols int, wallHalf 
 		for j := range nBoxes {
 			rCage := solvers[j].GetCage()
 			wasSleep := solvers[j].IsSleeping()
-			if !cage.CanAcquireDynamic(rCage) {
+			if !cage.DynamicFacesCanAcquire(rCage) {
 				continue
 			}
 			ra := rCage.GetAABB()
@@ -88,7 +88,7 @@ func runPileSimulation(t *testing.T, fps uint64, nBoxes int, cols int, wallHalf 
 				cage.AddFace(faces[j], faces[0])
 				if wasSleep {
 					if !cage.DynamicFacesWillHit(rCage) {
-						cage.DiscardPendingFaces()
+						cage.DynamicFacesDiscardPending()
 						continue
 					}
 					if cage.DynamicFacesShouldWake(rCage) {
@@ -114,10 +114,10 @@ func runPileSimulation(t *testing.T, fps uint64, nBoxes int, cols int, wallHalf 
 	}
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
-		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.BeginStaticClamp()
+		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
 		solver.ClampCachedStaticFaces(lAABB)
 		solver.StaticFaceFlushClamp(lAABB)
-		cage.EndStaticClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.CommitStaticClamp()
 	}
 
@@ -237,7 +237,7 @@ func TestWillHitDynamicNonWakingZeroAlloc(t *testing.T) {
 	if cA.DynamicFacesWillHit(cB) {
 		t.Fatalf("expected diagonal near-miss OBBs not to report DynamicFacesWillHit")
 	}
-	cA.DiscardPendingFaces()
+	cA.DynamicFacesDiscardPending()
 	if !sB.IsSleeping() {
 		t.Fatalf("expected non-contacting sleeping neighbor to stay asleep")
 	}
@@ -247,9 +247,9 @@ func TestWillHitDynamicNonWakingZeroAlloc(t *testing.T) {
 		if cA.DynamicFacesWillHit(cB) {
 			_ = cA.DynamicFacesShouldWake(cB)
 		}
-		cA.DiscardPendingFaces()
+		cA.DynamicFacesDiscardPending()
 	})
 	if allocs != 0 {
-		t.Fatalf("expected 0 heap allocs in DynamicFacesWillHit/DiscardPendingFaces, got %v", allocs)
+		t.Fatalf("expected 0 heap allocs in DynamicFacesWillHit/DynamicFacesDiscardPending, got %v", allocs)
 	}
 }

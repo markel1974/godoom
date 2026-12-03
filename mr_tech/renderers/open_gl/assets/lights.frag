@@ -46,8 +46,8 @@ layout(std140) uniform LightsBlock {
 };
 
 vec4 getDiffuse(vec3 tc) {
-    int b = int(tc.z) / 1000;
-    float l = mod(tc.z, 1000.0);
+    int b = int(tc.z) / 10000;
+    float l = mod(tc.z, 10000.0);
     if (b == 0) {
         return texture(u_texture[0], vec3(tc.xy, l));
     }
@@ -58,8 +58,8 @@ vec4 getDiffuse(vec3 tc) {
 }
 
 vec3 getNormal(vec3 tc) {
-    int b = int(tc.z) / 1000;
-    float l = mod(tc.z, 1000.0);
+    int b = int(tc.z) / 10000;
+    float l = mod(tc.z, 10000.0);
     if (b == 0) {
         return texture(u_normalMap[0], vec3(tc.xy, l)).rgb;
     }

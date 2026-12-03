@@ -55,8 +55,8 @@ const vec3 envZenith     = vec3(0.18, 0.38, 0.65);
 
 // Water / Liquid diffuse texture sampler
 vec4 getDiffuse(vec3 tc) {
-    int b = int(tc.z + 0.5) / 1000;
-    float l = floor(mod(tc.z + 0.5, 1000.0));
+    int b = int(tc.z + 0.5) / 10000;
+    float l = floor(mod(tc.z + 0.5, 10000.0));
     if (b <= 0) {
         return texture(u_texture[0], vec3(tc.xy, l));
     }

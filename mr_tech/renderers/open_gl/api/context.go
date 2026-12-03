@@ -82,6 +82,10 @@ type IContext interface {
 
 	FramebufferTexture2D(target uint32, attachment uint32, textarget uint32, texture uint32, level int32)
 
+	FramebufferTextureLayer(target uint32, attachment uint32, texture uint32, level int32, layer int32)
+
+	CopyTexSubImage3D(target uint32, level int32, xoffset int32, yoffset int32, zoffset int32, x int32, y int32, width int32, height int32)
+
 	GenBuffers(n int32, buffers *uint32)
 
 	GenFramebuffers(n int32, framebuffers *uint32)

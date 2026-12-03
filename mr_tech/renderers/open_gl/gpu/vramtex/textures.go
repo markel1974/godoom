@@ -10,6 +10,9 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
+// BucketLayerStride encodes bucket index and layer index into a single float32 (bIdx*BucketLayerStride + layer).
+const BucketLayerStride = 10000
+
 // TextureUsable represents a texture prepared for use and categorized by its maximum dimension.
 type TextureUsable struct {
 	maxDim int
@@ -72,30 +75,72 @@ func (tx *Textures) Prepare() error {
 	return nil
 }
 
-// Add queues the first valid, not-yet-resident texture in tn for upload and increments the count of its size bucket.
+// Add queues all valid, not-yet-resident frames in tn for upload and increments their size bucket counts.
 func (tx *Textures) Add(tn []*textures.Texture) {
-	if len(tn) == 0 {
-		return
+	for _, tex := range tn {
+		if tex == nil {
+			continue
+		}
+		if _, exists := tx.textures[tex]; exists {
+			continue
+		}
+		if _, queued := tx.pending[tex]; queued {
+			continue
+		}
+		w, h := tex.GetSize()
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		maxDim := max(int(h), int(w))
+		tx.pending[tex] = struct{}{}
+		tx.usable = append(tx.usable, &TextureUsable{maxDim: maxDim, tex: tex})
+		idx := tx.idxByDim(maxDim)
+		tx.buckets[idx].Count++
 	}
-	tex := tn[0]
-	if tex == nil {
-		return
+}
+
+// Release frees the GPU layer slots associated with tn so subsequent commits can reuse them.
+func (tx *Textures) Release(tn []*textures.Texture) {
+	for _, tex := range tn {
+		if tex == nil {
+			continue
+		}
+		packed, ok := tx.textures[tex]
+		if !ok {
+			continue
+		}
+		delete(tx.textures, tex)
+		bIdx := int(packed) / BucketLayerStride
+		layer := int32(int(packed) % BucketLayerStride)
+		b := tx.buckets[bIdx]
+		if int(layer) < len(b.Resident) && b.Resident[layer] == tex {
+			b.Resident[layer] = nil
+			b.FreeLayers = append(b.FreeLayers, layer)
+		}
 	}
-	if _, exists := tx.textures[tex]; exists {
-		return
+}
+
+// Reset deletes all bucket texture arrays and clears resident texture mappings (e.g. on world unload).
+func (tx *Textures) Reset() {
+	for _, b := range tx.buckets {
+		ids := [3]uint32{b.DiffuseArray, b.NormalArray, b.EmissiveArray}
+		for i := range ids {
+			if ids[i] != 0 {
+				tx.ctx.DeleteTextures(1, &ids[i])
+			}
+		}
+		b.Count = 0
+		b.Layer = 0
+		b.Capacity = 0
+		b.Resident = b.Resident[:0]
+		b.FreeLayers = b.FreeLayers[:0]
+		b.DiffuseArray = 0
+		b.NormalArray = 0
+		b.EmissiveArray = 0
 	}
-	if _, queued := tx.pending[tex]; queued {
-		return
-	}
-	w, h := tex.GetSize()
-	if w <= 0 || h <= 0 {
-		return
-	}
-	maxDim := max(int(h), int(w))
-	tx.pending[tex] = struct{}{}
-	tx.usable = append(tx.usable, &TextureUsable{maxDim: maxDim, tex: tex})
-	idx := tx.idxByDim(maxDim)
-	tx.buckets[idx].Count++
+	clear(tx.textures)
+	clear(tx.pending)
+	tx.usable = tx.usable[:0]
 }
 
 // uploadTextureLayer compiles tex to bucket size and uploads diffuse, normal, and emissive maps into layer.
@@ -112,13 +157,30 @@ func (tx *Textures) uploadTextureLayer(b *Bucket, layer int32, tex *textures.Tex
 	tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, size, size, 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(emissive))
 }
 
+// copyTextureArrayLayers copies active resident layers from srcTex to dstTex on the GPU without touching CPU RAM.
+func (tx *Textures) copyTextureArrayLayers(fbo uint32, srcTex uint32, dstTex uint32, size int32, resident []*textures.Texture) {
+	tx.ctx.BindFramebuffer(api.READ_FRAMEBUFFER, fbo)
+	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, dstTex)
+	for layer, tex := range resident {
+		if tex == nil {
+			continue
+		}
+		tx.ctx.FramebufferTextureLayer(api.READ_FRAMEBUFFER, api.COLOR_ATTACHMENT0, srcTex, 0, int32(layer))
+		tx.ctx.CopyTexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, int32(layer), 0, 0, size, size)
+	}
+}
+
 // ensureBucketCapacity allocates or grows bucket texture arrays when new layers exceed current capacity.
-// Existing resident layers are re-uploaded into the new arrays at their original indices.
+// Existing resident layers are copied GPU-to-GPU into the new arrays at their original indices.
 func (tx *Textures) ensureBucketCapacity(b *Bucket) {
 	if b.Count <= 0 {
 		return
 	}
-	needed := b.Layer + b.Count
+	extra := b.Count - int32(len(b.FreeLayers))
+	if extra < 0 {
+		extra = 0
+	}
+	needed := b.Layer + extra
 	if b.DiffuseArray == 0 {
 		b.Capacity = needed
 		b.DiffuseArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
@@ -129,18 +191,26 @@ func (tx *Textures) ensureBucketCapacity(b *Bucket) {
 	if needed <= b.Capacity {
 		return
 	}
+
 	newCap := max(needed, b.Capacity*2)
-	oldIDs := [3]uint32{b.DiffuseArray, b.NormalArray, b.EmissiveArray}
-	tx.ctx.DeleteTextures(3, &oldIDs[0])
+	oldDiffuse, oldNormal, oldEmissive := b.DiffuseArray, b.NormalArray, b.EmissiveArray
 
 	b.Capacity = newCap
 	b.DiffuseArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
 	b.NormalArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
 	b.EmissiveArray = tx.createTextureArray(b.Size, b.Size, b.Capacity)
 
-	for layer, tex := range b.Resident {
-		tx.uploadTextureLayer(b, int32(layer), tex)
-	}
+	var fbo uint32
+	tx.ctx.GenFramebuffers(1, &fbo)
+	size := int32(b.Size)
+	tx.copyTextureArrayLayers(fbo, oldDiffuse, b.DiffuseArray, size, b.Resident)
+	tx.copyTextureArrayLayers(fbo, oldNormal, b.NormalArray, size, b.Resident)
+	tx.copyTextureArrayLayers(fbo, oldEmissive, b.EmissiveArray, size, b.Resident)
+	tx.ctx.BindFramebuffer(api.READ_FRAMEBUFFER, 0)
+	tx.ctx.DeleteFramebuffers(1, &fbo)
+
+	oldIDs := [3]uint32{oldDiffuse, oldNormal, oldEmissive}
+	tx.ctx.DeleteTextures(3, &oldIDs[0])
 }
 
 // Commit uploads queued textures into bucketed texture arrays, generates mipmaps, and clears the pending queue.
@@ -158,14 +228,21 @@ func (tx *Textures) Commit() error {
 	for _, usable := range tx.usable {
 		bIdx := tx.idxByDim(usable.maxDim)
 		b := tx.buckets[bIdx]
-		layer := b.Layer
+		var layer int32
+		if nFree := len(b.FreeLayers); nFree > 0 {
+			layer = b.FreeLayers[nFree-1]
+			b.FreeLayers = b.FreeLayers[:nFree-1]
+			b.Resident[layer] = usable.tex
+		} else {
+			layer = b.Layer
+			b.Resident = append(b.Resident, usable.tex)
+			b.Layer++
+		}
 		tx.uploadTextureLayer(b, layer, usable.tex)
 
 		// Impacchettiamo Bucket e Layer in un solo Float
-		packedValue := float32(bIdx*1000) + float32(layer)
+		packedValue := float32(bIdx*BucketLayerStride) + float32(layer)
 		tx.textures[usable.tex] = packedValue
-		b.Resident = append(b.Resident, usable.tex)
-		b.Layer++
 	}
 
 	// Generazione MipMaps sui soli bucket aggiornati

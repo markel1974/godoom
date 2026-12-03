@@ -229,14 +229,18 @@ func (c *recordingCtx) Enable(cap uint32) {
 func (c *recordingCtx) EnableVertexAttribArray(_ uint32)                {}
 func (c *recordingCtx) FramebufferRenderbuffer(_, _, _, _ uint32)       {}
 func (c *recordingCtx) FramebufferTexture2D(_, _, _, _ uint32, _ int32) {}
-func (c *recordingCtx) GenBuffers(n int32, buffers *uint32)             { c.allocIDs(n, buffers) }
-func (c *recordingCtx) GenFramebuffers(n int32, fbos *uint32)           { c.allocIDs(n, fbos) }
-func (c *recordingCtx) GenRenderbuffers(n int32, rbos *uint32)          { c.allocIDs(n, rbos) }
-func (c *recordingCtx) GenTextures(n int32, textures *uint32)           { c.allocIDs(n, textures) }
-func (c *recordingCtx) GenVertexArrays(n int32, arrays *uint32)         { c.allocIDs(n, arrays) }
-func (c *recordingCtx) GetShaderiv(_ uint32, _ uint32, params *int32)   { *params = 1 }
-func (c *recordingCtx) GetProgramiv(_ uint32, _ uint32, params *int32)  { *params = 1 }
-func (c *recordingCtx) LinkProgram(_ uint32)                            {}
+func (c *recordingCtx) FramebufferTextureLayer(_, _, _ uint32, _, _ int32) {
+}
+func (c *recordingCtx) CopyTexSubImage3D(_ uint32, _ int32, _, _, _, _, _, _, _ int32) {
+}
+func (c *recordingCtx) GenBuffers(n int32, buffers *uint32)            { c.allocIDs(n, buffers) }
+func (c *recordingCtx) GenFramebuffers(n int32, fbos *uint32)          { c.allocIDs(n, fbos) }
+func (c *recordingCtx) GenRenderbuffers(n int32, rbos *uint32)         { c.allocIDs(n, rbos) }
+func (c *recordingCtx) GenTextures(n int32, textures *uint32)          { c.allocIDs(n, textures) }
+func (c *recordingCtx) GenVertexArrays(n int32, arrays *uint32)        { c.allocIDs(n, arrays) }
+func (c *recordingCtx) GetShaderiv(_ uint32, _ uint32, params *int32)  { *params = 1 }
+func (c *recordingCtx) GetProgramiv(_ uint32, _ uint32, params *int32) { *params = 1 }
+func (c *recordingCtx) LinkProgram(_ uint32)                           {}
 func (c *recordingCtx) DrawElements(_ uint32, _ int32, _ uint32, _ unsafe.Pointer) {
 	c.multiDrawPrograms = append(c.multiDrawPrograms, c.boundProgram)
 	c.multiDrawFBOs = append(c.multiDrawFBOs, c.boundDrawFBO)

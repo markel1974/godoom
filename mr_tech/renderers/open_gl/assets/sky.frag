@@ -20,8 +20,8 @@ uniform vec3 u_fogSunColor;
 uniform float u_fogScatter;
 
 vec4 getSky(vec3 tc) {
-    int b = int(tc.z) / 1000;
-    float l = mod(tc.z, 1000.0);
+    int b = int(tc.z) / 10000;
+    float l = mod(tc.z, 10000.0);
     if (b == 0) return texture(u_sky[0], vec3(tc.xy, l));
     if (b == 1) return texture(u_sky[1], vec3(tc.xy, l));
     return texture(u_sky[2], vec3(tc.xy, l));

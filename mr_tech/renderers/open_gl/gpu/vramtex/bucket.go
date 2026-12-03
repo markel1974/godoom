@@ -9,6 +9,7 @@ type Bucket struct {
 	Layer         int32
 	Capacity      int32
 	Resident      []*textures.Texture
+	FreeLayers    []int32
 	DiffuseArray  uint32
 	NormalArray   uint32
 	EmissiveArray uint32

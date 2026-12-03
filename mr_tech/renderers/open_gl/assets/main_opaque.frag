@@ -113,24 +113,24 @@ const float PI = 3.14159265359;
 const vec2 kShadowAtlasTexel = vec2(1.0 / 2048.0);
 
 vec4 getDiffuse(vec3 tc) {
-    int b = int(tc.z) / 1000;
-    float l = mod(tc.z, 1000.0);
+    int b = int(tc.z) / 10000;
+    float l = mod(tc.z, 10000.0);
     if (b == 0) return texture(u_texture[0], vec3(tc.xy, l));
     if (b == 1) return texture(u_texture[1], vec3(tc.xy, l));
     return texture(u_texture[2], vec3(tc.xy, l));
 }
 
 vec3 getNormal(vec3 tc) {
-    int b = int(tc.z) / 1000;
-    float l = mod(tc.z, 1000.0);
+    int b = int(tc.z) / 10000;
+    float l = mod(tc.z, 10000.0);
     if (b == 0) return texture(u_normalMap[0], vec3(tc.xy, l)).rgb;
     if (b == 1) return texture(u_normalMap[1], vec3(tc.xy, l)).rgb;
     return texture(u_normalMap[2], vec3(tc.xy, l)).rgb;
 }
 
 vec3 getEmissive(vec3 tc) {
-    int b = int(tc.z) / 1000;
-    float l = mod(tc.z, 1000.0);
+    int b = int(tc.z) / 10000;
+    float l = mod(tc.z, 10000.0);
     if (b == 0) return texture(u_emissiveMap[0], vec3(tc.xy, l)).rgb;
     if (b == 1) return texture(u_emissiveMap[1], vec3(tc.xy, l)).rgb;
     return texture(u_emissiveMap[2], vec3(tc.xy, l)).rgb;

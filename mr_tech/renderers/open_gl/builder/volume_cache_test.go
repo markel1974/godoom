@@ -736,6 +736,8 @@ func (c *shadowTestCtx) MultiDrawElements(_ uint32, _ *int32, _ uint32, _ *unsaf
 func (c *shadowTestCtx) Enable(_ uint32)                                                        {}
 func (c *shadowTestCtx) FramebufferRenderbuffer(_, _, _, _ uint32)                              {}
 func (c *shadowTestCtx) FramebufferTexture2D(_, _, _, _ uint32, _ int32)                        {}
+func (c *shadowTestCtx) FramebufferTextureLayer(_, _, _ uint32, _, _ int32)                     {}
+func (c *shadowTestCtx) CopyTexSubImage3D(_ uint32, _ int32, _, _, _, _, _, _, _ int32)         {}
 func (c *shadowTestCtx) GenFramebuffers(n int32, fbos *uint32)                                  { c.allocIDs(n, fbos) }
 func (c *shadowTestCtx) GenRenderbuffers(n int32, rbos *uint32)                                 { c.allocIDs(n, rbos) }
 func (c *shadowTestCtx) GetProgramiv(_ uint32, _ uint32, p *int32)                              { *p = 1 }

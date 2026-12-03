@@ -226,6 +226,16 @@ func (d *Context) FramebufferTexture2D(target uint32, attachment uint32, textarg
 	gl.FramebufferTexture2D(target, attachment, textarget, texture, level)
 }
 
+// FramebufferTextureLayer attaches a single layer of a texture array or 3D texture to a framebuffer attachment.
+func (d *Context) FramebufferTextureLayer(target uint32, attachment uint32, texture uint32, level int32, layer int32) {
+	gl.FramebufferTextureLayer(target, attachment, texture, level, layer)
+}
+
+// CopyTexSubImage3D copies a two-dimensional texture subimage from the read framebuffer into a 3D or array texture layer.
+func (d *Context) CopyTexSubImage3D(target uint32, level int32, xoffset int32, yoffset int32, zoffset int32, x int32, y int32, width int32, height int32) {
+	gl.CopyTexSubImage3D(target, level, xoffset, yoffset, zoffset, x, y, width, height)
+}
+
 // GenBuffers generates buffer object names and stores them in the buffers parameter. It allocates 'n' buffer object ids.
 func (d *Context) GenBuffers(n int32, buffers *uint32) {
 	gl.GenBuffers(n, buffers)

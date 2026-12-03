@@ -24,15 +24,16 @@ type texImageRecord struct {
 
 type vramtexMockCtx struct {
 	api.IContext
-	nextID       uint32
-	activeUnit   uint32
-	boundCube    [16]uint32
-	boundArr2D   [16]uint32
-	texParams    []texParamRecord
-	texImages    []texImageRecord
-	mipGenerated int
-	deletedTex   []uint32
-	subZOffsets  []int32
+	nextID          uint32
+	activeUnit      uint32
+	boundCube       [16]uint32
+	boundArr2D      [16]uint32
+	texParams       []texParamRecord
+	texImages       []texImageRecord
+	mipGenerated    int
+	deletedTex      []uint32
+	subZOffsets     []int32
+	gpuCopiedLayers int32
 }
 
 func newVramtexMockCtx() *vramtexMockCtx {
@@ -86,6 +87,24 @@ func (c *vramtexMockCtx) TexImage3D(_ uint32, _ int32, _ int32, _, _, _, _ int32
 
 func (c *vramtexMockCtx) TexSubImage3D(_ uint32, _ int32, _, _, zoffset, _, _, _ int32, _, _ uint32, _ unsafe.Pointer) {
 	c.subZOffsets = append(c.subZOffsets, zoffset)
+}
+
+func (c *vramtexMockCtx) GenFramebuffers(n int32, framebuffers *uint32) {
+	s := unsafe.Slice(framebuffers, int(n))
+	for i := range s {
+		s[i] = c.nextID
+		c.nextID++
+	}
+}
+
+func (c *vramtexMockCtx) DeleteFramebuffers(_ int32, _ *uint32) {}
+
+func (c *vramtexMockCtx) BindFramebuffer(_ uint32, _ uint32) {}
+
+func (c *vramtexMockCtx) FramebufferTextureLayer(_, _, _ uint32, _, _ int32) {}
+
+func (c *vramtexMockCtx) CopyTexSubImage3D(_ uint32, _ int32, _, _, _, _, _, _, _ int32) {
+	c.gpuCopiedLayers++
 }
 
 func (c *vramtexMockCtx) GenerateMipmap(_ uint32) {
@@ -252,18 +271,25 @@ func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {
 		t.Fatalf("expected no-op commit for resident texture, uploads=%d->%d mips=%d", prevUploads, len(ctx.subZOffsets), ctx.mipGenerated)
 	}
 
-	// Batch 3: adding texB and texC forces bucket 0 to grow while preserving texA at layer 0.
+	// Batch 3: adding multi-frame [texB, texC] forces bucket 0 to grow via GPU copy while preserving texA at layer 0.
+	uploadsBeforeGrow := len(ctx.subZOffsets)
 	if err := tx.Prepare(); err != nil {
 		t.Fatal(err)
 	}
-	tx.Add([]*textures.Texture{texB})
-	tx.Add([]*textures.Texture{texC})
+	tx.Add([]*textures.Texture{texB, texC})
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 
 	if len(ctx.deletedTex) != 3 {
 		t.Fatalf("expected 3 old bucket arrays deleted on growth, got %d", len(ctx.deletedTex))
+	}
+	if ctx.gpuCopiedLayers != 3 {
+		t.Fatalf("expected 3 GPU layer copies (1 resident tex x 3 arrays), got %d", ctx.gpuCopiedLayers)
+	}
+	// Only texB and texC (2 * 3 = 6 uploads) should be uploaded from CPU, not texA.
+	if len(ctx.subZOffsets)-uploadsBeforeGrow != 6 {
+		t.Fatalf("expected 6 CPU TexSubImage3D uploads on growth, got %d", len(ctx.subZOffsets)-uploadsBeforeGrow)
 	}
 	if got, ok := tx.Get(texA); !ok || got != 0 {
 		t.Fatalf("expected texA preserved at 0, got %v (ok=%v)", got, ok)
@@ -276,5 +302,30 @@ func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {
 	}
 	if ctx.mipGenerated != 6 {
 		t.Fatalf("expected 6 total GenerateMipmap calls after batch 3, got %d", ctx.mipGenerated)
+	}
+
+	// Batch 4: release texB (layer 1) and add texD -> must reuse layer 1 without growing or deleting arrays.
+	texD := textures.NewTexture("d", 4, 32, 32, false)
+	tx.Release([]*textures.Texture{texB})
+	if _, ok := tx.Get(texB); ok {
+		t.Fatalf("expected texB removed after Release")
+	}
+	if err := tx.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	tx.Add([]*textures.Texture{texD})
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ctx.deletedTex) != 3 {
+		t.Fatalf("expected no array reallocation when reusing freed layer, deleted=%d", len(ctx.deletedTex))
+	}
+	if got, ok := tx.Get(texD); !ok || got != 1 {
+		t.Fatalf("expected texD to reuse freed layer 1, got %v (ok=%v)", got, ok)
+	}
+
+	tx.Reset()
+	if _, ok := tx.Get(texA); ok {
+		t.Fatalf("expected resident textures cleared after Reset")
 	}
 }

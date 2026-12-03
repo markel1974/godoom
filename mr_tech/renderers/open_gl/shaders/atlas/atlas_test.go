@@ -34,9 +34,13 @@ func (c *atlasTestCtx) DeleteFramebuffers(_ int32, _ *uint32)                   
 func (c *atlasTestCtx) DeleteTextures(_ int32, _ *uint32)                                    {}
 func (c *atlasTestCtx) DrawBuffer(_ uint32)                                                  {}
 func (c *atlasTestCtx) FramebufferTexture2D(_ uint32, _ uint32, _ uint32, _ uint32, _ int32) {}
-func (c *atlasTestCtx) GenFramebuffers(n int32, fbos *uint32)                                { c.allocIDs(n, fbos) }
-func (c *atlasTestCtx) GenTextures(n int32, textures *uint32)                                { c.allocIDs(n, textures) }
-func (c *atlasTestCtx) ReadBuffer(_ uint32)                                                  {}
+func (c *atlasTestCtx) FramebufferTextureLayer(_ uint32, _ uint32, _ uint32, _ int32, _ int32) {
+}
+func (c *atlasTestCtx) CopyTexSubImage3D(_ uint32, _ int32, _, _, _, _, _, _, _ int32) {
+}
+func (c *atlasTestCtx) GenFramebuffers(n int32, fbos *uint32) { c.allocIDs(n, fbos) }
+func (c *atlasTestCtx) GenTextures(n int32, textures *uint32) { c.allocIDs(n, textures) }
+func (c *atlasTestCtx) ReadBuffer(_ uint32)                   {}
 func (c *atlasTestCtx) TexImage2D(_ uint32, _ int32, _ int32, _ int32, _ int32, _ int32, _ uint32, _ uint32, _ unsafe.Pointer) {
 }
 func (c *atlasTestCtx) TexParameterfv(_ uint32, _ uint32, _ *float32) {}

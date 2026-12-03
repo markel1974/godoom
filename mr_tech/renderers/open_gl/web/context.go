@@ -116,6 +116,8 @@ type Context struct {
 	fn_enableVertexAttribArray        js.Value
 	fn_framebufferRenderbuffer        js.Value
 	fn_framebufferTexture2D           js.Value
+	fn_framebufferTextureLayer        js.Value
+	fn_copyTexSubImage3D              js.Value
 	fn_generateMipmap                 js.Value
 	fn_getExtension                   js.Value
 	fn_getParameter                   js.Value
@@ -243,6 +245,8 @@ func NewContext(width int, height int, fps int, player *config.Player, vsync boo
 	ctx.fn_enableVertexAttribArray = ctx.gl.Get("enableVertexAttribArray").Call("bind", ctx.gl)
 	ctx.fn_framebufferRenderbuffer = ctx.gl.Get("framebufferRenderbuffer").Call("bind", ctx.gl)
 	ctx.fn_framebufferTexture2D = ctx.gl.Get("framebufferTexture2D").Call("bind", ctx.gl)
+	ctx.fn_framebufferTextureLayer = ctx.gl.Get("framebufferTextureLayer").Call("bind", ctx.gl)
+	ctx.fn_copyTexSubImage3D = ctx.gl.Get("copyTexSubImage3D").Call("bind", ctx.gl)
 	ctx.fn_generateMipmap = ctx.gl.Get("generateMipmap").Call("bind", ctx.gl)
 	ctx.fn_getExtension = ctx.gl.Get("getExtension").Call("bind", ctx.gl)
 	ctx.fn_getParameter = ctx.gl.Get("getParameter").Call("bind", ctx.gl)
@@ -669,6 +673,16 @@ func (d *Context) FramebufferTexture2D(target uint32, attachment uint32, textarg
 		textarget = 0x0DE1 // TEXTURE_2D
 	}
 	d.fn_framebufferTexture2D.Invoke(target, attachment, textarget, d.textures.Get(texture), level)
+}
+
+// FramebufferTextureLayer attaches a single layer of a texture array or 3D texture to a framebuffer attachment.
+func (d *Context) FramebufferTextureLayer(target uint32, attachment uint32, texture uint32, level int32, layer int32) {
+	d.fn_framebufferTextureLayer.Invoke(target, attachment, d.textures.Get(texture), level, layer)
+}
+
+// CopyTexSubImage3D copies a two-dimensional texture subimage from the read framebuffer into a 3D or array texture layer.
+func (d *Context) CopyTexSubImage3D(target uint32, level int32, xoffset int32, yoffset int32, zoffset int32, x int32, y int32, width int32, height int32) {
+	d.fn_copyTexSubImage3D.Invoke(target, level, xoffset, yoffset, zoffset, x, y, width, height)
 }
 
 // GenBuffers generates n buffer object names and stores them in the provided buffers pointer.

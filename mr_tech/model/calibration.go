@@ -49,6 +49,8 @@ type Calibration struct {
 	EnableFXAA         bool
 	PrjScale           float64
 	PrjScaleLights     float64
+	TextureNearest     bool
+	TextureAnisotropic float32
 	volumes            *Volumes
 }
 
@@ -89,6 +91,8 @@ func NewCalibration(cfg *config.Calibration, volumes *Volumes) *Calibration {
 		FogSunScatter:      cfg.FogSunScatter,
 		EnableBloom:        cfg.EnableBloom,
 		MSAASamples:        DefaultMSAASamples,
+		TextureNearest:     cfg.TextureNearest,
+		TextureAnisotropic: cfg.TextureAnisotropic,
 		RenderScale:        1.0,
 		volumes:            volumes,
 	}

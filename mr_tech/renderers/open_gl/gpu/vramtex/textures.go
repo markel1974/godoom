@@ -19,30 +19,32 @@ type TextureUsable struct {
 // Textures manages GPU texture resources, array buckets, and related environment and lightmap bindings.
 // It tracks texture residency and sampling state for rendering.
 type Textures struct {
-	ctx           api.IContext
-	slots         []int
-	buckets       []*Bucket
-	textures      map[*textures.Texture]float32
-	envMapTex     uint32
-	envMaxLod     float32
-	lightmapTex   uint32
-	lightmapCount int32
-	useNearest    bool
-	anisotropic   float32
-	usable        []*TextureUsable
+	ctx                api.IContext
+	slots              []int
+	buckets            []*Bucket
+	textures           map[*textures.Texture]float32
+	envMapTex          uint32
+	envMaxLod          float32
+	lightmapTex        uint32
+	lightmapCount      int32
+	useNearest         bool
+	anisotropic        float32
+	anisotropicChecked bool
+	usable             []*TextureUsable
 }
 
 // NewTextures creates a texture manager for the given graphics context and filtering mode.
 func NewTextures(ctx api.IContext, useNearest bool, anisotropic float32) *Textures {
 	slots := []int{64, 256, 1024}
 	tx := &Textures{
-		ctx:         ctx,
-		slots:       slots,
-		buckets:     make([]*Bucket, len(slots)),
-		textures:    make(map[*textures.Texture]float32),
-		envMaxLod:   5.0,
-		useNearest:  useNearest,
-		anisotropic: anisotropic,
+		ctx:                ctx,
+		slots:              slots,
+		buckets:            make([]*Bucket, len(slots)),
+		textures:           make(map[*textures.Texture]float32),
+		envMaxLod:          5.0,
+		useNearest:         useNearest,
+		anisotropic:        anisotropic,
+		anisotropicChecked: false,
 	}
 	for i := range tx.slots {
 		tx.buckets[i] = NewBucket(tx.slots[i])
@@ -342,17 +344,21 @@ func (tx *Textures) createTextureArray(width, height int, layers int32, nearest 
 	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_WRAP_S, gl_api.CLAMP_TO_EDGE)
 	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_WRAP_T, gl_api.CLAMP_TO_EDGE)
 
+	if !tx.anisotropicChecked {
+		if tx.anisotropic > 1.0 {
+			var anisotropicMax float32
+			tx.ctx.GetFloatv(api.MAX_TEXTURE_MAX_ANISOTROPY, &anisotropicMax)
+			if tx.anisotropic > anisotropicMax {
+				tx.anisotropic = anisotropicMax
+			}
+		}
+		tx.anisotropicChecked = true
+	}
+
 	if tx.anisotropic >= 1.0 {
 		// Anisotropic filtering (capped cleanly to avoid blowing memory bandwidth on integrated GPUs)
 		//const maxAllowedAniso = float32(4.0)
-		var maxAniso float32
-		tx.ctx.GetFloatv(api.MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso)
-		if maxAniso >= 1.0 {
-			if maxAniso > tx.anisotropic {
-				maxAniso = tx.anisotropic
-			}
-			tx.ctx.TexParameterf(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_ANISOTROPY, maxAniso)
-		}
+		tx.ctx.TexParameterf(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_ANISOTROPY, tx.anisotropic)
 	}
 
 	return tex

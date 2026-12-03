@@ -544,8 +544,8 @@ func (t *Base) dentCompute(force float64) (float64, float64) {
 		dentDepth = math.Min(math.Max(force*0.00001, 1.5), 6.0)
 		dentRadius = math.Min(math.Max(force*0.00003, 6.0), 16.0)
 	}
-	//	dentRadius = 500
-	//	dentDepth = 100
+	//dentRadius = 500
+	//dentDepth = 30
 	return dentDepth, dentRadius
 }
 

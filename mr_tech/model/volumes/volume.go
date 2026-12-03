@@ -349,6 +349,7 @@ func (v *Volume) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float6
 	if !v.faces.Deform(impact, impulse, radius) {
 		return false
 	}
+	v.SyncTree()
 	v.Sync()
 	v.SetDirty(true)
 	return true

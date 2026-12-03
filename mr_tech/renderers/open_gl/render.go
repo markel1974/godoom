@@ -98,7 +98,7 @@ func (w *RenderOpenGL) Start() {
 // RenderPrepare initializes shaders, textures, and builder components required for rendering and configures global settings.
 func (w *RenderOpenGL) RenderPrepare() error {
 	cal := w.engine.GetCalibration()
-	w.tex = vramtex.NewTextures(w.ctx, cal.TextureNearest, cal.TextureAnisotropic)
+	w.tex = vramtex.NewTextures(w.ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
 	if err := w.tex.Setup(); err != nil {
 		return err
 	}

@@ -27,6 +27,7 @@ type Textures struct {
 	envMaxLod          float32
 	lightmapTex        uint32
 	lightmapCount      int32
+	useMipMap          bool
 	useNearest         bool
 	anisotropic        float32
 	anisotropicChecked bool
@@ -34,7 +35,7 @@ type Textures struct {
 }
 
 // NewTextures creates a texture manager for the given graphics context and filtering mode.
-func NewTextures(ctx api.IContext, useNearest bool, anisotropic float32) *Textures {
+func NewTextures(ctx api.IContext, useNearest bool, anisotropic float32, useMipMap bool) *Textures {
 	slots := []int{64, 256, 1024}
 	tx := &Textures{
 		ctx:                ctx,
@@ -44,6 +45,7 @@ func NewTextures(ctx api.IContext, useNearest bool, anisotropic float32) *Textur
 		envMaxLod:          5.0,
 		useNearest:         useNearest,
 		anisotropic:        anisotropic,
+		useMipMap:          useMipMap,
 		anisotropicChecked: false,
 	}
 	for i := range tx.slots {
@@ -93,9 +95,9 @@ func (tx *Textures) Commit() error {
 	// Allocazione VRAM selettiva
 	for i := range tx.buckets {
 		if tx.buckets[i].Count > 0 {
-			tx.buckets[i].DiffuseArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count, tx.useNearest)
-			tx.buckets[i].NormalArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count, tx.useNearest)
-			tx.buckets[i].EmissiveArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count, tx.useNearest)
+			tx.buckets[i].DiffuseArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
+			tx.buckets[i].NormalArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
+			tx.buckets[i].EmissiveArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
 		}
 	}
 
@@ -120,14 +122,16 @@ func (tx *Textures) Commit() error {
 	}
 
 	// Generazione MipMaps globali
-	for i, l := range tx.buckets {
-		if l.Layer > 0 {
-			tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].DiffuseArray)
-			tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
-			tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].NormalArray)
-			tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
-			tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].EmissiveArray)
-			tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
+	if tx.useMipMap {
+		for i, l := range tx.buckets {
+			if l.Layer > 0 {
+				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].DiffuseArray)
+				tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
+				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].NormalArray)
+				tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
+				tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].EmissiveArray)
+				tx.ctx.GenerateMipmap(api.TEXTURE_2D_ARRAY)
+			}
 		}
 	}
 
@@ -307,35 +311,47 @@ func (tx *Textures) computeMipMapLevel(width, height int) int32 {
 
 // createTextureArray allocates and configures a 2D texture array with mipmaps.
 // It returns the generated texture handle and applies nearest or linear filtering.
-func (tx *Textures) createTextureArray(width, height int, layers int32, nearest bool) uint32 {
+func (tx *Textures) createTextureArray(width, height int, layers int32) uint32 {
 	var tex uint32
 	tx.ctx.GenTextures(1, &tex)
 	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tex)
 
-	mipCount := tx.computeMipMapLevel(width, height)
-
-	// Set MipMap limits BEFORE allocation
-	tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_BASE_LEVEL, 0)
-	tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_LEVEL, mipCount-1)
-
-	// Explicit "Immutable-Style" allocation
-	for i := range mipCount {
-		w := int32(width >> i)
-		h := int32(height >> i)
-		if w < 1 {
-			w = 1
+	if tx.useMipMap {
+		mipCount := tx.computeMipMapLevel(width, height)
+		// Set MipMap limits BEFORE allocation
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_BASE_LEVEL, 0)
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_LEVEL, mipCount-1)
+		// Explicit "Immutable-Style" allocation
+		for i := range mipCount {
+			w := int32(width >> i)
+			h := int32(height >> i)
+			if w < 1 {
+				w = 1
+			}
+			if h < 1 {
+				h = 1
+			}
+			tx.ctx.TexImage3D(api.TEXTURE_2D_ARRAY, i, api.RGBA8, w, h, layers, 0, api.RGBA, api.UNSIGNED_BYTE, nil)
 		}
-		if h < 1 {
-			h = 1
-		}
-		tx.ctx.TexImage3D(api.TEXTURE_2D_ARRAY, i, api.RGBA8, w, h, layers, 0, api.RGBA, api.UNSIGNED_BYTE, nil)
+	} else {
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_BASE_LEVEL, 0)
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_LEVEL, 0)
+		tx.ctx.TexImage3D(api.TEXTURE_2D_ARRAY, 0, api.RGBA8, int32(width), int32(height), layers, 0, api.RGBA, api.UNSIGNED_BYTE, nil)
 	}
 
-	if nearest {
-		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.NEAREST_MIPMAP_NEAREST)
+	if tx.useNearest {
+		if tx.useMipMap {
+			tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.NEAREST_MIPMAP_NEAREST)
+		} else {
+			tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.NEAREST)
+		}
 		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAG_FILTER, api.NEAREST)
 	} else {
-		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.LINEAR_MIPMAP_LINEAR)
+		if tx.useMipMap {
+			tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.LINEAR_MIPMAP_LINEAR)
+		} else {
+			tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.LINEAR)
+		}
 		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAG_FILTER, api.LINEAR)
 	}
 
@@ -347,6 +363,7 @@ func (tx *Textures) createTextureArray(width, height int, layers int32, nearest 
 	if !tx.anisotropicChecked {
 		if tx.anisotropic > 1.0 {
 			var anisotropicMax float32
+			// Anisotropic filtering (capped cleanly to avoid blowing memory bandwidth on integrated GPUs)
 			tx.ctx.GetFloatv(api.MAX_TEXTURE_MAX_ANISOTROPY, &anisotropicMax)
 			if tx.anisotropic > anisotropicMax {
 				tx.anisotropic = anisotropicMax
@@ -356,8 +373,6 @@ func (tx *Textures) createTextureArray(width, height int, layers int32, nearest 
 	}
 
 	if tx.anisotropic >= 1.0 {
-		// Anisotropic filtering (capped cleanly to avoid blowing memory bandwidth on integrated GPUs)
-		//const maxAllowedAniso = float32(4.0)
 		tx.ctx.TexParameterf(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_ANISOTROPY, tx.anisotropic)
 	}
 

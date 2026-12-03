@@ -39,6 +39,7 @@ type Calibration struct {
 	EnableBloom        bool       `json:"enableBloom,omitempty"`
 	TextureNearest     bool       `json:"textureNearest,omitempty"`
 	TextureAnisotropic float32    `json:"textureAnisotropic,omitempty"`
+	TextureMipMap      bool       `json:"textureMipMap,omitempty"`
 }
 
 // NewConfigCalibration initializes and returns a Calibration object with default configuration values.
@@ -66,6 +67,7 @@ func NewConfigCalibration() *Calibration {
 	c.FogSunScatter = 0.45
 	c.EnableBloom = true
 	c.TextureNearest = false
-	c.TextureAnisotropic = 2.0
+	c.TextureAnisotropic = 4.0
+	c.TextureMipMap = true
 	return c
 }

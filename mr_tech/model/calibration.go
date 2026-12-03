@@ -51,6 +51,7 @@ type Calibration struct {
 	PrjScaleLights     float64
 	TextureNearest     bool
 	TextureAnisotropic float32
+	TextureMipMap      bool
 	volumes            *Volumes
 }
 
@@ -93,6 +94,7 @@ func NewCalibration(cfg *config.Calibration, volumes *Volumes) *Calibration {
 		MSAASamples:        DefaultMSAASamples,
 		TextureNearest:     cfg.TextureNearest,
 		TextureAnisotropic: cfg.TextureAnisotropic,
+		TextureMipMap:      cfg.TextureMipMap,
 		RenderScale:        1.0,
 		volumes:            volumes,
 	}

@@ -222,6 +222,34 @@ func sampleCubeLinear(faces [6][]float32, dim int, nx, ny, nz float64) (float64,
 	return r, g, b
 }
 
+// downsampleRGBA performs a 2x2 box-filter downsample on an RGBA8 buffer, returning the next mip level and its dimensions.
+func downsampleRGBA(src []uint8, w, h int) ([]uint8, int, int) {
+	nw := max(w>>1, 1)
+	nh := max(h>>1, 1)
+	dst := make([]uint8, nw*nh*4)
+	for y := range nh {
+		sy0 := min(y*2, h-1)
+		sy1 := min(sy0+1, h-1)
+		row0 := sy0 * w * 4
+		row1 := sy1 * w * 4
+		dstRow := y * nw * 4
+		for x := range nw {
+			sx0 := min(x*2, w-1) * 4
+			sx1 := min(x*2+1, w-1) * 4
+			p00 := row0 + sx0
+			p10 := row0 + sx1
+			p01 := row1 + sx0
+			p11 := row1 + sx1
+			d := dstRow + x*4
+			dst[d] = uint8((uint16(src[p00]) + uint16(src[p10]) + uint16(src[p01]) + uint16(src[p11]) + 2) >> 2)
+			dst[d+1] = uint8((uint16(src[p00+1]) + uint16(src[p10+1]) + uint16(src[p01+1]) + uint16(src[p11+1]) + 2) >> 2)
+			dst[d+2] = uint8((uint16(src[p00+2]) + uint16(src[p10+2]) + uint16(src[p01+2]) + uint16(src[p11+2]) + 2) >> 2)
+			dst[d+3] = uint8((uint16(src[p00+3]) + uint16(src[p10+3]) + uint16(src[p01+3]) + uint16(src[p11+3]) + 2) >> 2)
+		}
+	}
+	return dst, nw, nh
+}
+
 // prefilterEnvMip performs GGX importance sampling to generate a prefiltered mip level for environment cubemaps.
 // It accepts input cubemap faces, source dimensions, destination dimensions, surface roughness, and sample count.
 // Returns an array of 6 cubemap faces representing the filtered environment for the specified roughness level.

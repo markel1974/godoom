@@ -307,12 +307,13 @@ func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {
 	if len(ctx.deletedTex) != 3 {
 		t.Fatalf("expected 3 old bucket arrays deleted on growth, got %d", len(ctx.deletedTex))
 	}
-	if ctx.gpuCopiedLayers != 3 {
-		t.Fatalf("expected 3 GPU layer copies (1 resident tex x 3 arrays), got %d", ctx.gpuCopiedLayers)
+	// 1 resident texture x 3 arrays x 7 mip levels (64x64 down to 1x1) = 21 GPU copies.
+	if ctx.gpuCopiedLayers != 21 {
+		t.Fatalf("expected 21 GPU mip layer copies (1 resident tex x 3 arrays x 7 mips), got %d", ctx.gpuCopiedLayers)
 	}
-	// Only texB and texC (2 * 3 = 6 uploads) should be uploaded from CPU, not texA.
-	if len(ctx.subZOffsets)-uploadsBeforeGrow != 6 {
-		t.Fatalf("expected 6 CPU TexSubImage3D uploads on growth, got %d", len(ctx.subZOffsets)-uploadsBeforeGrow)
+	// 2 new textures x 3 arrays x 7 mip levels = 42 TexSubImage3D uploads, without calling glGenerateMipmap again.
+	if len(ctx.subZOffsets)-uploadsBeforeGrow != 42 {
+		t.Fatalf("expected 42 per-layer mip TexSubImage3D uploads on incremental growth, got %d", len(ctx.subZOffsets)-uploadsBeforeGrow)
 	}
 	if got, ok := tx.Get(texA); !ok || got != 0 {
 		t.Fatalf("expected texA preserved at 0, got %v (ok=%v)", got, ok)
@@ -323,8 +324,8 @@ func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {
 	if got, ok := tx.Get(texC); !ok || got != 2 {
 		t.Fatalf("expected texC at 2, got %v (ok=%v)", got, ok)
 	}
-	if ctx.mipGenerated != 6 {
-		t.Fatalf("expected 6 total GenerateMipmap calls after batch 3, got %d", ctx.mipGenerated)
+	if ctx.mipGenerated != 3 {
+		t.Fatalf("expected no extra GenerateMipmap calls during incremental streaming (still 3), got %d", ctx.mipGenerated)
 	}
 
 	// Batch 4: release texB (layer 1) and add texD -> must reuse layer 1 without growing or deleting arrays.
@@ -413,5 +414,35 @@ func TestEdgeCasesReleaseTailStrideOverflowIncompleteFBOAndLightmaps(t *testing.
 	tx.UploadLightmaps([]*config.Lightmap{{Width: 2, Height: 2, Data: make([]byte, 16)}})
 	if !tx.HasLightmaps() || tx.GetLightmapTexture() == 0 {
 		t.Fatalf("expected populated lightmap texture with HasLightmaps=true, has=%v tex=%d", tx.HasLightmaps(), tx.GetLightmapTexture())
+	}
+
+	// 5. Preallocate, lowest-index FreeLayers reuse, and ReplaceEnvironment.
+	txPre := NewTextures(ctx, false, 4.0, true)
+	if err := txPre.Preallocate([]int32{8, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	t0 := textures.NewTexture("p0", 10, 32, 32, false)
+	t1 := textures.NewTexture("p1", 11, 32, 32, false)
+	t2 := textures.NewTexture("p2", 12, 32, 32, false)
+	_ = txPre.Prepare()
+	txPre.Add([]*textures.Texture{t0, t1, t2})
+	if err := txPre.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	txPre.Release([]*textures.Texture{t1, t0})
+	tReuse := textures.NewTexture("pr", 13, 32, 32, false)
+	_ = txPre.Prepare()
+	txPre.Add([]*textures.Texture{tReuse})
+	if err := txPre.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := txPre.Get(tReuse); !ok || got != 0 {
+		t.Fatalf("expected lowest free layer 0 reused first, got %v (ok=%v)", got, ok)
+	}
+	txPre.UploadEnvironment(nil)
+	firstEnv := txPre.GetEnvMapTexture()
+	txPre.ReplaceEnvironment(nil)
+	if txPre.GetEnvMapTexture() == 0 || txPre.GetEnvMapTexture() == firstEnv {
+		t.Fatalf("expected ReplaceEnvironment to allocate a new env cubemap")
 	}
 }

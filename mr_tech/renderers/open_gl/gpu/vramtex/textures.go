@@ -3,7 +3,6 @@ package vramtex
 import (
 	"fmt"
 	"math"
-	"sort"
 	"time"
 
 	"github.com/markel1974/godoom/mr_tech/config"
@@ -11,7 +10,14 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-// Textures manages a collection of 2D textures and their associated VRAM buckets for efficient rendering and sampling.
+// TextureUsable represents a texture prepared for use and categorized by its maximum dimension.
+type TextureUsable struct {
+	maxDim int
+	tex    *textures.Texture
+}
+
+// Textures manages GPU texture resources, array buckets, and related environment and lightmap bindings.
+// It tracks texture residency and sampling state for rendering.
 type Textures struct {
 	ctx           api.IContext
 	slots         []int
@@ -21,17 +27,22 @@ type Textures struct {
 	envMaxLod     float32
 	lightmapTex   uint32
 	lightmapCount int32
+	useNearest    bool
+	anisotropic   float32
+	usable        []*TextureUsable
 }
 
-// NewTextures creates and returns a new instance of Textures with an initialized map to store texture references.
-func NewTextures(ctx api.IContext) *Textures {
+// NewTextures creates a texture manager for the given graphics context and filtering mode.
+func NewTextures(ctx api.IContext, useNearest bool, anisotropic float32) *Textures {
 	slots := []int{64, 256, 1024}
 	tx := &Textures{
-		ctx:       ctx,
-		slots:     slots,
-		buckets:   make([]*Bucket, len(slots)),
-		textures:  make(map[*textures.Texture]float32),
-		envMaxLod: 5.0,
+		ctx:         ctx,
+		slots:       slots,
+		buckets:     make([]*Bucket, len(slots)),
+		textures:    make(map[*textures.Texture]float32),
+		envMaxLod:   5.0,
+		useNearest:  useNearest,
+		anisotropic: anisotropic,
 	}
 	for i := range tx.slots {
 		tx.buckets[i] = NewBucket(tx.slots[i])
@@ -39,53 +50,54 @@ func NewTextures(ctx api.IContext) *Textures {
 	return tx
 }
 
-// Setup initializes texture arrays and their respective VRAM buckets for efficient rendering and management.
-func (tx *Textures) Setup(t textures.ITextures) error {
+// Setup initializes texture management resources and returns any setup error.
+func (tx *Textures) Setup() error {
+	return nil
+}
+
+// Prepare resets bucket counts and clears the usable texture list before collecting textures for commit.
+func (tx *Textures) Prepare() error {
+	for i := range tx.slots {
+		tx.buckets[i].Count = 0
+	}
+	tx.usable = make([]*TextureUsable, 0, 64)
+	return nil
+}
+
+// Add queues the first valid texture in tn for upload and increments the count of its size bucket.
+func (tx *Textures) Add(tn []*textures.Texture) {
+	if len(tn) == 0 {
+		return
+	}
+	tex := tn[0]
+	if tex == nil {
+		return
+	}
+	w, h := tex.GetSize()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	maxDim := max(int(h), int(w))
+	usable := &TextureUsable{maxDim: maxDim, tex: tex}
+	tx.usable = append(tx.usable, usable)
+	idx := tx.idxByDim(maxDim)
+	tx.buckets[idx].Count++
+}
+
+// Commit uploads queued textures into bucketed texture arrays, generates mipmaps, and clears the pending queue.
+func (tx *Textures) Commit() error {
 	now := time.Now()
 	fmt.Println("starting compiling textures")
-
-	names := t.GetNames()
-	if len(names) == 0 {
-		return nil
-	}
-	sort.Strings(names)
-
-	type Usable struct {
-		maxDim int
-		tex    *textures.Texture
-	}
-
-	var valid []*Usable
-	for _, id := range names {
-		tn := t.GetFrames([]string{id})
-		if len(tn) == 0 {
-			continue
-		}
-		tex := tn[0]
-		if tex == nil {
-			continue
-		}
-		w, h := tex.GetSize()
-		if w <= 0 || h <= 0 {
-			continue
-		}
-		maxDim := max(int(h), int(w))
-		usable := &Usable{maxDim: maxDim, tex: tex}
-		valid = append(valid, usable)
-		idx := tx.idxByDim(maxDim)
-		tx.buckets[idx].Count++
-	}
-
 	// Allocazione VRAM selettiva
 	for i := range tx.buckets {
 		if tx.buckets[i].Count > 0 {
-			tx.buckets[i].DiffuseArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
-			tx.buckets[i].NormalArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
-			tx.buckets[i].EmissiveArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count)
+			tx.buckets[i].DiffuseArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count, tx.useNearest)
+			tx.buckets[i].NormalArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count, tx.useNearest)
+			tx.buckets[i].EmissiveArray = tx.createTextureArray(tx.buckets[i].Size, tx.buckets[i].Size, tx.buckets[i].Count, tx.useNearest)
 		}
 	}
 
-	for _, usable := range valid {
+	for _, usable := range tx.usable {
 		bIdx := tx.idxByDim(usable.maxDim)
 		size := tx.buckets[bIdx].Size
 		layer := tx.buckets[bIdx].Layer
@@ -98,13 +110,14 @@ func (tx *Textures) Setup(t textures.ITextures) error {
 		tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, int32(size), int32(size), 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(normal))
 		tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[bIdx].EmissiveArray)
 		tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, int32(size), int32(size), 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(emissive))
+
 		//Impacchettiamo Bucket e Layer in un solo Float
 		packedValue := float32(bIdx*1000) + float32(layer)
 		tx.textures[usable.tex] = packedValue
 		tx.buckets[bIdx].Layer++
 	}
 
-	// Generazione MipMaps globali (aggiunto l'emissivo!)
+	// Generazione MipMaps globali
 	for i, l := range tx.buckets {
 		if l.Layer > 0 {
 			tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tx.buckets[i].DiffuseArray)
@@ -116,27 +129,29 @@ func (tx *Textures) Setup(t textures.ITextures) error {
 		}
 	}
 
+	tx.usable = make([]*TextureUsable, 0)
 	fmt.Println("textures compiled in", time.Since(now))
 	return nil
 }
 
-// Get retrieves the layer value associated with the given texture and returns a boolean indicating if the texture exists.
+// Get returns the texture array coordinate for tex and whether tex is registered.
 func (tx *Textures) Get(tex *textures.Texture) (float32, bool) {
 	t, ok := tx.textures[tex]
 	return t, ok
 }
 
-// GetBucketsLen returns the number of buckets in the Textures structure.
+// GetBucketsLen returns the number of texture size buckets.
 func (tx *Textures) GetBucketsLen() int {
 	return len(tx.buckets)
 }
 
-// GetBucket retrieves the DiffuseArray, NormalArray, and EmissiveArray from the specified bucket index b.
+// GetBucket returns the diffuse, normal, and emissive texture array handles for bucket b.
 func (tx *Textures) GetBucket(b int) (uint32, uint32, uint32) {
 	return tx.buckets[b].DiffuseArray, tx.buckets[b].NormalArray, tx.buckets[b].EmissiveArray
 }
 
-// BindBuckets binds texture buckets to specific OpenGL texture units for rendering diffuse, normal, and emissive maps.
+// BindBuckets binds all texture bucket arrays to their diffuse, normal, and emissive texture units.
+// BindBuckets also binds the configured environment map and lightmap textures.
 func (tx *Textures) BindBuckets() {
 	// Unit groups: Diffuse [0..2] | Normal [3..5] | Emissive [6..8]
 	for i := uint32(0); i < uint32(len(tx.buckets)); i++ {
@@ -153,8 +168,7 @@ func (tx *Textures) BindBuckets() {
 	tx.BindEnvironmentAndLightmaps()
 }
 
-// BindEnvironmentAndLightmaps binds the cube-map environment texture and baked lightmap array
-// onto their fixed texture units (TexUnitEnvMap and TexUnitLightmap).
+// BindEnvironmentAndLightmaps binds available environment and lightmap textures to their texture units.
 func (tx *Textures) BindEnvironmentAndLightmaps() {
 	if tx.envMapTex != 0 {
 		tx.ctx.ActiveTexture(api.TEXTURE0 + api.TexUnitEnvMap)
@@ -166,28 +180,28 @@ func (tx *Textures) BindEnvironmentAndLightmaps() {
 	}
 }
 
-// GetEnvMapTexture returns the GPU cube-map texture ID.
+// GetEnvMapTexture returns the environment cubemap texture handle.
 func (tx *Textures) GetEnvMapTexture() uint32 {
 	return tx.envMapTex
 }
 
-// GetEnvMapMaxLod returns the maximum mipmap LOD index available in the environment cube-map.
+// GetEnvMapMaxLod returns the maximum mipmap LOD available for the environment cubemap.
 func (tx *Textures) GetEnvMapMaxLod() float32 {
 	return tx.envMaxLod
 }
 
-// GetLightmapTexture returns the GPU 2D array lightmap texture ID.
+// GetLightmapTexture returns the lightmap texture array handle, or 0 if no lightmap texture is uploaded.
 func (tx *Textures) GetLightmapTexture() uint32 {
 	return tx.lightmapTex
 }
 
-// HasLightmaps reports whether real baked lightmaps were uploaded.
+// HasLightmaps reports whether any lightmaps are available.
 func (tx *Textures) HasLightmaps() bool {
 	return tx.lightmapCount > 0
 }
 
-// UploadEnvironment uploads a 6-face RGBA environment cube-map with a GGX prefiltered mip chain
-// from config or builds a procedural sky/horizon/sun/ground cube-map fallback.
+// UploadEnvironment creates and uploads the environment cubemap with filtered mip levels.
+// It returns without changes if an environment texture has already been uploaded.
 func (tx *Textures) UploadEnvironment(envMaps map[string][6][]byte) {
 	if tx.envMapTex != 0 {
 		return
@@ -230,8 +244,8 @@ func (tx *Textures) UploadEnvironment(envMaps map[string][6][]byte) {
 	tx.ctx.BindTexture(api.TEXTURE_CUBE_MAP, 0)
 }
 
-// UploadLightmaps uploads baked 2D lightmap layers to a GPU TEXTURE_2D_ARRAY, or creates
-// a 1x1x1 white dummy array when the level has no pre-baked lightmaps.
+// UploadLightmaps uploads baked lightmaps into a 2D texture array, replacing any existing lightmap texture.
+// UploadLightmaps creates a white fallback texture when no lightmaps are provided.
 func (tx *Textures) UploadLightmaps(lms []*config.Lightmap) {
 	if tx.lightmapTex != 0 {
 		tx.ctx.DeleteTextures(1, &tx.lightmapTex)
@@ -268,7 +282,7 @@ func (tx *Textures) UploadLightmaps(lms []*config.Lightmap) {
 	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, 0)
 }
 
-// idxByDim returns the index of the first slot in the `slots` array with a value greater than or equal to `maxDim`.
+// idxByDim returns the index of the first texture slot that can fit maxDim, or the last slot if none match.
 func (tx *Textures) idxByDim(maxDim int) int {
 	bIdx := len(tx.slots) - 1
 	for x := range bIdx {
@@ -279,7 +293,7 @@ func (tx *Textures) idxByDim(maxDim int) int {
 	return bIdx
 }
 
-// computeMipMapLevel calculates the number of mipmap levels based on the maximum dimension of the texture.
+// computeMipMapLevel returns the number of mipmap levels needed for the given texture dimensions.
 func (tx *Textures) computeMipMapLevel(width, height int) int32 {
 	maxDim := float64(width)
 	if height > width {
@@ -289,8 +303,9 @@ func (tx *Textures) computeMipMapLevel(width, height int) int32 {
 	return mipCount
 }
 
-// createTextureArray creates a texture array with specified width, height, and number of layers, and sets up mipmaps and filtering.
-func (tx *Textures) createTextureArray(width, height int, layers int32) uint32 {
+// createTextureArray allocates and configures a 2D texture array with mipmaps.
+// It returns the generated texture handle and applies nearest or linear filtering.
+func (tx *Textures) createTextureArray(width, height int, layers int32, nearest bool) uint32 {
 	var tex uint32
 	tx.ctx.GenTextures(1, &tex)
 	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tex)
@@ -314,26 +329,30 @@ func (tx *Textures) createTextureArray(width, height int, layers int32) uint32 {
 		tx.ctx.TexImage3D(api.TEXTURE_2D_ARRAY, i, api.RGBA8, w, h, layers, 0, api.RGBA, api.UNSIGNED_BYTE, nil)
 	}
 
-	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_MIN_FILTER, gl_api.NEAREST_MIPMAP_NEAREST)
-	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_MAG_FILTER, gl_api.NEAREST)
-
-	tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.LINEAR_MIPMAP_LINEAR)
-	tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAG_FILTER, api.LINEAR)
+	if nearest {
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.NEAREST_MIPMAP_NEAREST)
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAG_FILTER, api.NEAREST)
+	} else {
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MIN_FILTER, api.LINEAR_MIPMAP_LINEAR)
+		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAG_FILTER, api.LINEAR)
+	}
 
 	tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_WRAP_S, api.REPEAT)
 	tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_WRAP_T, api.REPEAT)
 	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_WRAP_S, gl_api.CLAMP_TO_EDGE)
 	//tx.ctx.TexParameteri(gl_api.TEXTURE_2D_ARRAY, gl_api.TEXTURE_WRAP_T, gl_api.CLAMP_TO_EDGE)
 
-	// Anisotropic filtering (capped cleanly to avoid blowing memory bandwidth on integrated GPUs)
-	const maxAllowedAniso = float32(4.0)
-	var maxAniso float32
-	tx.ctx.GetFloatv(api.MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso)
-	if maxAniso >= 1.0 {
-		if maxAniso > maxAllowedAniso {
-			maxAniso = maxAllowedAniso
+	if tx.anisotropic >= 1.0 {
+		// Anisotropic filtering (capped cleanly to avoid blowing memory bandwidth on integrated GPUs)
+		//const maxAllowedAniso = float32(4.0)
+		var maxAniso float32
+		tx.ctx.GetFloatv(api.MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso)
+		if maxAniso >= 1.0 {
+			if maxAniso > tx.anisotropic {
+				maxAniso = tx.anisotropic
+			}
+			tx.ctx.TexParameterf(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_ANISOTROPY, maxAniso)
 		}
-		tx.ctx.TexParameterf(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_ANISOTROPY, maxAniso)
 	}
 
 	return tex

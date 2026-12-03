@@ -98,7 +98,12 @@ func (w *RenderOpenGL) Start() {
 // RenderPrepare initializes shaders, textures, and builder components required for rendering and configures global settings.
 func (w *RenderOpenGL) RenderPrepare() error {
 	cal := w.engine.GetCalibration()
-	w.tex = vramtex.NewTextures(w.ctx)
+	const useNearest = false
+	const anisotropic = 4.0
+	w.tex = vramtex.NewTextures(w.ctx, useNearest, anisotropic)
+	if err := w.tex.Setup(); err != nil {
+		return err
+	}
 	w.player.SetPitchOptions(-1.5, 1.5, 0.01)
 	w.builder = builder.NewBuilder(w.ctx, w.tex, cal, w.player)
 	w.dcOpaque = w.builder.GetDrawCommandsOpaque()
@@ -161,9 +166,19 @@ func (w *RenderOpenGL) RenderPrepare() error {
 			return err
 		}
 	}
-	if err := w.tex.Setup(w.engine.GetTextures()); err != nil {
+
+	textures := w.engine.GetTextures()
+
+	if err := w.tex.Prepare(); err != nil {
 		return err
 	}
+	for _, id := range textures.GetNames() {
+		w.tex.Add(textures.GetFrames([]string{id}))
+	}
+	if err := w.tex.Commit(); err != nil {
+		return err
+	}
+
 	w.tex.UploadEnvironment(w.engine.GetEnvMaps())
 	envMaxLod := w.tex.GetEnvMapMaxLod()
 	w.main.SetEnvMaxLod(envMaxLod)

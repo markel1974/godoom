@@ -58,7 +58,7 @@ func NewTextures(ctx api.IContext, useNearest bool, anisotropic float32, useMipM
 		pending:            make(map[*textures.Texture]struct{}),
 	}
 	for i := range tx.slots {
-		tx.buckets[i] = NewBucket(tx.slots[i])
+		tx.buckets[i] = NewBucket(ctx, tx.slots[i])
 	}
 	return tx
 }
@@ -85,14 +85,14 @@ func (tx *Textures) Add(tn []*textures.Texture) {
 		if tex == nil {
 			continue
 		}
+		w, h := tex.GetSize()
+		if w <= 0 || h <= 0 {
+			continue
+		}
 		if _, exists := tx.textures[tex]; exists {
 			continue
 		}
 		if _, queued := tx.pending[tex]; queued {
-			continue
-		}
-		w, h := tex.GetSize()
-		if w <= 0 || h <= 0 {
 			continue
 		}
 		maxDim := max(int(h), int(w))
@@ -120,46 +120,9 @@ func (tx *Textures) Release(tn []*textures.Texture) {
 		if int(layer) < len(b.Resident) && b.Resident[layer] == tex {
 			b.Resident[layer] = nil
 			b.FreeLayers = append(b.FreeLayers, layer)
-			tx.trimTrailingFreeLayers(b)
+			b.TrimTrailingFreeLayers()
 		}
 	}
-}
-
-// trimTrailingFreeLayers shrinks b.Layer and b.Resident past any freed tail slots while keeping active indices intact.
-func (tx *Textures) trimTrailingFreeLayers(b *Bucket) {
-	trimmed := false
-	for b.Layer > 0 && b.Resident[b.Layer-1] == nil {
-		b.Layer--
-		b.Resident = b.Resident[:b.Layer]
-		trimmed = true
-	}
-	if !trimmed {
-		return
-	}
-	kept := b.FreeLayers[:0]
-	for _, fl := range b.FreeLayers {
-		if fl < b.Layer {
-			kept = append(kept, fl)
-		}
-	}
-	b.FreeLayers = kept
-}
-
-// popLowestFreeLayer pops and returns the lowest available layer index from b.FreeLayers.
-func popLowestFreeLayer(b *Bucket) (int32, bool) {
-	if len(b.FreeLayers) == 0 {
-		return 0, false
-	}
-	minIdx := 0
-	for i := 1; i < len(b.FreeLayers); i++ {
-		if b.FreeLayers[i] < b.FreeLayers[minIdx] {
-			minIdx = i
-		}
-	}
-	layer := b.FreeLayers[minIdx]
-	b.FreeLayers[minIdx] = b.FreeLayers[len(b.FreeLayers)-1]
-	b.FreeLayers = b.FreeLayers[:len(b.FreeLayers)-1]
-	return layer, true
 }
 
 // Preallocate pre-sizes bucket texture arrays before streaming so mid-frame resizes can be avoided.
@@ -214,7 +177,7 @@ func (tx *Textures) uploadTextureLayer(b *Bucket, layer int32, tex *textures.Tex
 	tx.ctx.TexSubImage3D(api.TEXTURE_2D_ARRAY, 0, 0, 0, layer, size, size, 1, api.RGBA, api.UNSIGNED_BYTE, tx.ctx.Ptr(emissive))
 
 	if uploadMips && tx.useMipMap {
-		mipCount := tx.computeMipMapLevel(b.Size, b.Size)
+		mipCount := ComputeMipMapLevel(b.Size, b.Size)
 		w, h := b.Size, b.Size
 		dMip, nMip, eMip := diffuse, normal, emissive
 		for level := int32(1); level < mipCount; level++ {
@@ -239,7 +202,7 @@ func (tx *Textures) copyTextureArrayLayers(fbo uint32, srcTex uint32, dstTex uin
 	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, dstTex)
 	mipCount := int32(1)
 	if tx.useMipMap {
-		mipCount = tx.computeMipMapLevel(dim, dim)
+		mipCount = ComputeMipMapLevel(dim, dim)
 	}
 	checked := false
 	for layer, tex := range resident {
@@ -346,7 +309,7 @@ func (tx *Textures) Commit() error {
 	for _, usable := range tx.usable {
 		bIdx := tx.idxByDim(usable.maxDim)
 		b := tx.buckets[bIdx]
-		layer, ok := popLowestFreeLayer(b)
+		layer, ok := b.PopLowestFreeLayer()
 		if ok {
 			b.Resident[layer] = usable.tex
 		} else {
@@ -563,16 +526,6 @@ func (tx *Textures) idxByDim(maxDim int) int {
 	return bIdx
 }
 
-// computeMipMapLevel returns the number of mipmap levels needed for the given texture dimensions.
-func (tx *Textures) computeMipMapLevel(width, height int) int32 {
-	maxDim := float64(width)
-	if height > width {
-		maxDim = float64(height)
-	}
-	mipCount := int32(math.Floor(math.Log2(maxDim))) + 1
-	return mipCount
-}
-
 // createTextureArray allocates and configures a 2D texture array with mipmaps.
 // It returns the generated texture handle and applies nearest or linear filtering.
 func (tx *Textures) createTextureArray(width, height int, layers int32) uint32 {
@@ -581,7 +534,7 @@ func (tx *Textures) createTextureArray(width, height int, layers int32) uint32 {
 	tx.ctx.BindTexture(api.TEXTURE_2D_ARRAY, tex)
 
 	if tx.useMipMap {
-		mipCount := tx.computeMipMapLevel(width, height)
+		mipCount := ComputeMipMapLevel(width, height)
 		// Set MipMap limits BEFORE allocation
 		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_BASE_LEVEL, 0)
 		tx.ctx.TexParameteri(api.TEXTURE_2D_ARRAY, api.TEXTURE_MAX_LEVEL, mipCount-1)

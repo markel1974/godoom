@@ -342,3 +342,13 @@ func prefilterEnvMip(src [6][]float32, srcDim, dstDim int, roughness float64, sa
 	}
 	return out
 }
+
+// ComputeMipMapLevel returns the number of mipmap levels needed for the given texture dimensions.
+func ComputeMipMapLevel(width, height int) int32 {
+	maxDim := float64(width)
+	if height > width {
+		maxDim = float64(height)
+	}
+	mipCount := int32(math.Floor(math.Log2(maxDim))) + 1
+	return mipCount
+}

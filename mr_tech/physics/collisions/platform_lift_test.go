@@ -209,3 +209,60 @@ func TestKinematicFlushFloorTouchNotificationAndWakeBothOrders(t *testing.T) {
 		}
 	}
 }
+
+func TestKinematicTouchPartnerOnPenetrationAndRestingTranslateCage(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+
+	var platTouches, actorTouches int
+	sActor, cActor := newDynamicCoordinatorSolver(0, 0, 22.8, 40, 40, 46, false)
+	sActor.SetElasticCollision(func(aabb.IObject, float64) { actorTouches++ })
+	sPlat, cPlat, fPlat := newKinematicPlatformSolver(0, 0, -32, 128, 128, 64, false, func(other aabb.IObject, energy float64) {
+		if other == sActor.GetObject() && energy == 0 {
+			platTouches++
+		}
+	})
+	fActor := &solverParentFace{
+		testFace: newTestFace([3]float64{-20, -20, -23}, [3]float64{20, -20, -23}, [3]float64{0, 20, -23}, 0, 0, 1),
+		parent:   sActor,
+	}
+
+	// 1. Actor moving downward onto kinematic platform produces pd.hit == true,
+	// yet must still record touchPartners symmetrically and notify only the kinematic platform.
+	sActor.GetEntity().SetVz(-30)
+	sActor.StagePrepare(1)
+	sPlat.StagePrepare(1)
+	cActor.AddFace(fPlat, fActor)
+	cActor.Commit(cPlat)
+
+	if cActor.TouchPartnersLen() != 1 || cActor.TouchPartnerAt(0) != cPlat {
+		t.Fatalf("expected actor touchPartners=[cPlat] on penetrating floor hit, got len=%d", cActor.TouchPartnersLen())
+	}
+	if cPlat.TouchPartnersLen() != 1 || cPlat.TouchPartnerAt(0) != cActor {
+		t.Fatalf("expected platform touchPartners=[cActor] for afterDoorApply, got len=%d", cPlat.TouchPartnersLen())
+	}
+
+	actorTouchesBefore := actorTouches
+	sActor.StageApply()
+	sPlat.StageApply()
+	if platTouches == 0 {
+		t.Fatalf("expected NotifyTouch on kinematic platform when pd.hit == true")
+	}
+	if actorTouches != actorTouchesBefore+1 {
+		// 1 from sActor's own elastic floor slot; sPlat.StageApply must NOT deliver a second NotifyTouch to actor.
+		t.Fatalf("expected actor elastic callback once (not from kinematic partner's touchPartners), got delta=%d", actorTouches-actorTouchesBefore)
+	}
+
+	// 2. Resting grounded actor (dZ == 0, gap = 0.05) must include floorGroundTolerance downward in TranslateCage.
+	restObj := newTestUprightObject(0, 0, 23.05, 40, 40, 46)
+	sRest := newConfiguredSolver(restObj, nil, 0, false, noopCollision, noopCollision)
+	cRest := sRest.GetCage()
+	sRest.GetEntity().SetOnGround(true)
+	sRest.GetEntity().SetV(0, 0, 0)
+	sRest.StagePrepare(2)
+	sPlat.StagePrepare(2)
+	localBox, _, _, _ := cRest.TranslateCage(0, cPlat)
+	if minZ := localBox.GetAABB().GetMinZ(); minZ > 32.0 {
+		t.Fatalf("expected TranslateCage to extend downward across resting gap (local top=32.0), got minZ=%.3f", minZ)
+	}
+}

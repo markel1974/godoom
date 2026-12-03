@@ -504,7 +504,9 @@ func (t *Solver) StageApply() {
 		}
 	}
 	for ti := 0; ti < t.cage.TouchPartnersLen(); ti++ {
-		t.cage.TouchPartnerAt(ti).GetSolver().NotifyTouch(t.object)
+		if partner := t.cage.TouchPartnerAt(ti); partner.GetEntity().IsKinematic() {
+			partner.GetSolver().NotifyTouch(t.object)
+		}
 	}
 	if t.maxStep > 0 && stepZ > t.maxStep {
 		stepZ = t.maxStep

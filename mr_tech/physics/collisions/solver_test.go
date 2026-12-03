@@ -466,6 +466,7 @@ func TestCageTouchPartnersGrowsBeyondEight(t *testing.T) {
 	platforms := make([]*Cage, count)
 	for i := range count {
 		pObj := newTestUprightObject(float64(i*25), 0, 0, 20, 20, 20)
+		pObj.GetEntity().SetKinematic(true)
 		idx := i
 		ps := newConfiguredSolver(pObj, nil, 0, false, func(other aabb.IObject, _ float64) {
 			if other == rider {

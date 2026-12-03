@@ -268,8 +268,6 @@ func (s *Cage) Rebuild(maxStep float64, session uint64) {
 	s.staticSlotStart = 0
 	s.staticSlotEnd = 0
 	s.pending.Reset()
-	//clear(s.touchPartners)
-	//s.touchPartners = s.touchPartners[:0]
 	s.touchPartnersLen = 0
 	s.clampX, s.clampY, s.clampZ = clampBaseX, clampBaseY, clampBaseZ
 	s.staticContact.Reset()
@@ -429,6 +427,7 @@ func (s *Cage) addTouchPartner(partner *Cage) {
 			return
 		}
 	}
+
 	if s.touchPartnersLen >= len(s.touchPartners) {
 		newLen := len(s.touchPartners) * 2
 		n := make([]*Cage, newLen)
@@ -746,14 +745,20 @@ func (s *Cage) dynamicFacesApplyPending(pd *PendingDynamicContact) {
 	restGap := !pd.hit && pd.pointCount < 0
 	if pd.selfFloor && (restGap || !lSleep) {
 		s.hasFloor = true
-		if !lSleep && rEnt.IsKinematic() && !pd.hit {
+		if !lSleep && rEnt.IsKinematic() {
 			s.addTouchPartner(rCage)
+			if !rSleep {
+				rCage.addTouchPartner(s)
+			}
 		}
 	}
 	if pd.partnerFloor && (restGap || !rSleep) {
 		rCage.hasFloor = true
-		if !rSleep && lEnt.IsKinematic() && !pd.hit {
+		if !rSleep && lEnt.IsKinematic() {
 			rCage.addTouchPartner(s)
+			if !lSleep {
+				s.addTouchPartner(rCage)
+			}
 		}
 	}
 	if !pd.hit {
@@ -1480,6 +1485,9 @@ func (s *Cage) TranslateCage(slot int, rCage *Cage) (aabb.IObject, float64, floa
 	wMinX, wMaxX := from.GetMinX()-rOx, from.GetMaxX()-rOx
 	wMinY, wMaxY := from.GetMinY()-rOy, from.GetMaxY()-rOy
 	wMinZ, wMaxZ := from.GetMinZ()-rOz, from.GetMaxZ()-rOz
+	if !lEnt.IsKinematic() && lEnt.IsOnGround() && s.dZ > -floorGroundTolerance {
+		wMinZ -= floorGroundTolerance
+	}
 
 	wCx, wCy, wCz := (wMinX+wMaxX)*0.5, (wMinY+wMaxY)*0.5, (wMinZ+wMaxZ)*0.5
 	wHx, wHy, wHz := (wMaxX-wMinX)*0.5, (wMaxY-wMinY)*0.5, (wMaxZ-wMinZ)*0.5

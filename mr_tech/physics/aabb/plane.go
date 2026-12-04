@@ -51,11 +51,20 @@ func (p *Plane) Update(nX, nY, nZ, d float64) {
 
 // Normalize normalizza il vettore normale del piano e aggiorna la distanza D.
 func (p *Plane) Normalize() {
-	mag := math.Sqrt(p.NormalX*p.NormalX + p.NormalY*p.NormalY + p.NormalZ*p.NormalZ)
-	if mag > 0 {
-		p.NormalX /= mag
-		p.NormalY /= mag
-		p.NormalZ /= mag
-		p.D /= mag
+	lenSq := p.NormalX*p.NormalX + p.NormalY*p.NormalY + p.NormalZ*p.NormalZ
+	if lenSq > 1e-24 {
+		invMag := 1.0 / math.Sqrt(lenSq)
+		p.NormalX *= invMag
+		p.NormalY *= invMag
+		p.NormalZ *= invMag
+		p.D *= invMag
 	}
+}
+
+// Disable resets the plane to a neutral always-pass state.
+func (p *Plane) Disable() {
+	p.NormalX = 0
+	p.NormalY = 0
+	p.NormalZ = 0
+	p.D = 1
 }

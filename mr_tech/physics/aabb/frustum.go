@@ -6,7 +6,7 @@ const MaxPlanes = 6
 
 // Frustum represents a view frustum in 3D space, defined by six contiguous planes.
 type Frustum struct {
-	Planes    [MaxPlanes]*Plane
+	Planes    [MaxPlanes]Plane
 	bMinX     float64
 	bMinY     float64
 	bMinZ     float64
@@ -18,37 +18,29 @@ type Frustum struct {
 
 // NewFrustum creates and returns a pointer to a new Frustum instance.
 func NewFrustum() *Frustum {
-	t := &Frustum{}
-	for i := range t.Planes {
-		t.Planes[i] = NewPlane()
-	}
-	return t
+	return &Frustum{}
 }
 
 // DisableNearPlane replaces the near plane with an always-pass plane (used for orthogonal shadow depth clamping).
 func (f *Frustum) DisableNearPlane() {
-	ptr := f.Planes[4]
-	ptr.NormalX = 0
-	ptr.NormalY = 0
-	ptr.NormalZ = 0
-	ptr.D = 1
+	f.Planes[4].Disable()
 	f.hasBounds = false
 }
 
 // Rebuild updates the MaxPlanes frustum planes using the given 4x4 column-major view-projection matrix.
 func (f *Frustum) Rebuild(vp [16]float32) *Frustum {
 	// Left Plane (w + x)
-	f.Planes[0].Update(float64(vp[3]+vp[0]), float64(vp[7]+vp[4]), float64(vp[11]+vp[8]), float64(vp[15]+vp[12]))
+	f.Planes[0].Update(float64(vp[3])+float64(vp[0]), float64(vp[7])+float64(vp[4]), float64(vp[11])+float64(vp[8]), float64(vp[15])+float64(vp[12]))
 	// Right Plane (w - x)
-	f.Planes[1].Update(float64(vp[3]-vp[0]), float64(vp[7]-vp[4]), float64(vp[11]-vp[8]), float64(vp[15]-vp[12]))
+	f.Planes[1].Update(float64(vp[3])-float64(vp[0]), float64(vp[7])-float64(vp[4]), float64(vp[11])-float64(vp[8]), float64(vp[15])-float64(vp[12]))
 	// Bottom Plane (w + y)
-	f.Planes[2].Update(float64(vp[3]+vp[1]), float64(vp[7]+vp[5]), float64(vp[11]+vp[9]), float64(vp[15]+vp[13]))
+	f.Planes[2].Update(float64(vp[3])+float64(vp[1]), float64(vp[7])+float64(vp[5]), float64(vp[11])+float64(vp[9]), float64(vp[15])+float64(vp[13]))
 	// Top Plane (w - y)
-	f.Planes[3].Update(float64(vp[3]-vp[1]), float64(vp[7]-vp[5]), float64(vp[11]-vp[9]), float64(vp[15]-vp[13]))
+	f.Planes[3].Update(float64(vp[3])-float64(vp[1]), float64(vp[7])-float64(vp[5]), float64(vp[11])-float64(vp[9]), float64(vp[15])-float64(vp[13]))
 	// Near Plane (w + z) -> OpenGL clip depth [-1, 1]
-	f.Planes[4].Update(float64(vp[3]+vp[2]), float64(vp[7]+vp[6]), float64(vp[11]+vp[10]), float64(vp[15]+vp[14]))
+	f.Planes[4].Update(float64(vp[3])+float64(vp[2]), float64(vp[7])+float64(vp[6]), float64(vp[11])+float64(vp[10]), float64(vp[15])+float64(vp[14]))
 	// Far Plane (w - z)
-	f.Planes[5].Update(float64(vp[3]-vp[2]), float64(vp[7]-vp[6]), float64(vp[11]-vp[10]), float64(vp[15]-vp[14]))
+	f.Planes[5].Update(float64(vp[3])-float64(vp[2]), float64(vp[7])-float64(vp[6]), float64(vp[11])-float64(vp[10]), float64(vp[15])-float64(vp[14]))
 	f.computeBounds()
 	return f
 }
@@ -61,16 +53,16 @@ func (f *Frustum) computeBounds() {
 	maxX, maxY, maxZ := -math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64
 
 	for lr := range 2 {
-		pLR := f.Planes[lr]
+		pLR := &f.Planes[lr]
 		for bt := 2; bt < 4; bt++ {
-			pBT := f.Planes[bt]
+			pBT := &f.Planes[bt]
 			for nf := 4; nf < MaxPlanes; nf++ {
-				x, y, z, ok := IntersectThreePlanes(pLR, pBT, f.Planes[nf])
+				x, y, z, ok := IntersectThreePlanes(pLR, pBT, &f.Planes[nf])
 				if !ok {
 					return
 				}
 				for i := range MaxPlanes {
-					pl := f.Planes[i]
+					pl := &f.Planes[i]
 					if pl.NormalX*x+pl.NormalY*y+pl.NormalZ*z+pl.D < -1e-2 {
 						return
 					}

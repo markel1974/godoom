@@ -33,9 +33,6 @@ func slabAxis(o, minB, maxB, invDir float64) (float64, float64) {
 // intersectFrustumBounds reports whether the axis-aligned bounds intersect the frustum.
 // It returns false for nil or uninitialized frustums and may use cached bounds for early rejection.
 func intersectFrustumBounds(minX, minY, minZ, maxX, maxY, maxZ float64, f *Frustum) bool {
-	if f == nil || f.Planes[0] == nil {
-		return false
-	}
 	if f.hasBounds && (maxX < f.bMinX || minX > f.bMaxX || maxY < f.bMinY || minY > f.bMaxY || maxZ < f.bMinZ || minZ > f.bMaxZ) {
 		return false
 	}

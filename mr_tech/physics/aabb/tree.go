@@ -102,9 +102,8 @@ func (a *Tree) Clear() {
 	a.rootNodeIndex = NullNode
 	a.allocatedNodeCount = 0
 	a.nextFreeNodeIndex = 0
-	nodes := a.nodes
 	for nodeIndex := uint32(0); nodeIndex < a.nodeCapacity; nodeIndex++ {
-		node := nodes[nodeIndex]
+		node := a.nodes[nodeIndex]
 		if obj := node.object; obj != nil {
 			if ab := obj.GetAABB(); ab != nil {
 				ab.SetIndex(-1)
@@ -117,7 +116,7 @@ func (a *Tree) Clear() {
 		node.nextNodeIndex = nodeIndex + 1
 	}
 	if a.nodeCapacity > 0 {
-		nodes[a.nodeCapacity-1].nextNodeIndex = NullNode
+		a.nodes[a.nodeCapacity-1].nextNodeIndex = NullNode
 	}
 	a.version++
 }
@@ -227,7 +226,6 @@ func (a *Tree) QueryOverlaps(object IObject, callback func(object IObject) bool)
 	if testAabb == nil {
 		return
 	}
-	nodes := a.nodes
 	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
@@ -235,7 +233,7 @@ func (a *Tree) QueryOverlaps(object IObject, callback func(object IObject) bool)
 
 	for stackIndex > 0 {
 		stackIndex--
-		node := nodes[stack[stackIndex]]
+		node := a.nodes[stack[stackIndex]]
 		if node.aabb.Overlaps(testAabb) {
 			if node.IsLeaf() {
 				if node.object != object {
@@ -261,7 +259,6 @@ func (a *Tree) QueryPoint2d(px, py float64, callback func(object IObject) bool) 
 	if a.rootNodeIndex == NullNode {
 		return
 	}
-	nodes := a.nodes
 	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
@@ -269,7 +266,7 @@ func (a *Tree) QueryPoint2d(px, py float64, callback func(object IObject) bool) 
 
 	for stackIndex > 0 {
 		stackIndex--
-		node := nodes[stack[stackIndex]]
+		node := a.nodes[stack[stackIndex]]
 		if node.aabb.ContainsPoint2d(px, py) {
 			if node.IsLeaf() {
 				if callback(node.object) {
@@ -293,7 +290,6 @@ func (a *Tree) QueryPoint3d(px, py, pz float64, callback func(object IObject) bo
 	if a.rootNodeIndex == NullNode {
 		return
 	}
-	nodes := a.nodes
 	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
@@ -301,7 +297,7 @@ func (a *Tree) QueryPoint3d(px, py, pz float64, callback func(object IObject) bo
 
 	for stackIndex > 0 {
 		stackIndex--
-		node := nodes[stack[stackIndex]]
+		node := a.nodes[stack[stackIndex]]
 		if node.aabb.ContainsPoint3d(px, py, pz) {
 			if node.IsLeaf() {
 				if callback(node.object) {
@@ -325,7 +321,6 @@ func (a *Tree) QueryFrustum(frustum *Frustum, callback func(object IObject) bool
 	if a.rootNodeIndex == NullNode || frustum == nil {
 		return
 	}
-	nodes := a.nodes
 	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
@@ -333,7 +328,7 @@ func (a *Tree) QueryFrustum(frustum *Frustum, callback func(object IObject) bool
 
 	for stackIndex > 0 {
 		stackIndex--
-		node := nodes[stack[stackIndex]]
+		node := a.nodes[stack[stackIndex]]
 		box := node.aabb
 		if intersectFrustumBounds(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, frustum) {
 			if node.IsLeaf() {
@@ -370,7 +365,6 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 			return
 		}
 	}
-	nodes := a.nodes
 	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 
@@ -383,7 +377,7 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 		stackIndex := 1
 		for stackIndex > 0 {
 			stackIndex--
-			node := nodes[stack[stackIndex]]
+			node := a.nodes[stack[stackIndex]]
 			box := node.aabb
 			if intersectFrustumBounds(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, f) {
 				if node.IsLeaf() {
@@ -412,7 +406,7 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 
 	for stackIndex > 0 {
 		stackIndex--
-		node := nodes[stack[stackIndex]]
+		node := a.nodes[stack[stackIndex]]
 		mask := stackMask[stackIndex]
 		box := node.aabb
 		minX, minY, minZ := box.minX, box.minY, box.minZ
@@ -457,7 +451,6 @@ func (a *Tree) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float6
 	invDirY := 1.0 / dirY
 	invDirZ := 1.0 / dirZ
 
-	nodes := a.nodes
 	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
@@ -465,7 +458,7 @@ func (a *Tree) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float6
 
 	for stackIndex > 0 {
 		stackIndex--
-		node := nodes[stack[stackIndex]]
+		node := a.nodes[stack[stackIndex]]
 		tMin, hit := node.aabb.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
 		if hit && tMin <= maxDistance {
 			if node.IsLeaf() {
@@ -525,16 +518,15 @@ func (a *Tree) insertLeaf(leafNodeIndex uint32) {
 		return
 	}
 
-	nodes := a.nodes
 	treeNodeIndex := a.rootNodeIndex
-	treeNode := nodes[treeNodeIndex]
-	leafNode := nodes[leafNodeIndex]
+	treeNode := a.nodes[treeNodeIndex]
+	leafNode := a.nodes[leafNodeIndex]
 
 	for !treeNode.IsLeaf() {
 		leftNodeIndex := treeNode.leftNodeIndex
 		rightNodeIndex := treeNode.rightNodeIndex
-		leftNode := nodes[leftNodeIndex]
-		rightNode := nodes[rightNodeIndex]
+		leftNode := a.nodes[leftNodeIndex]
+		rightNode := a.nodes[rightNodeIndex]
 
 		combinedAabbSurfaceArea := treeNode.aabb.GetSurfaceAreaMerged(leafNode.aabb)
 
@@ -601,10 +593,9 @@ func (a *Tree) removeLeaf(leafNodeIndex uint32) {
 		a.rootNodeIndex = NullNode
 		return
 	}
-	nodes := a.nodes
-	leafNode := nodes[leafNodeIndex]
+	leafNode := a.nodes[leafNodeIndex]
 	parentNodeIndex := leafNode.parentNodeIndex
-	parentNode := nodes[parentNodeIndex]
+	parentNode := a.nodes[parentNodeIndex]
 	grandParentNodeIndex := parentNode.parentNodeIndex
 	var siblingNodeIndex uint32
 	if parentNode.leftNodeIndex == leafNodeIndex {
@@ -612,9 +603,9 @@ func (a *Tree) removeLeaf(leafNodeIndex uint32) {
 	} else {
 		siblingNodeIndex = parentNode.leftNodeIndex
 	}
-	siblingNode := nodes[siblingNodeIndex]
+	siblingNode := a.nodes[siblingNodeIndex]
 	if grandParentNodeIndex != NullNode {
-		grandParentNode := nodes[grandParentNodeIndex]
+		grandParentNode := a.nodes[grandParentNodeIndex]
 		if grandParentNode.leftNodeIndex == parentNodeIndex {
 			grandParentNode.leftNodeIndex = siblingNodeIndex
 		} else {
@@ -639,30 +630,114 @@ func (a *Tree) updateLeaf(leafNodeIndex uint32, newAABB *AABB) {
 	a.insertLeaf(leafNodeIndex)
 }
 
-// expandUpwards propagates AABB expansion upward after an insertion, stopping as soon as an ancestor already encloses leafAABB.
 func (a *Tree) expandUpwards(treeNodeIndex uint32, leafAABB *AABB) {
-	nodes := a.nodes
 	for treeNodeIndex != NullNode {
-		treeNode := nodes[treeNodeIndex]
+		treeNode := a.nodes[treeNodeIndex]
 		if treeNode.aabb.Contains(leafAABB) {
 			break
 		}
-		leftNode := nodes[treeNode.leftNodeIndex]
-		rightNode := nodes[treeNode.rightNodeIndex]
+		leftNode := a.nodes[treeNode.leftNodeIndex]
+		rightNode := a.nodes[treeNode.rightNodeIndex]
 		treeNode.aabb.MergeInPlace(leftNode.aabb, rightNode.aabb)
+		a.rotateSAH(treeNodeIndex)
 		treeNodeIndex = treeNode.parentNodeIndex
 	}
 }
 
-// fixUpwardsTree recalculates the bounding volumes of nodes moving upwards in the Tree from a given node index.
 func (a *Tree) fixUpwardsTree(treeNodeIndex uint32) {
-	nodes := a.nodes
 	for treeNodeIndex != NullNode {
-		treeNode := nodes[treeNodeIndex]
-		leftNode := nodes[treeNode.leftNodeIndex]
-		rightNode := nodes[treeNode.rightNodeIndex]
+		treeNode := a.nodes[treeNodeIndex]
+		leftNode := a.nodes[treeNode.leftNodeIndex]
+		rightNode := a.nodes[treeNode.rightNodeIndex]
 		treeNode.aabb.MergeInPlace(leftNode.aabb, rightNode.aabb)
+		a.rotateSAH(treeNodeIndex)
 		treeNodeIndex = treeNode.parentNodeIndex
+	}
+}
+
+// rotateSAH evaluates the four child-grandchild swaps under nodeIndex and applies the one
+// that strictly minimizes the child's surface area.
+func (a *Tree) rotateSAH(nodeIndex uint32) {
+	nodeA := a.nodes[nodeIndex]
+	if nodeA.IsLeaf() {
+		return
+	}
+
+	iB := nodeA.leftNodeIndex
+	iC := nodeA.rightNodeIndex
+	nodeB := a.nodes[iB]
+	nodeC := a.nodes[iC]
+
+	bestGain := 0.0
+	bestCase := 0
+
+	if !nodeC.IsLeaf() {
+		saC := nodeC.aabb.GetSurfaceArea()
+		nodeF := a.nodes[nodeC.leftNodeIndex]
+		nodeG := a.nodes[nodeC.rightNodeIndex]
+
+		if gain := saC - nodeB.aabb.GetSurfaceAreaMerged(nodeG.aabb); gain > bestGain {
+			bestGain = gain
+			bestCase = 1 // swap B <-> F
+		}
+		if gain := saC - nodeF.aabb.GetSurfaceAreaMerged(nodeB.aabb); gain > bestGain {
+			bestGain = gain
+			bestCase = 2 // swap B <-> G
+		}
+	}
+
+	if !nodeB.IsLeaf() {
+		saB := nodeB.aabb.GetSurfaceArea()
+		nodeD := a.nodes[nodeB.leftNodeIndex]
+		nodeE := a.nodes[nodeB.rightNodeIndex]
+
+		if gain := saB - nodeC.aabb.GetSurfaceAreaMerged(nodeE.aabb); gain > bestGain {
+			bestGain = gain
+			bestCase = 3 // swap C <-> D
+		}
+		if gain := saB - nodeD.aabb.GetSurfaceAreaMerged(nodeC.aabb); gain > bestGain {
+			bestGain = gain
+			bestCase = 4 // swap C <-> E
+		}
+	}
+
+	switch bestCase {
+	case 1:
+		iF := nodeC.leftNodeIndex
+		nodeF := a.nodes[iF]
+		nodeG := a.nodes[nodeC.rightNodeIndex]
+		nodeA.leftNodeIndex = iF
+		nodeF.parentNodeIndex = nodeIndex
+		nodeC.leftNodeIndex = iB
+		nodeB.parentNodeIndex = iC
+		nodeC.aabb.MergeInPlace(nodeB.aabb, nodeG.aabb)
+	case 2:
+		iG := nodeC.rightNodeIndex
+		nodeF := a.nodes[nodeC.leftNodeIndex]
+		nodeG := a.nodes[iG]
+		nodeA.leftNodeIndex = iG
+		nodeG.parentNodeIndex = nodeIndex
+		nodeC.rightNodeIndex = iB
+		nodeB.parentNodeIndex = iC
+		nodeC.aabb.MergeInPlace(nodeF.aabb, nodeB.aabb)
+	case 3:
+		iD := nodeB.leftNodeIndex
+		nodeD := a.nodes[iD]
+		nodeE := a.nodes[nodeB.rightNodeIndex]
+		nodeA.rightNodeIndex = iD
+		nodeD.parentNodeIndex = nodeIndex
+		nodeB.leftNodeIndex = iC
+		nodeC.parentNodeIndex = iB
+		nodeB.aabb.MergeInPlace(nodeC.aabb, nodeE.aabb)
+	case 4:
+		iE := nodeB.rightNodeIndex
+		nodeD := a.nodes[nodeB.leftNodeIndex]
+		nodeE := a.nodes[iE]
+		nodeA.rightNodeIndex = iE
+		nodeE.parentNodeIndex = nodeIndex
+		nodeB.rightNodeIndex = iC
+		nodeC.parentNodeIndex = iB
+		nodeB.aabb.MergeInPlace(nodeD.aabb, nodeC.aabb)
 	}
 }
 

@@ -195,17 +195,7 @@ func (v *MultiElement3D) IsPhysicsFree() bool {
 
 // QueryOverlaps finds element objects overlapping object and calls callback for each until it returns false.
 func (v *MultiElement3D) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
-	hit := false
-	v.elements.QueryOverlaps(object, func(obj aabb.IObject) bool {
-		hit = true
-		return callback(obj)
-	})
-	if !hit && v.minX <= v.maxX && v.elements.OwnerFaceCount() > 0 {
-		oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := object.GetAABB().GetMinMax()
-		if oMaxX >= v.minX && oMinX <= v.maxX && oMaxY >= v.minY && oMinY <= v.maxY && oMaxZ >= v.minZ && oMinZ <= v.maxZ {
-			callback(v.elements.OwnerFace(0))
-		}
-	}
+	v.elements.QueryOverlaps(object, callback)
 }
 
 // GetAABB returns the entity's axis-aligned bounding box.
@@ -514,8 +504,10 @@ func (v *MultiElement3D) PartSyncAttached() {
 		rcAx, rcAy, rcAz := rotA.RotatePoint(mcA.X, mcA.Y, mcA.Z)
 		origAX, origAY, origAZ := v.joints.GetOriginsA(i)
 
-		pSolver := pv.GetSolver()
-		pSolver.GetEntity().MoveCenterTo(cx+origAX+rcAx, cy+origAY+rcAy, cz+origAZ+rcAz)
+		pEnt := pv.GetSolver().GetEntity()
+		pEnt.MoveCenterTo(cx+origAX+rcAx, cy+origAY+rcAy, cz+origAZ+rcAz)
+		pEnt.SetV(0, 0, 0)
+		pEnt.StopAngular()
 		pv.UpdateAABB()
 	}
 }
@@ -604,6 +596,8 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 		pEnt := pv.GetSolver().GetEntity()
 		pEnt.MoveCenterTo(cx+relX, cy+relY, cz+relZ)
 		pEnt.SetRotationQuaternion(pqx, pqy, pqz, pqw)
+		pEnt.SetV(0, 0, 0)
+		pEnt.StopAngular()
 		pv.UpdateAABB()
 		entryMinX, entryMinY, entryMinZ, entryMaxX, entryMaxY, entryMaxZ := entry.GetMinMax()
 

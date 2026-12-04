@@ -14,7 +14,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
-	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
 // Elements manages per-part 3D entries, per-frame active volumes, and the living owner's Volume collider.
@@ -46,7 +45,7 @@ func NewElements(cfg *config.Thing, materials *materials.Materials, templates *v
 	v.volsB = make([]*volumes.Volume, numParts)
 
 	salt := uint64(rand.Intn(512))
-	restitution := math.Max(cfg.Restitution, 0.20)
+	restitution := cfg.Restitution
 	friction := math.Max(cfg.Friction, 0.55)
 	gForce := cfg.GForce
 	if gForce <= 0 {
@@ -62,9 +61,9 @@ func NewElements(cfg *config.Thing, materials *materials.Materials, templates *v
 		c.MultiElement3D = nil
 		entry := vertices_element_3d.NewElement3D(c, materials, templates)
 		entry.SetSalt(salt)
-		partMass := cfg.Mass
-		if i > 0 {
-			partMass = math.Max(cfg.Mass*0.25, 10.0)
+		partMass := cfg.Mass / float64(numParts)
+		if cfg.Mass > 0 && partMass < 1.0 {
+			partMass = 1.0
 		}
 		entry.CenterFrames(partMass, restitution, friction, gForce)
 		v.entries[i] = entry
@@ -84,16 +83,6 @@ func (v *Elements) Setup(thing ithing.IThing) error {
 // QueryOverlaps queries face overlaps against the owner's local-space bounding Volume.
 func (v *Elements) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
 	v.ownerVol.QueryOverlaps(object, callback)
-}
-
-// OwnerFace returns face i of the owner bounding Volume.
-func (v *Elements) OwnerFace(i int) *volumes.Face {
-	return v.ownerVol.GetFace(i)
-}
-
-// OwnerFaceCount returns the number of faces in the owner bounding Volume.
-func (v *Elements) OwnerFaceCount() int {
-	return v.ownerVol.GetFaceCount()
 }
 
 // Bind advances animation frames for entry i at tick and caches its active volumes and lerpT.
@@ -141,10 +130,9 @@ func (v *Elements) UpdateEntityBounds(minX, minY, minZ, maxX, maxY, maxZ float64
 	v011 := geometry.XYZ{X: minX, Y: maxY, Z: maxZ}
 
 	v.ownerVol.ClearFaces()
-	solidMat := textures.NewMaterial("owner_solid", nil, int(config.MaterialKindSolid))
 	addQuad := func(a, b, c, d geometry.XYZ) {
-		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, b, c}, solidMat))
-		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, c, d}, solidMat))
+		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, b, c}, nil))
+		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, c, d}, nil))
 	}
 	addQuad(v000, v010, v110, v100) // bottom
 	addQuad(v001, v101, v111, v011) // top

@@ -252,6 +252,15 @@ func (v *Element3D) Setup(thing ithing.IThing) error {
 	return nil
 }
 
+// SetupParts configures callbacks for spawning separated parts, handling releases, and registering ragdoll joints.
+func (v *Element3D) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+}
+
+// IsMultiPart reports whether the element consists of multiple parts.
+func (v *Element3D) IsMultiPart() bool {
+	return false
+}
+
 // GetSalt returns the salt value associated with the entry.
 func (v *Element3D) GetSalt() uint64 {
 	return v.salt
@@ -314,14 +323,18 @@ func (v *Element3D) GetThing() ithing.IThing {
 	return v.owner
 }
 
-// GetPartLen returns the number of child parts exposed by this part.
-func (v *Element3D) GetPartLen() int {
+// PartLen returns the number of child parts exposed by this part.
+func (v *Element3D) PartLen() int {
 	return 0
 }
 
-// GetPartAt returns the child part at idx, or nil because a Part has no nested parts.
-func (v *Element3D) GetPartAt(idx int) ithing.IThing {
+// PartAt returns the child part at idx, or nil because a Part has no nested parts.
+func (v *Element3D) PartAt(idx int) ithing.IThing {
 	return nil
+}
+
+// PartBind is a no-op for a standalone segment because it has no child joints to bind.
+func (v *Element3D) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
 }
 
 // SyncAttachedParts is a no-op for a standalone segment with no child parts.
@@ -999,4 +1012,9 @@ func (v *Element3D) IntersectRayFace(locOx, locOy, locOz, locDirX, locDirY, locD
 		return closest, false
 	})
 	return closest, hitFace, hit
+}
+
+// PartImpact applies an impact force in the specified direction components.
+func (v *Element3D) PartImpact(force, dirX, dirY, dirZ float64) {
+	return
 }

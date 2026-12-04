@@ -17,19 +17,10 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
-// PartSpawnFunc creates a thing for a separated part using its vertices and collision group.
-type PartSpawnFunc func(partVerts ithing.IVertices, collisionGroup uint64) ithing.IThing
-
-// PartReleaseFunc is called when a part is released.
-type PartReleaseFunc func(part ithing.IThing)
-
-// RagdollJointAddFunc handles registration of a ragdoll joint for a child thing, including detachment rules.
-type RagdollJointAddFunc func(joint *collisions.JointConstraint, childThing ithing.IThing, canDetach bool, breakThreshold float64)
-
 // IPartedVertices supports spawning, releasing, and jointing detachable vertex parts for composite bodies.
-type IPartedVertices interface {
-	SetupParts(spawnPart PartSpawnFunc, onRelease PartReleaseFunc, addJoint RagdollJointAddFunc)
-}
+//type IPartedVertices interface {
+//	SetupParts(spawnPart PartSpawnFunc, onRelease PartReleaseFunc, addJoint RagdollJointAddFunc)
+//}
 
 // MultiElement3D represents a 3D vertex-based physical entity with articulated parts, collision solving, and bounds tracking.
 type MultiElement3D struct {
@@ -46,8 +37,8 @@ type MultiElement3D struct {
 	partViews     []*Part
 	partThings    []ithing.IThing
 	partScratchQ  *aabb.Quaternion
-	onPartRelease PartReleaseFunc
-	onAddJoint    RagdollJointAddFunc
+	onPartRelease ithing.PartReleaseFunc
+	onAddJoint    ithing.JointAddFunc
 	minX          float64
 	minY          float64
 	minZ          float64
@@ -131,18 +122,21 @@ func (v *MultiElement3D) Setup(thing ithing.IThing) error {
 	return nil
 }
 
+// IsMultiPart reports whether the 3D element is composed of multiple parts.
+func (v *MultiElement3D) IsMultiPart() bool {
+	return true
+}
+
 // SetupParts registers part lifecycle callbacks, spawns part things, assigns their collision group, and recompiles.
-func (v *MultiElement3D) SetupParts(spawnPart PartSpawnFunc, onRelease PartReleaseFunc, addJoint RagdollJointAddFunc) {
-	v.onPartRelease = onRelease
-	v.onAddJoint = addJoint
+func (v *MultiElement3D) SetupParts(onSpawn ithing.PartSpawnFunc, onPartRelease ithing.PartReleaseFunc, onAddJoint ithing.JointAddFunc) {
+	v.onPartRelease = onPartRelease
+	v.onAddJoint = onAddJoint
 	numParts := len(v.partViews)
 	v.partThings = make([]ithing.IThing, numParts)
 	groupID := v.ent.GetId()
 	for i, pv := range v.partViews {
 		pv.groupID = groupID
-		if spawnPart != nil {
-			v.partThings[i] = spawnPart(pv, groupID)
-		}
+		v.partThings[i] = onSpawn(pv, groupID)
 	}
 	v.compiled = false
 	v.Compile(v.compiledTick)
@@ -152,15 +146,17 @@ func (v *MultiElement3D) GetRigidFaces() *volumes.Faces {
 	return nil
 }
 
-// GetPartLen returns the number of part things associated with the vertices.
-func (v *MultiElement3D) GetPartLen() int {
+// PartLen returns the number of parts in the multi-element 3D value.
+func (v *MultiElement3D) PartLen() int {
 	return len(v.partThings)
 }
 
-// GetPartAt returns the part thing at idx.
-// idx must be within the range of configured parts.
-func (v *MultiElement3D) GetPartAt(idx int) ithing.IThing {
+// PartAt returns the part thing at the specified index.
+func (v *MultiElement3D) PartAt(idx int) ithing.IThing {
 	return v.partThings[idx]
+}
+
+func (v *MultiElement3D) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
 }
 
 // GetSolver returns the collision solver associated with the MultiElement3D instance.
@@ -173,7 +169,7 @@ func (v *MultiElement3D) HasParent() bool {
 	return false
 }
 
-// GetOwner returns the owning thing associated with the MultiElement3D, if any.
+// GetThing returns the owning thing associated with the MultiElement3D, if any.
 func (v *MultiElement3D) GetThing() ithing.IThing {
 	return v.owner
 }
@@ -301,7 +297,7 @@ func (v *MultiElement3D) releaseSubtree(partIdx int, dirX, dirY, dirZ, fMag floa
 		}
 	}
 
-	if subtreeCount > 1 && v.onAddJoint != nil {
+	if subtreeCount > 1 {
 		for i := range numParts {
 			if !inSubtree[i] || i == partIdx {
 				continue
@@ -735,4 +731,9 @@ func (v *MultiElement3D) createConfigLinks(cfg *config.Model3D) ([]*articulated_
 // IntersectRay tests a ray against the element and returns the nearest hit distance, hit point, and hit status.
 func (v *MultiElement3D) IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) (float64, geometry.XYZ, bool) {
 	return 0, geometry.XYZ{}, false
+}
+
+// PartImpact applies an impact force in the specified direction components.
+func (v *MultiElement3D) PartImpact(force, dirX, dirY, dirZ float64) {
+	return
 }

@@ -7,7 +7,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/ithing"
 	"github.com/markel1974/godoom/mr_tech/model/materials"
-	"github.com/markel1974/godoom/mr_tech/model/vertices/vertices_multi_element_3d"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
@@ -90,12 +89,12 @@ func NewBase(things IThingHandler, cfg *config.Thing) *Base {
 }
 
 // NewBaseWithVertices creates a Base instance using a caller-supplied IVertices implementation.
-func NewBaseWithVertices(things IThingHandler, cfg *config.Thing, verts ithing.IVertices) *Base {
+func NewBaseWithVertices(things IThingHandler, cfg *config.Thing, vertices ithing.IVertices) *Base {
 	if cfg.Mass == 0 {
 		panic("mass is zero for thing:" + cfg.Id)
 	}
 	t := &Base{
-		IVertices:      verts,
+		IVertices:      vertices,
 		id:             cfg.Id,
 		angle:          cfg.Angle,
 		kind:           cfg.Kind,
@@ -120,24 +119,24 @@ func (t *Base) Prepare(thing ithing.IThing, location *volumes.Volume) error {
 	if err := t.IVertices.Setup(thing); err != nil {
 		return err
 	}
-	if pv, ok := t.IVertices.(vertices_multi_element_3d.IPartedVertices); ok {
-		pv.SetupParts(
-			func(partVerts ithing.IVertices, collisionGroup uint64) ithing.IThing {
-				pv3d := partVerts.(*vertices_multi_element_3d.Part)
-				return NewAttachedPart(t.things, thing, location, t.id+"_part", pv3d)
-			},
-			func(part ithing.IThing) {
-				t.things.StagePart(part)
-			},
-			func(joint *collisions.JointConstraint, childThing ithing.IThing, canDetach bool, breakThreshold float64) {
-				t.things.AddJoint(joint)
-				if canDetach {
-					if binder, ok := childThing.(*Detached); ok {
-						binder.BindJoint(joint, breakThreshold)
-					}
-				}
-			},
-		)
+
+	if thing.IsMultiPart() {
+		onSpawn := func(part ithing.IVertices, collisionGroup uint64) ithing.IThing {
+			return NewDetachable(t.things, thing, location, t.id+"_part", part)
+		}
+		onRelease := func(part ithing.IThing) {
+			t.things.StagePart(part)
+		}
+		onAddJoint := func(joint *collisions.JointConstraint, childThing ithing.IThing, canDetach bool, breakThreshold float64) {
+			t.things.AddJoint(joint)
+			if canDetach {
+				childThing.PartBind(joint, breakThreshold)
+				//if binder, ok := childThing.(*Detachable); ok {
+				//	binder.BindJoint(joint, breakThreshold)
+				//}
+			}
+		}
+		thing.SetupParts(onSpawn, onRelease, onAddJoint)
 	}
 	t.solver = t.IVertices.GetSolver()
 	t.ent = t.solver.GetEntity()

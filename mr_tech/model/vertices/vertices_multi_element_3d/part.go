@@ -50,6 +50,15 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	return nil
 }
 
+// SetupParts is a no-op for a standalone segment with no child parts to spawn, release, or join.
+func (v *Part) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+}
+
+// IsMultiPart reports whether this standalone part is a multipart aggregate.
+func (v *Part) IsMultiPart() bool {
+	return false
+}
+
 // HasParent reports whether this part is associated with a parent owner.
 func (v *Part) HasParent() bool {
 	return true
@@ -127,14 +136,26 @@ func (v *Part) GetSolver() *collisions.Solver {
 	return v.solver
 }
 
-// GetPartLen returns the number of child parts exposed by this part.
-func (v *Part) GetPartLen() int {
+// PartLen returns the number of child parts exposed by this part.
+func (v *Part) PartLen() int {
 	return 0
 }
 
-// GetPartAt returns the child part at idx, or nil because a Part has no nested parts.
-func (v *Part) GetPartAt(idx int) ithing.IThing {
+// PartAt returns the child part at idx, or nil because a Part has no nested parts.
+func (v *Part) PartAt(idx int) ithing.IThing {
 	return nil
+}
+
+// PartBind is a no-op for a standalone segment because it has no child joints to bind.
+func (v *Part) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
+}
+
+// PartImpact forwards an emerging impact event on this attached segment to its owning model's joint chain.
+func (v *Part) PartImpact(force, dirX, dirY, dirZ float64) {
+	if v.physicsFree {
+		return
+	}
+	v.parent.HandlePartImpact(v.partIdx, force, dirX, dirY, dirZ)
 }
 
 // SyncAttachedParts is a no-op for a standalone segment with no child parts.
@@ -174,14 +195,6 @@ func (v *Part) GetHash() uint64 {
 // SetAction delegates action selection on this entry.
 func (v *Part) SetAction(idx int) {
 	v.entry.SetAction(idx)
-}
-
-// HandleImpactEvent forwards an emerging impact event on this attached segment to its owning model's joint chain.
-func (v *Part) HandleImpactEvent(force, dirX, dirY, dirZ float64) {
-	if v.physicsFree {
-		return
-	}
-	v.parent.HandlePartImpact(v.partIdx, force, dirX, dirY, dirZ)
 }
 
 // SetRagdollMode is handled at the owning MultiElement3D level.

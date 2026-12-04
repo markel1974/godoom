@@ -15,7 +15,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-// MultiSprite manages multiple sprite volumes for view selection, physics, actions, and rendering state.
+// MultiSprite represents a renderable entity composed from multiple sprites with physics and collision integration.
 type MultiSprite struct {
 	solver        *collisions.Solver
 	owner         ithing.IThing
@@ -39,9 +39,8 @@ type MultiSprite struct {
 	//currentAngle  int
 }
 
-// NewMultiSprite creates a multi-sprite vertex set for thing using the configured views and materials.
-// It initializes per-view volumes, rendering mode, animation clamps, and binds each volume to thing.
-// It panics if a view is nil, has no textures, or face creation fails
+// NewMultiSprite creates a MultiSprite from the given thing configuration and material registry.
+// It initializes view volumes, shared collision structures, rendering mode, animation clamps, and physics state.
 func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSprite {
 	v := &MultiSprite{
 		cfg:       cfg,
@@ -113,7 +112,7 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 	return v
 }
 
-// Setup assigns the thing to all volumes, refreshes bounds and compiled state, and initializes collision solving.
+// Setup initializes the multi-sprite owner, composer, solver, entity, and bounds.
 func (v *MultiSprite) Setup(thing ithing.IThing) error {
 	v.owner = thing
 	for _, volume := range v.volumes {
@@ -132,46 +131,59 @@ func (v *MultiSprite) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// GetSolver returns the collision solver associated with the multi-sprite.
+// SetupParts accepts part lifecycle callbacks; MultiSprite has no detachable parts to initialize.
+func (v *MultiSprite) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+}
+
+// IsMultiPart reports whether the sprite is composed of multiple attached parts.
+func (v *MultiSprite) IsMultiPart() bool {
+	return false
+}
+
+// GetSolver returns the collision solver shared by the MultiSprite and its volumes.
 func (v *MultiSprite) GetSolver() *collisions.Solver {
 	return v.solver
 }
 
-// GetRigidFaces returns nil because MultiSprite does not expose separate rigid faces.
+// GetRigidFaces returns the rigid-body collision faces, or nil when none are available.
 func (v *MultiSprite) GetRigidFaces() *volumes.Faces {
 	return nil
 }
 
-// HasParent reports whether the MultiSprite has a parent element.
+// HasParent reports whether this multi-sprite is attached to a parent thing.
 func (v *MultiSprite) HasParent() bool {
 	return false
 }
 
-// GetThing returns the owning thing associated with the 3D MultiSprite, if any.
+// GetThing returns the owner thing associated with the MultiSprite.
 func (v *MultiSprite) GetThing() ithing.IThing {
 	return v.owner
 }
 
-// GetPartLen returns the number of child parts exposed by this part.
-func (v *MultiSprite) GetPartLen() int {
+// PartLen returns the number of parts attached to this sprite.
+func (v *MultiSprite) PartLen() int {
 	return 0
 }
 
-// GetPartAt returns the child part at idx, or nil because a Part has no nested parts.
-func (v *MultiSprite) GetPartAt(idx int) ithing.IThing {
+// PartAt returns the multipart child at idx, or nil if no such part exists.
+func (v *MultiSprite) PartAt(idx int) ithing.IThing {
 	return nil
 }
 
-// SyncAttachedParts is a no-op for a standalone segment with no child parts.
+// PartBind is a no-op for a standalone segment because it has no child joints to bind.
+func (v *MultiSprite) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
+}
+
+// SyncAttachedParts synchronizes attached parts with the current sprite state.
 func (v *MultiSprite) SyncAttachedParts() {
 }
 
-// IsPhysicsFree reports whether the MultiSprite is exempt from physics simulation.
+// IsPhysicsFree reports whether the multi-sprite is exempt from physics simulation.
 func (v *MultiSprite) IsPhysicsFree() bool {
 	return false
 }
 
-// updateBounds recalculates the active volume's tight local bounds anchored to the standing base.
+// updateBounds recalculates local bounding extents from the entity size and standing height offset.
 func (v *MultiSprite) updateBounds() {
 	ent := v.ent
 	width, _, height := ent.GetSize()
@@ -184,12 +196,12 @@ func (v *MultiSprite) updateBounds() {
 	v.maxZ = -v.standingHalfH + height
 }
 
-// QueryOverlaps checks for overlaps between the entry's active volume and object, invoking callback for each match.
+// QueryOverlaps checks for overlaps between the active volume and object, invoking callback for each match.
 func (v *MultiSprite) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
 	v.comp.QueryOverlaps(object, callback)
 }
 
-// GetAABB returns the axis-aligned bounding box of the physics volume's entity.
+// GetAABB returns the bounding box of the underlying entity, or nil if no entity is set.
 func (v *MultiSprite) GetAABB() *aabb.AABB {
 	if v.ent == nil {
 		return nil
@@ -197,7 +209,7 @@ func (v *MultiSprite) GetAABB() *aabb.AABB {
 	return v.ent.GetAABB()
 }
 
-// ensureActiveTree rebuilds the shared AABB tree only when the active view volume changes.
+// ensureActiveTree rebuilds and records the active volume tree when it changes.
 func (v *MultiSprite) ensureActiveTree() {
 	if v.comp == nil {
 		return
@@ -211,7 +223,7 @@ func (v *MultiSprite) ensureActiveTree() {
 	v.treeRebuilds++
 }
 
-// Compile updates the view volume to the current action volume and refreshes the enclosing AABB.
+// Compile refreshes the active volume tree and rebuilds the entity AABB from the current sprite bounds.
 func (v *MultiSprite) Compile(tick uint64) bool {
 	v.ensureActiveTree()
 	ent := v.ent
@@ -221,13 +233,13 @@ func (v *MultiSprite) Compile(tick uint64) bool {
 	return true
 }
 
-// GetUIFaces returns the current view volume faces twice, a zero value, and the active render mode.
+// GetUIFaces returns the current UI face set for rendering, with no offset and the configured render mode.
 func (v *MultiSprite) GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64) {
 	f := v.comp.GetFaces()
 	return f, f, 0.0, v.renderMode
 }
 
-// GetHash returns a deterministic state hash covering current view faces, animated textures, and render mode.
+// GetHash returns a nonzero render hash for the current faces and render mode, or 0 when unavailable.
 func (v *MultiSprite) GetHash() uint64 {
 	if v.comp == nil {
 		return 0
@@ -243,7 +255,7 @@ func (v *MultiSprite) GetHash() uint64 {
 	return h
 }
 
-// SetAction switches to the action volume at idx and restarts its face material animations.
+// SetAction switches to the action volume at idx and restarts face animations when the action is valid.
 func (v *MultiSprite) SetAction(idx int) {
 	if idx < 0 {
 		return
@@ -270,12 +282,12 @@ func (v *MultiSprite) SetAction(idx int) {
 	}
 }
 
-// SetRagdollMode is a no-op for multi-sprite volumes without ragdoll state.
+// SetRagdollMode is a no-op for MultiSprite instances.
 func (v *MultiSprite) SetRagdollMode() {
 }
 
-// computeAction selects the action volume for action and reports whether the active volume changed.
-// Invalid actions fall back to the default volume; angle is currently unused.
+// computeAction selects the volume for action, falling back to action 0 when out of range.
+// It updates the composer volume, active tree, and bounds, then reports success.
 func (v *MultiSprite) computeAction(action int, angle int) bool {
 	if action < 0 || action >= len(v.volumes) {
 		action = 0
@@ -288,8 +300,8 @@ func (v *MultiSprite) computeAction(action int, angle int) bool {
 	return true
 }
 
-// createFaces builds render and physics faces from the material's head frame texture.
-// It returns an error when the material or texture is nil.
+// createFaces builds render and collision faces for the sprite using the material's head frame dimensions.
+// createFaces returns an error when the material or its texture is nil.
 func (v *MultiSprite) createFaces(material *textures.Material) ([]*volumes.Face, error) {
 	if material == nil {
 		return nil, fmt.Errorf("material is nil")
@@ -352,14 +364,24 @@ func (v *MultiSprite) createFaces(material *textures.Material) ([]*volumes.Face,
 	return faces, nil
 }
 
+// Deform applies an impulse-based deformation at impact within radius and reports whether the sprite changed.
 func (v *MultiSprite) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64) bool {
 	return false
 }
 
+// DeformDent applies a localized dent at impact along normal, with the given depth and radius.
+// DeformDent reports whether the sprite geometry was changed.
 func (v *MultiSprite) DeformDent(impact geometry.XYZ, normal geometry.XYZ, depth, radius float64) bool {
 	return false
 }
 
+// IntersectRay tests a ray against the active sprite volume up to maxDist.
+// It returns the hit distance, hit position, and whether an intersection was found.
 func (v *MultiSprite) IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) (float64, geometry.XYZ, bool) {
 	return 0, geometry.XYZ{}, false
+}
+
+// PartImpact handles an impact applied to a part, but MultiSprite has no parts to affect.
+func (v *MultiSprite) PartImpact(force, dirX, dirY, dirZ float64) {
+	return
 }

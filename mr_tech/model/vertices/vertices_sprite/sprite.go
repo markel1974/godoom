@@ -119,6 +119,15 @@ func (v *Sprite) Setup(thing ithing.IThing) error {
 	return nil
 }
 
+// SetupParts is a no-op because Sprite does not expose detachable child parts.
+func (v *Sprite) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+}
+
+// IsMultiPart reports whether the sprite is composed of multiple parts; sprites are single-part.
+func (v *Sprite) IsMultiPart() bool {
+	return false
+}
+
 // GetSolver returns the collision solver associated with the vertices sprite.
 func (v *Sprite) GetSolver() *collisions.Solver {
 	return v.solver
@@ -180,14 +189,23 @@ func (v *Sprite) GetThing() ithing.IThing {
 	return v.owner
 }
 
-// GetPartLen returns the number of child parts exposed by this part.
-func (v *Sprite) GetPartLen() int {
+// PartLen returns the number of child parts exposed by this part.
+func (v *Sprite) PartLen() int {
 	return 0
 }
 
-// GetPartAt returns the child part at idx, or nil because a Part has no nested parts.
-func (v *Sprite) GetPartAt(idx int) ithing.IThing {
+// PartAt returns the child part at idx, or nil because a Part has no nested parts.
+func (v *Sprite) PartAt(idx int) ithing.IThing {
 	return nil
+}
+
+// PartImpact handles an impact applied to a part, but MultiSprite has no parts to affect.
+func (v *Sprite) PartImpact(force, dirX, dirY, dirZ float64) {
+	return
+}
+
+// PartBind is a no-op for a standalone segment because it has no child joints to bind.
+func (v *Sprite) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
 }
 
 // SyncAttachedParts is a no-op for a standalone segment with no child parts.

@@ -546,10 +546,10 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 			s := th.coordinator.RunningAt(rIdx)
 			obj := s.GetCage().GetObject()
 			thing := obj.(ithing.IThing)
-			if parts := thing.GetPartLen(); parts > 0 {
+			if parts := thing.PartLen(); parts > 0 {
 				thing.SyncAttachedParts()
 				for x := 0; x < parts; x++ {
-					p := thing.GetPartAt(x)
+					p := thing.PartAt(x)
 					if p.HasParent() {
 						if !p.IsPhysicsFree() {
 							th.tree.UpdateObject(p)
@@ -572,7 +572,7 @@ func (th *Things) AddStaticThing(ent ithing.IThing) {
 // addThing registers a thing, indexes it or its parts, grows internal buffers as needed, and starts its loop.
 func (th *Things) addThing(thing ithing.IThing) {
 	th.entities[thing.GetEntity().GetId()] = thing
-	parts := thing.GetPartLen()
+	parts := thing.PartLen()
 	needed := len(th.entities) + parts
 	if needed > cap(th.pending) {
 		newCap := needed * 4
@@ -583,7 +583,7 @@ func (th *Things) addThing(thing ithing.IThing) {
 	if parts > 0 {
 		thing.Compile(0)
 		for x := 0; x < parts; x++ {
-			p := thing.GetPartAt(x)
+			p := thing.PartAt(x)
 			th.entities[p.GetEntity().GetId()] = p
 			th.tree.InsertObject(p)
 		}
@@ -616,7 +616,7 @@ func (th *Things) removeThing(thing ithing.IThing) {
 			}
 		}
 	}
-	if thing.GetPartLen() == 0 {
+	if thing.PartLen() == 0 {
 		th.tree.RemoveObject(thing)
 	}
 	delete(th.entities, id)

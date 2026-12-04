@@ -112,13 +112,13 @@ func TestDetachedLimbAutonomousSixDoFRigidBodyPhysics(t *testing.T) {
 	th.Compute(0, 0, 0)
 
 	// Verify all 3 parts were injected into Things.tree from creation with 12 triangles each and owner reference.
-	partLen := enemy.GetPartLen()
+	partLen := enemy.PartLen()
 	if partLen != 3 {
 		t.Fatalf("expected 3 segment IThings injected into Things.tree, got %d", partLen)
 	}
 	treeParts := make([]ithing.IThing, partLen)
 	for idx := 0; idx < partLen; idx++ {
-		p := enemy.GetPartAt(idx)
+		p := enemy.PartAt(idx)
 		treeParts[idx] = p
 		sub := p.(vertices.ISubPart)
 		if sub.GetOwner() == nil || !sub.GetOwner().IsEqual(enemy) {
@@ -144,7 +144,7 @@ func TestDetachedLimbAutonomousSixDoFRigidBodyPhysics(t *testing.T) {
 	}
 
 	// Verify QueryRay in Things.tree hits the head part directly above the upper torso seam.
-	headPart := treeParts[2].(*things.Detached)
+	headPart := treeParts[2].(*things.Detachable)
 	hx, hy, hz := headPart.GetEntity().GetCenter()
 	var rayHit ithing.IThing
 	th.QueryRay(hx-100, hy, hz+4, 1, 0, 0, 500, func(object aabb.IObject, dist float64) (float64, bool) {
@@ -261,14 +261,14 @@ func TestMultiBodyRagdollPGSSimulationAndJointBreak(t *testing.T) {
 		t.Fatalf("expected owner locomotion collider to deactivate when tree segments switch to ragdoll")
 	}
 
-	partLenRagdoll := enemy.GetPartLen()
+	partLenRagdoll := enemy.PartLen()
 	if partLenRagdoll != 3 {
 		t.Fatalf("expected 3 ragdoll segment parts (lower + upper + head), got %d", partLenRagdoll)
 	}
-	parts := make([]*things.Detached, partLenRagdoll)
+	parts := make([]*things.Detachable, partLenRagdoll)
 	groupID := enemy.GetEntity().GetId()
 	for i := 0; i < partLenRagdoll; i++ {
-		d := enemy.GetPartAt(i).(*things.Detached)
+		d := enemy.PartAt(i).(*things.Detachable)
 		parts[i] = d
 		if !d.IsPhysicsFree() {
 			t.Fatalf("expected ragdoll part %d to switch to autonomous 6-DoF physics", i)

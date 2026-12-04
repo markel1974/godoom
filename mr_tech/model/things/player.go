@@ -523,7 +523,7 @@ func (pr *Player) getEyeHeight(ent *rigid_body.Entity) float64 {
 	if pr.ducking {
 		return ent.GetDepth() * 0.25
 	}
-	return ent.GetDepth() * 0.80
+	return ent.GetDepth() * 0.95
 }
 
 // aimDirTo returns the normalized direction from origin to target, or the player's forward aim if too close.

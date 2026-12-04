@@ -31,11 +31,7 @@ func NewPart(parent *MultiElement3D, entry *vertices_element_3d.Element3D, partI
 		solver:  entry.GetSolver(),
 		groupID: collisionGroup,
 	}
-	ent := v.solver.GetEntity()
-	ent.SetKeepUpright(false)
-	ent.SetKinematic(true)
-	v.solver.SetMaxStep(0.0)
-	v.solver.SetCollisionGroup(v.groupID)
+
 	return v
 }
 
@@ -45,6 +41,12 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	if err := v.entry.Setup(v.thing); err != nil {
 		return err
 	}
+	v.solver = v.entry.GetSolver()
+	ent := v.solver.GetEntity()
+	ent.SetKeepUpright(false)
+	ent.SetKinematic(true)
+	v.solver.SetMaxStep(0.0)
+	v.solver.SetCollisionGroup(v.groupID)
 	return nil
 }
 
@@ -123,6 +125,20 @@ func (v *Part) Translate(dx, dy, dz float64) {
 // GetSolver returns this segment's dedicated collision solver.
 func (v *Part) GetSolver() *collisions.Solver {
 	return v.solver
+}
+
+// GetPartLen returns the number of child parts exposed by this part.
+func (v *Part) GetPartLen() int {
+	return 0
+}
+
+// GetPartAt returns the child part at idx, or nil because a Part has no nested parts.
+func (v *Part) GetPartAt(idx int) ithing.IThing {
+	return nil
+}
+
+// SyncAttachedParts is a no-op for a standalone segment with no child parts.
+func (v *Part) SyncAttachedParts() {
 }
 
 // QueryOverlaps queries face overlaps against the segment's current centered collision volume.

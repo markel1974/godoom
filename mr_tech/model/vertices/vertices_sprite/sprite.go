@@ -175,9 +175,23 @@ func (v *Sprite) HasParent() bool {
 	return false
 }
 
-// GetOwner returns the owning thing associated with the Sprite, if any.
+// GetThing returns the owning thing associated with the Sprite, if any.
 func (v *Sprite) GetThing() ithing.IThing {
 	return v.owner
+}
+
+// GetPartLen returns the number of child parts exposed by this part.
+func (v *Sprite) GetPartLen() int {
+	return 0
+}
+
+// GetPartAt returns the child part at idx, or nil because a Part has no nested parts.
+func (v *Sprite) GetPartAt(idx int) ithing.IThing {
+	return nil
+}
+
+// SyncAttachedParts is a no-op for a standalone segment with no child parts.
+func (v *Sprite) SyncAttachedParts() {
 }
 
 // IsPhysicsFree reports whether the Sprite is exempt from physics simulation.

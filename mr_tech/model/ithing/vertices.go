@@ -7,15 +7,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 )
 
-// IPartOwner is implemented by articulated owners whose sub-parts live as independent nodes in Things.tree.
-type IPartOwner interface {
-	GetPartLen() int
-
-	GetPartAt(idx int) IThing
-
-	SyncAttachedParts()
-}
-
 // IVertices represents the interface for handling vertices, including retrieval, transformations, and related operations.
 type IVertices interface {
 	Setup(thing IThing) error
@@ -24,19 +15,25 @@ type IVertices interface {
 
 	GetHash() uint64
 
-	GetThing() IThing
-
 	GetAABB() *aabb.AABB
 
 	GetSolver() *collisions.Solver
 
-	GetRigidFaces() *volumes.Faces
+	GetThing() IThing
 
-	GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64)
+	GetPartLen() int
+
+	GetPartAt(idx int) IThing
+
+	SyncAttachedParts()
 
 	HasParent() bool
 
 	IsPhysicsFree() bool
+
+	GetRigidFaces() *volumes.Faces
+
+	GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64)
 
 	QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool)
 

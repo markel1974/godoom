@@ -284,35 +284,12 @@ func (t *Base) GetSolverIndex() int {
 	return t.solver.GetSolverIndex()
 }
 
-// GetPartLen returns the number of parts from the vertex owner, or 0 if parts are unsupported.
-func (t *Base) GetPartLen() int {
-	if owner, ok := t.IVertices.(ithing.IPartOwner); ok {
-		return owner.GetPartLen()
-	}
-	return 0
-}
-
-// GetPartAt returns the part at the given index, or nil if no part owner is available.
-func (t *Base) GetPartAt(idx int) ithing.IThing {
-	if owner, ok := t.IVertices.(ithing.IPartOwner); ok {
-		return owner.GetPartAt(idx)
-	}
-	return nil
-}
-
-// SyncAttachedParts synchronizes all still-attached segment poses and tree bounds after owner locomotion.
-func (t *Base) SyncAttachedParts() {
-	if owner, ok := t.IVertices.(ithing.IPartOwner); ok {
-		owner.SyncAttachedParts()
-	}
-}
-
 // GetSolver returns the collisions.Solver managing this thing's physics simulation.
 func (t *Base) GetSolver() *collisions.Solver {
 	return t.solver
 }
 
-// Deformable reports whether the base can be deformed.
+// IsDeformable reports whether the base can be deformed.
 func (t *Base) IsDeformable() bool {
 	return t.deformable
 }

@@ -545,21 +545,19 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 		for rIdx := 0; rIdx < runningLen; rIdx++ {
 			s := th.coordinator.RunningAt(rIdx)
 			obj := s.GetCage().GetObject()
-			if owner, ok := obj.(ithing.IPartOwner); ok {
-				parts := owner.GetPartLen()
-				if parts > 0 {
-					owner.SyncAttachedParts()
-					for x := 0; x < parts; x++ {
-						p := owner.GetPartAt(x)
-						if p.HasParent() {
-							if !p.IsPhysicsFree() {
-								th.tree.UpdateObject(p)
-							}
-							continue
+			thing := obj.(ithing.IThing)
+			if parts := thing.GetPartLen(); parts > 0 {
+				thing.SyncAttachedParts()
+				for x := 0; x < parts; x++ {
+					p := thing.GetPartAt(x)
+					if p.HasParent() {
+						if !p.IsPhysicsFree() {
+							th.tree.UpdateObject(p)
 						}
+						continue
 					}
-					continue
 				}
+				continue
 			}
 			th.tree.UpdateObject(obj)
 		}
@@ -572,13 +570,9 @@ func (th *Things) AddStaticThing(ent ithing.IThing) {
 }
 
 // addThing registers a thing, indexes it or its parts, grows internal buffers as needed, and starts its loop.
-func (th *Things) addThing(ent ithing.IThing) {
-	th.entities[ent.GetEntity().GetId()] = ent
-	var parts int
-	owner, ok := ent.(ithing.IPartOwner)
-	if ok {
-		parts = owner.GetPartLen()
-	}
+func (th *Things) addThing(thing ithing.IThing) {
+	th.entities[thing.GetEntity().GetId()] = thing
+	parts := thing.GetPartLen()
 	needed := len(th.entities) + parts
 	if needed > cap(th.pending) {
 		newCap := needed * 4
@@ -587,31 +581,31 @@ func (th *Things) addThing(ent ithing.IThing) {
 		th.coordinator.EnsureCapacity(newCap)
 	}
 	if parts > 0 {
-		ent.Compile(0)
+		thing.Compile(0)
 		for x := 0; x < parts; x++ {
-			p := owner.GetPartAt(x)
+			p := thing.GetPartAt(x)
 			th.entities[p.GetEntity().GetId()] = p
 			th.tree.InsertObject(p)
 		}
 	} else {
-		th.tree.InsertObject(ent)
+		th.tree.InsertObject(thing)
 	}
-	if door, dOk := ent.(*things.Door); dOk {
+	if door, dOk := thing.(*things.Door); dOk {
 		th.doors = append(th.doors, door)
 	}
-	ent.StartLoop()
+	thing.StartLoop()
 }
 
 // removeThing removes the given thing from the registry and, when it owns no parts, from the tree.
-func (th *Things) removeThing(ent ithing.IThing) {
-	if ent == nil {
+func (th *Things) removeThing(thing ithing.IThing) {
+	if thing == nil {
 		return
 	}
-	id := ent.GetEntity().GetId()
+	id := thing.GetEntity().GetId()
 	if _, ok := th.entities[id]; !ok {
 		return
 	}
-	if door, dOk := ent.(*things.Door); dOk {
+	if door, dOk := thing.(*things.Door); dOk {
 		for i, d := range th.doors {
 			if d == door {
 				last := len(th.doors) - 1
@@ -622,8 +616,8 @@ func (th *Things) removeThing(ent ithing.IThing) {
 			}
 		}
 	}
-	if owner, ok := ent.(ithing.IPartOwner); !ok || owner.GetPartLen() == 0 {
-		th.tree.RemoveObject(ent)
+	if thing.GetPartLen() == 0 {
+		th.tree.RemoveObject(thing)
 	}
 	delete(th.entities, id)
 }

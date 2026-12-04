@@ -44,7 +44,7 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	v.solver = v.entry.GetSolver()
 	ent := v.solver.GetEntity()
 	ent.SetKeepUpright(false)
-	ent.SetKinematic(false)
+	ent.SetKinematic(true)
 	v.solver.SetMaxStep(0.0)
 	v.solver.SetCollisionGroup(v.groupID)
 	v.solver.GetCage().SetApplied()

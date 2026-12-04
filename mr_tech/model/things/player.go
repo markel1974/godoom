@@ -330,6 +330,11 @@ func (pr *Player) GetVisualPosition() (float64, float64, float64) {
 	visualX += bobX * rightX
 	visualY += bobX * rightY
 	return visualX, visualY, visualZ
+	//const forwardFactor = 5
+	//fwdX, fwdY := angleCos, angleSin
+	//w, _, d := ent.GetSize()
+	//fwd := forwardFactor * math.Max(w, d)
+	//return visualX - fwd*fwdX, visualY - fwd*fwdY, visualZ
 }
 
 // GetLightIntensity retrieves the current light intensity value associated with the player.

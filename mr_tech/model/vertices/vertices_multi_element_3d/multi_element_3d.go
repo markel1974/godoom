@@ -674,15 +674,6 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 	if minX <= maxX {
 		v.minX, v.minY, v.minZ = minX, minY, minZ
 		v.maxX, v.maxY, v.maxZ = maxX, maxY, maxZ
-		newW, newH := maxX-minX, maxY-minY
-		oldW, oldH, oldD := ent.GetSize()
-		newD := oldD
-		if minZ < -1e-4 {
-			newD = -2.0 * minZ
-		}
-		if oldW > 0 && oldH > 0 && oldD > 0 && (math.Abs(newW-oldW) > 1e-4 || math.Abs(newH-oldH) > 1e-4 || math.Abs(newD-oldD) > 1e-4) {
-			ent.SetSize(newW, newH, newD)
-		}
 		ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)
 	}
 

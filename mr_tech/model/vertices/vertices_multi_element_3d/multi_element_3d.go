@@ -282,7 +282,7 @@ func (v *MultiElement3D) releaseSubtree(partIdx int, dirX, dirY, dirZ, fMag floa
 	numParts := len(v.partViews)
 	inSubtree := make([]bool, numParts)
 	eoLen := v.links.ExecutionOrderLen()
-	for eoIdx := 0; eoIdx < eoLen; eoIdx++ {
+	for eoIdx := range eoLen {
 		i := v.links.ExecutionOrderAt(eoIdx)
 		if i == partIdx {
 			inSubtree[i] = !v.partViews[i].IsPhysicsFree()
@@ -674,6 +674,20 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 	if minX <= maxX {
 		v.minX, v.minY, v.minZ = minX, minY, minZ
 		v.maxX, v.maxY, v.maxZ = maxX, maxY, maxZ
+		newW, newH := maxX-minX, maxY-minY
+		oldW, oldH, oldD := ent.GetSize()
+		newD := oldD
+		if minZ < -1e-4 {
+			newD = -2.0 * minZ
+		}
+		if oldW > 0 && oldH > 0 && oldD > 0 && (math.Abs(newW-oldW) > 0.5 || math.Abs(newH-oldH) > 0.5 || math.Abs(newD-oldD) > 0.5) {
+			botZ := cz - oldD*0.5
+			ent.SetSize(newW, newH, newD)
+			newCZ := botZ + newD*0.5
+			ent.MoveCenterTo(cx, cy, newCZ)
+			v.compiledCZ = newCZ
+			cz = newCZ
+		}
 		ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)
 	}
 

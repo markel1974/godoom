@@ -1,6 +1,7 @@
 package things
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/config"
@@ -123,7 +124,8 @@ func (t *Base) Prepare(thing ithing.IThing, location *volumes.Volume) error {
 		thing.PartPrepare()
 		for px := range thing.PartLen() {
 			part := thing.PartVerticesAt(px)
-			detachable := NewDetachable(t.things, thing, location, t.id+"_part", part)
+			partId := fmt.Sprintf("%s_part_%d", t.id, px)
+			detachable := NewDetachable(t.things, thing, location, partId, part)
 			thing.PartSetup(px, detachable)
 		}
 		thing.PartFinalize()

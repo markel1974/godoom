@@ -195,7 +195,17 @@ func (v *MultiElement3D) IsPhysicsFree() bool {
 
 // QueryOverlaps finds element objects overlapping object and calls callback for each until it returns false.
 func (v *MultiElement3D) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
-	v.elements.QueryOverlaps(object, callback)
+	hit := false
+	v.elements.QueryOverlaps(object, func(obj aabb.IObject) bool {
+		hit = true
+		return callback(obj)
+	})
+	if !hit && v.minX <= v.maxX && v.elements.OwnerFaceCount() > 0 {
+		oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := object.GetAABB().GetMinMax()
+		if oMaxX >= v.minX && oMinX <= v.maxX && oMaxY >= v.minY && oMinY <= v.maxY && oMaxZ >= v.minZ && oMinZ <= v.maxZ {
+			callback(v.elements.OwnerFace(0))
+		}
+	}
 }
 
 // GetAABB returns the entity's axis-aligned bounding box.
@@ -489,6 +499,9 @@ func (v *MultiElement3D) PartSyncAttached() {
 		return
 	}
 	v.compiledCX, v.compiledCY, v.compiledCZ = cx, cy, cz
+	if v.minX <= v.maxX {
+		v.ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)
+	}
 	numParts := len(v.partViews)
 	for i := range numParts {
 		pv := v.partViews[i]
@@ -529,6 +542,9 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 	v.compiledTick = tick
 	v.compiledQX, v.compiledQY, v.compiledQZ, v.compiledQW = qx, qy, qz, qw
 	v.compiledCX, v.compiledCY, v.compiledCZ = cx, cy, cz
+	if v.minX <= v.maxX {
+		v.ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)
+	}
 
 	minX, minY, minZ := math.MaxFloat64, math.MaxFloat64, math.MaxFloat64
 	maxX, maxY, maxZ := -math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64

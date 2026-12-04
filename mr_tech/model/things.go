@@ -142,6 +142,14 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 		if lThing == rThing {
 			return false
 		}
+		if rThing.HasParent() && !rThing.IsPhysicsFree() && lThing.GetKind() != config.ThingThrowableDef {
+			if owner := rThing.GetThing(); owner != nil {
+				rThing = owner
+			}
+		}
+		if lThing == rThing {
+			return false
+		}
 		rCage := rThing.GetSolver().GetCage()
 		if lGroup := lCage.GetCollisionGroup(); lGroup != 0 && lGroup == rCage.GetCollisionGroup() {
 			return false

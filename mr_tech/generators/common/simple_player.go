@@ -37,6 +37,7 @@ func (e *Player) OnBind(self config.IThingConfig) {
 
 // OnCollision handles collision events between the player and another object, identified by their configurations.
 func (e *Player) OnCollision(other config.IThingConfig, impactEnergy float64) {
+	fmt.Println("Player OnCollision!!!!", other.GetId(), impactEnergy)
 	//otherId := "UNKNOWN"
 	//if other != nil {
 	//	otherId = other.GetId()
@@ -53,7 +54,7 @@ func (e *Player) OnCollision(other config.IThingConfig, impactEnergy float64) {
 
 // OnImpact handles an impact event with another entity, including force, distance, and direction details.
 func (e *Player) OnImpact(other config.IThingConfig, id string, force, closestDist, dirX, dirY, dirZ float64) {
-	fmt.Println("Player IMPACT!!!!")
+	fmt.Println("Player IMPACT!!!!", id, force, closestDist, dirX, dirY, dirZ)
 }
 
 func (e *Player) GetState() config.EnemyState {

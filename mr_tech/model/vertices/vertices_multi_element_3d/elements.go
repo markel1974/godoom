@@ -14,6 +14,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
+	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
 // Elements manages per-part 3D entries, per-frame active volumes, and the living owner's Volume collider.
@@ -85,6 +86,16 @@ func (v *Elements) QueryOverlaps(object aabb.IObject, callback func(object aabb.
 	v.ownerVol.QueryOverlaps(object, callback)
 }
 
+// OwnerFace returns face i of the owner bounding Volume.
+func (v *Elements) OwnerFace(i int) *volumes.Face {
+	return v.ownerVol.GetFace(i)
+}
+
+// OwnerFaceCount returns the number of faces in the owner bounding Volume.
+func (v *Elements) OwnerFaceCount() int {
+	return v.ownerVol.GetFaceCount()
+}
+
 // Bind advances animation frames for entry i at tick and caches its active volumes and lerpT.
 func (v *Elements) Bind(i int, tick uint64) {
 	element := v.entries[i]
@@ -130,9 +141,10 @@ func (v *Elements) UpdateEntityBounds(minX, minY, minZ, maxX, maxY, maxZ float64
 	v011 := geometry.XYZ{X: minX, Y: maxY, Z: maxZ}
 
 	v.ownerVol.ClearFaces()
+	solidMat := textures.NewMaterial("owner_solid", nil, int(config.MaterialKindSolid))
 	addQuad := func(a, b, c, d geometry.XYZ) {
-		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, b, c}, nil))
-		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, c, d}, nil))
+		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, b, c}, solidMat))
+		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, c, d}, solidMat))
 	}
 	addQuad(v000, v010, v110, v100) // bottom
 	addQuad(v001, v101, v111, v011) // top

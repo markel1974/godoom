@@ -11,17 +11,17 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-type edgeFaceRef struct {
+type EdgeFaceRef struct {
 	faceIdx int32
 	edgeIdx uint8
 }
 
-type edgeAdjacency struct {
-	refs  [2]edgeFaceRef
+type EdgeAdjacency struct {
+	refs  [2]EdgeFaceRef
 	count uint8
 }
 
-type adjFace struct {
+type AdjFace struct {
 	idx int32
 	nx  float64
 	ny  float64
@@ -29,18 +29,6 @@ type adjFace struct {
 	ax  float64
 	ay  float64
 	az  float64
-}
-
-type smoothVertKey struct {
-	x, y, z int64
-}
-
-func makeSmoothVertKey(p geometry.XYZ32) smoothVertKey {
-	return smoothVertKey{
-		x: int64(math.Round(float64(p.X) * 100.0)),
-		y: int64(math.Round(float64(p.Y) * 100.0)),
-		z: int64(math.Round(float64(p.Z) * 100.0)),
-	}
 }
 
 // Faces stores a collection of Face values and accumulated geometric properties.
@@ -57,10 +45,10 @@ type Faces struct {
 
 	midpoints         map[EdgeKey]geometry.XYZ32
 	displacements     map[VertexKey]geometry.XYZ32
-	edgeAdj           map[EdgeKey]edgeAdjacency
-	smoothHead        map[smoothVertKey]int32
+	edgeAdj           map[EdgeKey]EdgeAdjacency
+	smoothHead        map[SmoothVertKey]int32
 	smoothNext        []int32
-	adjFaceData       []adjFace
+	adjFaceData       []AdjFace
 	nextFaces         []*Face
 	discarded         []*Face
 	hasTesselation    bool
@@ -123,8 +111,8 @@ func (f *Faces) TessellateInit() {
 	}
 	f.midpoints = make(map[EdgeKey]geometry.XYZ32, 128)
 	f.displacements = make(map[VertexKey]geometry.XYZ32, 128)
-	f.edgeAdj = make(map[EdgeKey]edgeAdjacency, max(f.count*2, 128))
-	f.smoothHead = make(map[smoothVertKey]int32, max(f.count*2, 128))
+	f.edgeAdj = make(map[EdgeKey]EdgeAdjacency, max(f.count*2, 128))
+	f.smoothHead = make(map[SmoothVertKey]int32, max(f.count*2, 128))
 	f.nextFaces = make([]*Face, 0, f.count)
 	f.hasTesselation = true
 }
@@ -684,12 +672,12 @@ func (f *Faces) computeVertexNormalsAndTangents(cosCrease float64) {
 	}
 
 	neededLinks := f.count * 3
-	var smoothHead map[smoothVertKey]int32
+	var smoothHead map[SmoothVertKey]int32
 	var smoothNext []int32
-	var faceData []adjFace
+	var faceData []AdjFace
 	if f.hasTesselation {
 		if f.smoothHead == nil {
-			f.smoothHead = make(map[smoothVertKey]int32, f.count*2)
+			f.smoothHead = make(map[SmoothVertKey]int32, f.count*2)
 		} else {
 			clear(f.smoothHead)
 		}
@@ -697,15 +685,15 @@ func (f *Faces) computeVertexNormalsAndTangents(cosCrease float64) {
 			f.smoothNext = make([]int32, neededLinks)
 		}
 		if cap(f.adjFaceData) < f.count {
-			f.adjFaceData = make([]adjFace, f.count)
+			f.adjFaceData = make([]AdjFace, f.count)
 		}
 		smoothHead = f.smoothHead
 		smoothNext = f.smoothNext[:neededLinks]
 		faceData = f.adjFaceData[:f.count]
 	} else {
-		smoothHead = make(map[smoothVertKey]int32, f.count*2)
+		smoothHead = make(map[SmoothVertKey]int32, f.count*2)
 		smoothNext = make([]int32, neededLinks)
-		faceData = make([]adjFace, f.count)
+		faceData = make([]AdjFace, f.count)
 	}
 
 	for i := 0; i < f.count; i++ {
@@ -721,13 +709,13 @@ func (f *Faces) computeVertexNormalsAndTangents(cosCrease float64) {
 		ax := e1y*e2z - e1z*e2y
 		ay := e1z*e2x - e1x*e2z
 		az := e1x*e2y - e1y*e2x
-		faceData[i] = adjFace{
+		faceData[i] = AdjFace{
 			idx: int32(i),
 			nx:  float64(fc.n.X), ny: float64(fc.n.Y), nz: float64(fc.n.Z),
 			ax: ax, ay: ay, az: az,
 		}
 		for k := range 3 {
-			key := makeSmoothVertKey(fc.tri.Points[k])
+			key := MakeSmoothVertKey(fc.tri.Points[k])
 			slot := i*3 + k
 			smoothNext[slot] = smoothHead[key]
 			smoothHead[key] = int32(slot + 1)
@@ -749,7 +737,7 @@ func (f *Faces) computeVertexNormalsAndTangents(cosCrease float64) {
 			continue
 		}
 		for k := range 3 {
-			key := makeSmoothVertKey(fc.tri.Points[k])
+			key := MakeSmoothVertKey(fc.tri.Points[k])
 			var sx, sy, sz float64
 			for cur := smoothHead[key]; cur > 0; cur = smoothNext[cur-1] {
 				ofd := faceData[(cur-1)/3]
@@ -808,16 +796,16 @@ func (f *Faces) computeActiveEdges() {
 	if f.count < 2 {
 		return
 	}
-	var edgeAdj map[EdgeKey]edgeAdjacency
+	var edgeAdj map[EdgeKey]EdgeAdjacency
 	if f.hasTesselation {
 		if f.edgeAdj == nil {
-			f.edgeAdj = make(map[EdgeKey]edgeAdjacency, f.count*2)
+			f.edgeAdj = make(map[EdgeKey]EdgeAdjacency, f.count*2)
 		} else {
 			clear(f.edgeAdj)
 		}
 		edgeAdj = f.edgeAdj
 	} else {
-		edgeAdj = make(map[EdgeKey]edgeAdjacency, f.count*2)
+		edgeAdj = make(map[EdgeKey]EdgeAdjacency, f.count*2)
 	}
 
 	for i := 0; i < f.count; i++ {
@@ -831,7 +819,7 @@ func (f *Faces) computeActiveEdges() {
 			key := keys[eIdx]
 			adj := edgeAdj[key]
 			if adj.count < 2 {
-				adj.refs[adj.count] = edgeFaceRef{faceIdx: int32(i), edgeIdx: eIdx}
+				adj.refs[adj.count] = EdgeFaceRef{faceIdx: int32(i), edgeIdx: eIdx}
 			}
 			if adj.count < 255 {
 				adj.count++

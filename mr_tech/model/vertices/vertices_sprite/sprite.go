@@ -13,18 +13,19 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-// VerticesSprite represents sprite data backed by a source volume and a view-specific volume.
-type VerticesSprite struct {
+// Sprite represents sprite data backed by a source volume and a view-specific volume.
+type Sprite struct {
 	solver    *collisions.Solver
+	owner     ithing.IThing
 	ent       *rigid_body.Entity
 	cfg       *config.Thing
 	materials *materials.Materials
 	volume    *volumes.Volume
 }
 
-// NewVerticesSprite creates a billboard-rendered vertex sprite for thing from cfg and optional sprite material.
-func NewVerticesSprite(cfg *config.Thing, materials *materials.Materials) *VerticesSprite {
-	v := &VerticesSprite{
+// NewSprite creates a billboard-rendered vertex sprite for thing from cfg and optional sprite material.
+func NewSprite(cfg *config.Thing, materials *materials.Materials) *Sprite {
+	v := &Sprite{
 		solver:    nil,
 		ent:       nil,
 		cfg:       cfg,
@@ -105,36 +106,36 @@ func NewVerticesSprite(cfg *config.Thing, materials *materials.Materials) *Verti
 }
 
 // Setup initializes the sprite volume geometry, material, physics properties, UVs, and entity state.
-func (v *VerticesSprite) Setup(thing ithing.IThing) error {
+func (v *Sprite) Setup(thing ithing.IThing) error {
+	v.owner = thing
 	vol := v.volume
-	if err := vol.Setup(thing); err != nil {
+	if err := vol.Setup(v.owner); err != nil {
 		return err
 	}
 	v.solver = vol.GetSolver()
 	v.ent = v.solver.GetEntity()
 	vol.Rebuild()
-	//vol.SetThing(thing)
 	v.ent.LockUpright()
 	return nil
 }
 
 // GetSolver returns the collision solver associated with the vertices sprite.
-func (v *VerticesSprite) GetSolver() *collisions.Solver {
+func (v *Sprite) GetSolver() *collisions.Solver {
 	return v.solver
 }
 
 // GetRigidFaces returns the rigid-body face set for the sprite, or nil when no rigid faces are available.
-func (v *VerticesSprite) GetRigidFaces() *volumes.Faces {
+func (v *Sprite) GetRigidFaces() *volumes.Faces {
 	return nil
 }
 
 // QueryOverlaps searches the sprite volume for objects whose AABB overlaps the given object's AABB.
-func (v *VerticesSprite) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
+func (v *Sprite) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
 	v.volume.QueryOverlaps(object, callback)
 }
 
 // GetAABB returns the axis-aligned bounding box of the sprite's underlying entity.
-func (v *VerticesSprite) GetAABB() *aabb.AABB {
+func (v *Sprite) GetAABB() *aabb.AABB {
 	if v.ent == nil {
 		return nil
 	}
@@ -143,18 +144,18 @@ func (v *VerticesSprite) GetAABB() *aabb.AABB {
 
 // Compile updates the sprite's view volume from its current volume.
 // It ignores tick and returns false because no geometry is rebuilt.
-func (v *VerticesSprite) Compile(tick uint64) bool {
+func (v *Sprite) Compile(tick uint64) bool {
 	return false
 }
 
 // GetUIFaces returns the view volume faces for both face sets, zero offset, and the render mode.
-func (v *VerticesSprite) GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64) {
+func (v *Sprite) GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64) {
 	f := v.volume.GetFaces()
 	return f, f, 0.0, vertices.RenderModeBillboard
 }
 
 // GetHash returns a deterministic state hash covering sprite faces, animated textures, and billboard mode.
-func (v *VerticesSprite) GetHash() uint64 {
+func (v *Sprite) GetHash() uint64 {
 	if v.volume == nil {
 		return 0
 	}
@@ -169,28 +170,43 @@ func (v *VerticesSprite) GetHash() uint64 {
 	return h
 }
 
+// HasParent reports whether the Sprite has a parent element.
+func (v *Sprite) HasParent() bool {
+	return false
+}
+
+// GetOwner returns the owning thing associated with the Sprite, if any.
+func (v *Sprite) GetOwner() ithing.IThing {
+	return v.owner
+}
+
+// IsPhysicsFree reports whether the Sprite is exempt from physics simulation.
+func (v *Sprite) IsPhysicsFree() bool {
+	return false
+}
+
 // SetAction applies the vertex action identified by idx.
-func (v *VerticesSprite) SetAction(idx int) {
+func (v *Sprite) SetAction(idx int) {
 	//TODO IMPLEMENT
 	return
 }
 
 // SetRagdollMode switches the sprite to ragdoll physics mode.
-func (v *VerticesSprite) SetRagdollMode() {
+func (v *Sprite) SetRagdollMode() {
 }
 
 // Deform applies an impulse-based deformation at impact within radius and reports whether the sprite changed.
-func (v *VerticesSprite) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64) bool {
+func (v *Sprite) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64) bool {
 	return false
 }
 
 // DeformDent applies a dent centered at impact along normal with the given depth and radius.
 // It reports whether the sprite geometry was changed.
-func (v *VerticesSprite) DeformDent(impact geometry.XYZ, normal geometry.XYZ, depth, radius float64) bool {
+func (v *Sprite) DeformDent(impact geometry.XYZ, normal geometry.XYZ, depth, radius float64) bool {
 	return false
 }
 
 // IntersectRay tests a ray against the sprite and returns the hit distance, hit position, and whether it hit.
-func (v *VerticesSprite) IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) (float64, geometry.XYZ, bool) {
+func (v *Sprite) IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) (float64, geometry.XYZ, bool) {
 	return 0, geometry.XYZ{}, false
 }

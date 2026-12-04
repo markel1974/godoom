@@ -168,6 +168,21 @@ func (v *MultiElement3D) GetSolver() *collisions.Solver {
 	return v.solver
 }
 
+// HasParent reports whether the MultiElement3D has a parent element.
+func (v *MultiElement3D) HasParent() bool {
+	return false
+}
+
+// GetOwner returns the owning thing associated with the MultiElement3D, if any.
+func (v *MultiElement3D) GetOwner() ithing.IThing {
+	return v.owner
+}
+
+// IsPhysicsFree reports whether the MultiElement3D is exempt from physics simulation.
+func (v *MultiElement3D) IsPhysicsFree() bool {
+	return false
+}
+
 // QueryOverlaps finds element objects overlapping object and calls callback for each until it returns false.
 func (v *MultiElement3D) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
 	v.elements.QueryOverlaps(object, callback)

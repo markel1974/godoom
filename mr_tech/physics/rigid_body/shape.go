@@ -47,3 +47,14 @@ func (s *Shape) JointsSetup(configJoints []*articulated_dynamics.Joint, links *a
 	}
 	return nil
 }
+
+func (s *Shape) GetPartLen() int {
+	return len(s.container)
+}
+
+func (s *Shape) GetPartAt(idx int) *Entity {
+	return s.container[idx]
+}
+
+func (s *Shape) SyncAttachedParts() {
+}

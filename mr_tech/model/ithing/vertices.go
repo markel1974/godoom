@@ -41,6 +41,12 @@ type IVertices interface {
 
 	GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64)
 
+	HasParent() bool
+
+	GetOwner() IThing
+
+	IsPhysicsFree() bool
+
 	QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool)
 
 	SetAction(idx int)

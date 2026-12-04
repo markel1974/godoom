@@ -18,6 +18,7 @@ import (
 // MultiSprite manages multiple sprite volumes for view selection, physics, actions, and rendering state.
 type MultiSprite struct {
 	solver        *collisions.Solver
+	owner         ithing.IThing
 	ent           *rigid_body.Entity
 	cfg           *config.Thing
 	materials     *materials.Materials
@@ -114,6 +115,7 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 
 // Setup assigns the thing to all volumes, refreshes bounds and compiled state, and initializes collision solving.
 func (v *MultiSprite) Setup(thing ithing.IThing) error {
+	v.owner = thing
 	for _, volume := range v.volumes {
 		//volume.SetThing(thing)
 		if v.renderMode == vertices.RenderModeBillboard {
@@ -121,7 +123,7 @@ func (v *MultiSprite) Setup(thing ithing.IThing) error {
 		}
 	}
 
-	if err := v.comp.Setup(thing); err != nil {
+	if err := v.comp.Setup(v.owner); err != nil {
 		return err
 	}
 	v.solver = v.comp.GetSolver()
@@ -138,6 +140,21 @@ func (v *MultiSprite) GetSolver() *collisions.Solver {
 // GetRigidFaces returns nil because MultiSprite does not expose separate rigid faces.
 func (v *MultiSprite) GetRigidFaces() *volumes.Faces {
 	return nil
+}
+
+// HasParent reports whether the MultiSprite has a parent element.
+func (v *MultiSprite) HasParent() bool {
+	return false
+}
+
+// GetOwner returns the owning thing associated with the 3D MultiSprite, if any.
+func (v *MultiSprite) GetOwner() ithing.IThing {
+	return v.owner
+}
+
+// IsPhysicsFree reports whether the MultiSprite is exempt from physics simulation.
+func (v *MultiSprite) IsPhysicsFree() bool {
+	return false
 }
 
 // updateBounds recalculates the active volume's tight local bounds anchored to the standing base.

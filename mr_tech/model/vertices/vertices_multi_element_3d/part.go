@@ -15,6 +15,7 @@ import (
 // While attached to its owner it tracks keyframe/tag poses kinematically; on detach or ragdoll it switches directly to 6-DoF rigid physics.
 type Part struct {
 	parent      *MultiElement3D
+	thing       ithing.IThing
 	entry       *vertices_element_3d.Element3D
 	partIdx     int
 	solver      *collisions.Solver
@@ -37,7 +38,8 @@ func NewPart(parent *MultiElement3D, entry *vertices_element_3d.Element3D, partI
 
 // Setup binds the segment's Volume Solver to thing and places it in kinematic attached mode.
 func (v *Part) Setup(thing ithing.IThing) error {
-	if err := v.entry.Setup(thing); err != nil {
+	v.thing = thing
+	if err := v.entry.Setup(v.thing); err != nil {
 		return err
 	}
 	v.solver = v.entry.GetSolver()
@@ -47,6 +49,16 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	v.solver.SetMaxStep(0.0)
 	v.solver.SetCollisionGroup(v.groupID)
 	return nil
+}
+
+// HasParent reports whether this part is associated with a parent owner.
+func (v *Part) HasParent() bool {
+	return true
+}
+
+// GetOwner returns the thing that owns and backs this part.
+func (v *Part) GetOwner() ithing.IThing {
+	return v.thing
 }
 
 // IsPhysicsFree reports whether this segment has transitioned from kinematic animation to autonomous 6-DoF physics.

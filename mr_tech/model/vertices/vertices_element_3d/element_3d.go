@@ -28,6 +28,7 @@ type frameSlot struct {
 // Element3D stores runtime state for a 3D vertex-based entity with animation, volumes, and physics data.
 type Element3D struct {
 	solver             *collisions.Solver
+	owner              ithing.IThing
 	ent                *rigid_body.Entity
 	restitutionCombine int
 	frictionCombine    int
@@ -244,7 +245,8 @@ func (v *Element3D) Setup(thing ithing.IThing) error {
 	//for _, f := range v.volumes {
 	//	f.SetThing(thing)
 	//}
-	if err := v.comp.Setup(thing); err != nil {
+	v.owner = thing
+	if err := v.comp.Setup(v.owner); err != nil {
 		return err
 	}
 	v.solver = v.comp.GetSolver()
@@ -303,6 +305,21 @@ func (v *Element3D) UnsetLastRolVolB() {
 // GetMinMax returns the local minimum and maximum bounds as minX, minY, minZ, maxX, maxY, and maxZ.
 func (v *Element3D) GetMinMax() (float64, float64, float64, float64, float64, float64) {
 	return v.minX, v.minY, v.minZ, v.maxX, v.maxY, v.maxZ
+}
+
+// HasParent reports whether the Element3D has a parent element.
+func (v *Element3D) HasParent() bool {
+	return false
+}
+
+// GetOwner returns the owning thing associated with the 3D multi-element, if any.
+func (v *Element3D) GetOwner() ithing.IThing {
+	return v.owner
+}
+
+// IsPhysicsFree reports whether the multi-element is exempt from physics simulation.
+func (v *Element3D) IsPhysicsFree() bool {
+	return false
 }
 
 // getFrameVolume returns the active Volume for frameIdx, loading it from the template LRU pool on demand

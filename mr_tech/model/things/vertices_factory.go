@@ -35,7 +35,7 @@ func (f *Factory) Create(cfg *config.Thing, materials *materials.Materials) ithi
 	} else if cfg.MultiSprite != nil {
 		out = vertices_multi_sprite.NewMultiSprite(cfg, materials)
 	} else {
-		out = vertices_sprite.NewVerticesSprite(cfg, materials)
+		out = vertices_sprite.NewSprite(cfg, materials)
 	}
 	return out
 }

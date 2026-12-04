@@ -242,9 +242,6 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 
 // Setup initializes the entry with the given thing and stores its solver and entity references.
 func (v *Element3D) Setup(thing ithing.IThing) error {
-	//for _, f := range v.volumes {
-	//	f.SetThing(thing)
-	//}
 	v.owner = thing
 	if err := v.comp.Setup(v.owner); err != nil {
 		return err
@@ -312,7 +309,7 @@ func (v *Element3D) HasParent() bool {
 	return false
 }
 
-// GetOwner returns the owning thing associated with the 3D multi-element, if any.
+// GetThing returns the owning thing associated with the 3D multi-element, if any.
 func (v *Element3D) GetThing() ithing.IThing {
 	return v.owner
 }

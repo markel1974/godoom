@@ -8,7 +8,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
 // Part adapts one skeletal segment (Vertices3DEntry) as a standalone IVertices backed by its own Volume and Solver.
@@ -19,21 +18,25 @@ type Part struct {
 	entry       *vertices_element_3d.Element3D
 	partIdx     int
 	solver      *collisions.Solver
-	ent         *rigid_body.Entity
 	groupID     uint64
 	physicsFree bool
 }
 
 // NewPart creates an IVertices wrapper for segment partIdx of parent.
 func NewPart(parent *MultiElement3D, entry *vertices_element_3d.Element3D, partIdx int, collisionGroup uint64) *Part {
-	return &Part{
+	v := &Part{
 		parent:  parent,
 		entry:   entry,
 		partIdx: partIdx,
 		solver:  entry.GetSolver(),
-		ent:     entry.GetSolver().GetEntity(),
 		groupID: collisionGroup,
 	}
+	ent := v.solver.GetEntity()
+	ent.SetKeepUpright(false)
+	ent.SetKinematic(true)
+	v.solver.SetMaxStep(0.0)
+	v.solver.SetCollisionGroup(v.groupID)
+	return v
 }
 
 // Setup binds the segment's Volume Solver to thing and places it in kinematic attached mode.
@@ -42,12 +45,6 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	if err := v.entry.Setup(v.thing); err != nil {
 		return err
 	}
-	v.solver = v.entry.GetSolver()
-	v.ent = v.solver.GetEntity()
-	v.ent.SetKeepUpright(false)
-	v.ent.SetKinematic(true)
-	v.solver.SetMaxStep(0.0)
-	v.solver.SetCollisionGroup(v.groupID)
 	return nil
 }
 
@@ -56,7 +53,7 @@ func (v *Part) HasParent() bool {
 	return true
 }
 
-// GetOwner returns the thing that owns and backs this part.
+// GetThing returns the thing that owns and backs this part.
 func (v *Part) GetThing() ithing.IThing {
 	return v.thing
 }
@@ -68,22 +65,23 @@ func (v *Part) IsPhysicsFree() bool {
 
 // ReleasePhysics transitions this segment in-place to autonomous 6-DoF rigid-body simulation.
 func (v *Part) ReleasePhysics(collisionGroup uint64, vx, vy, vz, wx, wy, wz float64) {
-	cx, cy, cz := v.ent.GetCenter()
-	qx, qy, qz, qw := v.ent.GetQRotation().Get()
+	ent := v.solver.GetEntity()
+	cx, cy, cz := ent.GetCenter()
+	qx, qy, qz, qw := ent.GetQRotation().Get()
 
 	v.entry.FreezeCurrentFrame()
 	v.entry.SyncSolverToCurrentFrame()
 
 	v.physicsFree = true
-	v.ent.SetKinematic(false)
-	v.ent.SetKeepUpright(false)
+	ent.SetKinematic(false)
+	ent.SetKeepUpright(false)
 	v.solver.SetMaxStep(0.0)
 	v.solver.SetCanSleep(true)
 	v.solver.SetCollisionGroup(collisionGroup)
-	v.ent.MoveCenterTo(cx, cy, cz)
-	v.ent.SetRotationQuaternion(qx, qy, qz, qw)
-	v.ent.SetV(vx, vy, vz)
-	v.ent.SetAngularVelocity(wx, wy, wz)
+	ent.MoveCenterTo(cx, cy, cz)
+	ent.SetRotationQuaternion(qx, qy, qz, qw)
+	ent.SetV(vx, vy, vz)
+	ent.SetAngularVelocity(wx, wy, wz)
 	if v.parent != nil && v.parent.ent != nil && v.solver != nil && v.solver.GetCage() != nil {
 		ox, oy, oz := v.parent.ent.GetCenter()
 		v.solver.GetCage().SetSpawnOrigin(ox, oy, oz)
@@ -106,17 +104,16 @@ func (v *Part) Compile(tick uint64) bool {
 
 // UpdateAABB updates the part's world-space bounding box from its current entity center and entry bounds.
 func (v *Part) UpdateAABB() {
-	cx, cy, cz := v.ent.GetCenter()
+	ent := v.solver.GetEntity()
+	cx, cy, cz := ent.GetCenter()
 	entryMinX, entryMinY, entryMinZ, entryMaxX, entryMaxY, entryMaxZ := v.entry.GetMinMax()
-	v.ent.GetAABB().Rebuild(cx+entryMinX, cy+entryMinY, cz+entryMinZ, cx+entryMaxX, cy+entryMaxY, cz+entryMaxZ)
+	ent.GetAABB().Rebuild(cx+entryMinX, cy+entryMinY, cz+entryMinZ, cx+entryMaxX, cy+entryMaxY, cz+entryMaxZ)
 }
 
 // GetAABB returns this segment's current world-space bounding box.
 func (v *Part) GetAABB() *aabb.AABB {
-	if v.ent == nil {
-		return nil
-	}
-	return v.ent.GetAABB()
+	ent := v.solver.GetEntity()
+	return ent.GetAABB()
 }
 
 // Translate shifts the part AABB by the specified displacement.
@@ -155,9 +152,6 @@ func (v *Part) GetRigidFaces() *volumes.Faces {
 
 // GetHash returns the segment's current render state hash matching its attached/detached pose mode.
 func (v *Part) GetHash() uint64 {
-	if v.entry == nil {
-		return 0
-	}
 	return v.entry.GetHashForMode(v.physicsFree || v.entry.GetLerpT() == 0)
 }
 

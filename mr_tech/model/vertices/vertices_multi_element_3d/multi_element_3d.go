@@ -218,8 +218,9 @@ func (v *MultiElement3D) HandlePartImpact(partIdx int, force, dirX, dirY, dirZ f
 		return
 	}
 
+	pSolver := v.partViews[partIdx].GetSolver()
 	// Deliver physical knockback at the impacted segment's world position while attached to the living owner.
-	px, py, pz := v.partViews[partIdx].ent.GetCenter()
+	px, py, pz := pSolver.GetEntity().GetCenter()
 	v.ent.AddForceAtPoint(dirX*force, dirY*force, dirZ*force, px, py, pz)
 
 	if numParts <= 1 || !v.joints.CanDetachMore() {
@@ -495,7 +496,9 @@ func (v *MultiElement3D) SyncAttachedParts() {
 		rotA := v.joints.GetRotationA(i)
 		rcAx, rcAy, rcAz := rotA.RotatePoint(mcA.X, mcA.Y, mcA.Z)
 		origAX, origAY, origAZ := v.joints.GetOriginsA(i)
-		pv.ent.MoveCenterTo(cx+origAX+rcAx, cy+origAY+rcAy, cz+origAZ+rcAz)
+
+		pSolver := pv.GetSolver()
+		pSolver.GetEntity().MoveCenterTo(cx+origAX+rcAx, cy+origAY+rcAy, cz+origAZ+rcAz)
 		pv.UpdateAABB()
 	}
 }
@@ -527,7 +530,7 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 	maxX, maxY, maxZ := -math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64
 
 	eoLen := v.links.ExecutionOrderLen()
-	for eoIdx := 0; eoIdx < eoLen; eoIdx++ {
+	for eoIdx := range eoLen {
 		i := v.links.ExecutionOrderAt(eoIdx)
 		pv := v.partViews[i]
 		if pv.IsPhysicsFree() {
@@ -578,8 +581,9 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 		relZ := origAZ + rcAz
 		rotA.ToQuaternion(v.partScratchQ)
 		pqx, pqy, pqz, pqw := v.partScratchQ.Get()
-		pv.ent.MoveCenterTo(cx+relX, cy+relY, cz+relZ)
-		pv.ent.SetRotationQuaternion(pqx, pqy, pqz, pqw)
+		pEnt := pv.GetSolver().GetEntity()
+		pEnt.MoveCenterTo(cx+relX, cy+relY, cz+relZ)
+		pEnt.SetRotationQuaternion(pqx, pqy, pqz, pqw)
 		pv.UpdateAABB()
 		entryMinX, entryMinY, entryMinZ, entryMaxX, entryMaxY, entryMaxZ := entry.GetMinMax()
 

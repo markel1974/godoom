@@ -105,38 +105,6 @@ func (t *Detachable) onPartElasticCollision(other aabb.IObject, energy float64) 
 		}); ok {
 			b.onElasticCollision(other, energy)
 		}
-		if oThing, ok := other.(ithing.IThing); ok {
-			oEnt := oThing.GetEntity()
-			if !oEnt.IsKinematic() {
-				ox, oy, _ := oEnt.GetCenter()
-				px, py, _ := t.GetEntity().GetCenter()
-				dx, dy := px-ox, py-oy
-				distSq := dx*dx + dy*dy
-				if distSq > 1e-6 {
-					vx, vy, _ := oEnt.GetV()
-					proj := vx*dx + vy*dy
-					if proj > 0 {
-						invDist := 1.0 / math.Sqrt(distSq)
-						nx, ny := dx*invDist, dy*invDist
-						speed := proj * invDist
-						ownerEnt := t.owner.GetEntity()
-						mOther := oEnt.GetMass()
-						mOwner := ownerEnt.GetMass()
-						if mOther > 0 && mOwner > 0 {
-							ratio := mOther / (mOther + mOwner)
-							ovx, ovy, ovz := ownerEnt.GetV()
-							curAlong := ovx*nx + ovy*ny
-							targetAlong := speed * ratio
-							if targetAlong > curAlong {
-								dv := targetAlong - curAlong
-								ownerEnt.WakeUp()
-								ownerEnt.SetV(ovx+nx*dv, ovy+ny*dv, ovz)
-							}
-						}
-					}
-				}
-			}
-		}
 		if energy >= 200.0 {
 			sx, sy, sz := t.GetEntity().GetCenter()
 			dx, dy, dz := 1.0, 0.0, 0.0

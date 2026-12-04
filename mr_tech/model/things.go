@@ -142,10 +142,16 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 		if lThing == rThing {
 			return false
 		}
-		if lThing == rThing {
-			return false
+		isAttachedPart := rThing.HasParent() && !rThing.IsPhysicsFree()
+		rPartCage := rThing.GetSolver().GetCage()
+		rCage := rPartCage
+		if isAttachedPart {
+			rOwner := rThing.GetThing()
+			if rOwner == nil || lThing == rOwner {
+				return false
+			}
+			rCage = rOwner.GetSolver().GetCage()
 		}
-		rCage := rThing.GetSolver().GetCage()
 		if lGroup := lCage.GetCollisionGroup(); lGroup != 0 && lGroup == rCage.GetCollisionGroup() {
 			return false
 		}
@@ -153,18 +159,18 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 			if !lCage.DynamicFacesCanAcquire(rCage) {
 				return false
 			}
-		} else {
-			if lCage.HasSeen(rCage) {
-				return false
-			}
+		} else if lCage.HasSeen(rCage) {
+			return false
+		}
+		if !isAttachedPart && !lCage.IsAcquiring() {
 			lCage.Seen(rCage)
 		}
-		wasSleeping := rThing.IsSleeping()
-		if !wasSleeping && !lCage.IsAcquiring() {
+		wasSleeping := rCage.GetEntity().IsSleeping()
+		if !isAttachedPart && !wasSleeping && !lCage.IsAcquiring() {
 			rCage.Seen(lCage)
 		}
 		pairCounter := 0
-		lEntityL, deltaX, deltaY, deltaZ := lCage.TranslateCage(0, rCage)
+		lEntityL, deltaX, deltaY, deltaZ := lCage.TranslateCage(0, rPartCage)
 		rThing.QueryOverlaps(lEntityL, func(rEnt aabb.IObject) bool {
 			rFace := rEnt.(*volumes.Face)
 			z := lCage.Translate(1, rFace, deltaX, deltaY, deltaZ)
@@ -180,6 +186,17 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 			})
 			return pairCounter > maxOverlaps
 		})
+		if isAttachedPart {
+			if pairCounter == 0 {
+				return false
+			}
+			if !lCage.IsAcquiring() {
+				lCage.Seen(rCage)
+				if !wasSleeping {
+					rCage.Seen(lCage)
+				}
+			}
+		}
 		if wasSleeping {
 			if pairCounter == 0 || !lCage.DynamicFacesWillHit(rCage) {
 				lCage.DynamicFacesDiscardPending()

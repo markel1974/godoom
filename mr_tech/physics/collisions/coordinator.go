@@ -94,7 +94,7 @@ func NewCoordinator(solverIterations, initialCap int, queryContactsFn QueryConta
 			cage.StaticFacesCommitClamp()
 		}
 	}
-	c.ensureWorkers(sharedWorkerPool.WorkerCount())
+	c.ensureWorkers(SharedWorkerPool.WorkerCount())
 	return c
 }
 
@@ -237,11 +237,12 @@ func (c *Coordinator) wakeIsland(root *Solver, addToRunning bool) {
 	for head := 0; head < qLen; head++ {
 		curr := c.wakeQueue[head]
 		cage := curr.cage
+		entity := cage.GetEntity()
 		slotsLen := cage.GetSlotsLen()
 		dx, dy, dz := cage.GetNetDisplacement()
 		dispSq := dx*dx + dy*dy + dz*dz
-		currMoveWake := curr.entity.KeepUpright() || curr.entity.HasWakeMotion(dispSq, false)
-		currSupportWake := curr.entity.HasSupportMotion(dispSq, false)
+		currMoveWake := entity.KeepUpright() || entity.HasWakeMotion(dispSq, false)
+		currSupportWake := entity.HasSupportMotion(dispSq, false)
 		for i := range slotsLen {
 			slot := cage.GetSlot(i)
 			rCage := slot.GetRCage()
@@ -353,7 +354,7 @@ func (c *Coordinator) Step() {
 	if c.parallelAcquire && c.runningLen >= max(1024, c.parallelMinBodies) && runtime.GOMAXPROCS(0) > 1 {
 		minPerWorker := max(256, c.runningLen/4)
 		chunk := max(64, minPerWorker/2)
-		sharedWorkerPool.Dispatch(c.runningLen, minPerWorker, chunk, c.prepareRunner)
+		SharedWorkerPool.Dispatch(c.runningLen, minPerWorker, chunk, c.prepareRunner)
 	} else {
 		c.prepareRunner(0, 0, c.runningLen)
 	}
@@ -472,7 +473,7 @@ func (c *Coordinator) Step() {
 			if c.parallelAcquire && clampLen >= max(1024, c.parallelMinBodies) && runtime.GOMAXPROCS(0) > 1 {
 				minPerWorker := max(256, clampLen/4)
 				chunk := max(64, minPerWorker/2)
-				sharedWorkerPool.Dispatch(clampLen, minPerWorker, chunk, c.clampRunner)
+				SharedWorkerPool.Dispatch(clampLen, minPerWorker, chunk, c.clampRunner)
 			} else {
 				c.clampRunner(0, 0, clampLen)
 			}
@@ -610,7 +611,7 @@ func (c *Coordinator) updateIslandSleep() {
 // acquireContactsParallel executes read-only broadphase/manifold acquisition in parallel waves across active cages,
 // then deterministically merges wake requests and buffered dynamic contacts by partner ID before solving.
 func (c *Coordinator) acquireContactsParallel() {
-	workerCap := sharedWorkerPool.WorkerCount()
+	workerCap := SharedWorkerPool.WorkerCount()
 	c.ensureWorkers(workerCap)
 	wave := uint64(1)
 	waveStart := 0
@@ -632,7 +633,7 @@ func (c *Coordinator) acquireContactsParallel() {
 			if waveCount < 64 {
 				chunk = max(1, waveCount/8)
 			}
-			sharedWorkerPool.Dispatch(waveCount, minPerWorker, chunk, c.acquireRunner)
+			SharedWorkerPool.Dispatch(waveCount, minPerWorker, chunk, c.acquireRunner)
 		} else {
 			c.acquireRunner(0, 0, waveCount)
 		}

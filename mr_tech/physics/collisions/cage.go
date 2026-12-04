@@ -1155,7 +1155,7 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 	}
 
 	if s.entity.KeepUpright() {
-		valid, adjusted, cornerHit, cxN, cyN, czN, cPen, qxW, qyW, qzW, hasPt := rFace.EvalKeepUprightFace(s.entity, bucket, solidWE, solidNS, s.eRadX, s.eRadY, s.eRadZ, s.cX, s.cY, s.cZ, s.dX, s.dY, s.dZ, s.tX, s.tY, s.tZ, nX, nY, nZ, distStart, distTarget, penetration)
+		valid, adjusted, cornerHit, cxN, cyN, czN, cPen, qxW, qyW, qzW, hasPt := rFace.EvalKeepUprightFace(s.entity, bucket, solidWE, solidNS, s.maxStep, s.eRadX, s.eRadY, s.eRadZ, s.cX, s.cY, s.cZ, s.dX, s.dY, s.dZ, s.tX, s.tY, s.tZ, nX, nY, nZ, distStart, distTarget, penetration)
 		if !valid || ((solidWE || solidNS) && !cornerHit && !flipped && distStart < -satFilterEpsilon) {
 			return false
 		}

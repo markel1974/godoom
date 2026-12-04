@@ -141,7 +141,7 @@ func (s *Face) IntersectsFiniteTriangle3D(eRadX, eRadY, eRadZ, cX, cY, cZ, dX, d
 
 // EvalKeepUprightFace evaluates an upright ellipsoid face contact and optional edge or corner adjustment.
 // It reports whether the face is valid, whether the response was adjusted, and any contact point.
-func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, solidWE, solidNS bool, eRadX, eRadY, eRadZ, cX, cY, cZ, dX, dY, dZ, tX, tY, tZ, nX, nY, nZ, distStart, distTarget, penetration float64) (valid, adjusted, cornerHit bool, cNX, cNY, cNZ, cPen, qxW, qyW, qzW float64, hasPt bool) {
+func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, solidWE, solidNS bool, maxStep, eRadX, eRadY, eRadZ, cX, cY, cZ, dX, dY, dZ, tX, tY, tZ, nX, nY, nZ, distStart, distTarget, penetration float64) (valid, adjusted, cornerHit bool, cNX, cNY, cNZ, cPen, qxW, qyW, qzW float64, hasPt bool) {
 	if eRadX <= 0.0 || eRadY <= 0.0 || eRadZ <= 0.0 {
 		return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
 	}
@@ -254,10 +254,14 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 	}
 
 	onBoundary := feat != 0
+	rMinZ := math.Min(v0z, math.Min(v1z, v2z))
+	rMaxZ := math.Max(v0z, math.Max(v1z, v2z))
+	preBaseZ := cZ - eRadZ
 	if !solidWE && !solidNS {
+		cannotStepTop := bucket == BucketFloor && onBoundary && rMaxZ > preBaseZ+maxStep+satFilterEpsilon
 		// Floor/ceiling: separate horizontally when grazing mid-body ledge or wrong-side overhang edge,
 		// and use exact 3D separation on active sloped edges to avoid infinite-plane vertical catapults.
-		if qXY := math.Hypot(qx, qy); !crossedPlane && qXY > 1e-6 && math.Abs(qz) < 1.0-1e-9 {
+		if qXY := math.Hypot(qx, qy); (!crossedPlane || cannotStepTop) && qXY > 1e-6 && math.Abs(qz) < 1.0-1e-9 {
 			if rZ := math.Sqrt(math.Max(0.0, 1.0-qz*qz)); rZ > qXY {
 				scaleH := rZ/qXY - 1.0
 				dxH := -qx * scaleH * eRadX
@@ -265,11 +269,14 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 				if penHoriz := math.Hypot(dxH, dyH); penHoriz > 1e-12 {
 					wrongSideOfPlane := (bucket == BucketCeiling && qz < 0.0) || (bucket == BucketFloor && qz > 0.0)
 					midBodyEdge := onBoundary && math.Abs(qz) < 0.707 && penHoriz < penetration*0.85
-					if (wrongSideOfPlane && penHoriz <= pen3D*2.0) || midBodyEdge {
+					if cannotStepTop || (wrongSideOfPlane && penHoriz <= pen3D*2.0) || midBodyEdge {
 						return true, true, onBoundary, dxH / penHoriz, dyH / penHoriz, 0.0, penHoriz, qxW, qyW, qzW, true
 					}
 				}
 			}
+		}
+		if cannotStepTop {
+			return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
 		}
 		if math.Abs(nZ) < 0.999 && (onBoundary || pen3D < penetration*0.75) {
 			nx3, ny3, nz3 := dx/pen3D, dy/pen3D, dz/pen3D
@@ -332,9 +339,7 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 	if horizPen >= penetration-1e-4 && dot > 0.999 {
 		return true, false, false, 0, 0, 0, 0, qxW, qyW, qzW, true
 	}
-	rMinZ := math.Min(v0z, math.Min(v1z, v2z))
-	rMaxZ := math.Max(v0z, math.Max(v1z, v2z))
-	if rMaxZ < tZ && qz < -floorNormalThreshold {
+	if rMaxZ < tZ && qz < -floorNormalThreshold && rMaxZ <= preBaseZ+maxStep+satFilterEpsilon {
 		nx3, ny3, nz3 := dx/pen3D, dy/pen3D, dz/pen3D
 		if nz3 >= floorNormalThreshold && horizPen > pen3D {
 			return true, true, onBoundary, nx3, ny3, nz3, pen3D, qxW, qyW, qzW, true

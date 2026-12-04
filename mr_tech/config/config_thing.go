@@ -94,7 +94,7 @@ func NewConfigThing(id string, pos geometry.XYZ, angle float64, kind ThingType, 
 		Deformable:     true,
 	}
 	if th.Kind == ThingPlayerDef || th.Kind == ThingEnemyDef {
-		th.MaxStepFactor = 0.5
+		th.MaxStepFactor = 0.3 //0.5
 		th.Deformable = false
 	}
 

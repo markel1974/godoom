@@ -57,7 +57,7 @@ func NewThings(maxOverlaps int, solverIterations int, cfg []*config.Thing, vols 
 		maxOverlapsWorld:  maxOverlaps,
 		maxOverlapsThings: maxOverlaps / 2,
 		cfg:               cfg,
-		tree:              aabb.NewTree(uint(len(cfg)*2), 4.0),
+		tree:              aabb.NewTree(uint32(len(cfg)*2), 4.0),
 		entities:          make(map[uint64]ithing.IThing),
 		thinkers:          make([]ithing.IThing, defaultLen),
 		pending:           make([]ithing.IThing, defaultLen),

@@ -21,7 +21,7 @@ func NewSectors(container []*Sector, fullZ bool) *Sectors {
 	vs := &Sectors{
 		container: container,
 		cache:     cache,
-		tree:      aabb.NewTree(uint(len(container)), 4.0),
+		tree:      aabb.NewTree(uint32(len(container)), 4.0),
 		fullZ:     fullZ,
 	}
 	return vs

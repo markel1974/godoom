@@ -238,7 +238,7 @@ func (f *Faces) RebuildTree() {
 	}
 	f.discarded = f.discarded[:0]
 	if f.count > 0 {
-		f.tree.EnsureCapacity(uint(f.count * 2))
+		f.tree.EnsureCapacity(uint32(f.count * 2))
 	}
 	f.tree.Clear()
 	for x := 0; x < f.count; x++ {
@@ -259,7 +259,7 @@ func (f *Faces) SyncTree() {
 		return
 	}
 	if f.count > 0 {
-		f.tree.EnsureCapacity(uint(f.count * 2))
+		f.tree.EnsureCapacity(uint32(f.count * 2))
 	}
 	for _, oldFace := range f.discarded {
 		f.tree.RemoveObject(oldFace)

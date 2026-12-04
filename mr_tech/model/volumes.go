@@ -34,7 +34,7 @@ func NewVolumes(container *volumes.Volumes) *Volumes {
 	vs := &Volumes{
 		container: container,
 		cache:     cache,
-		tree:      aabb.NewTree(uint(container.Len()), fatMargin),
+		tree:      aabb.NewTree(uint32(container.Len()), fatMargin),
 	}
 	return vs
 }
@@ -63,8 +63,9 @@ func (s *Volumes) Setup() error {
 	return nil
 }
 
-func (s *Volumes) GetRoot() (*aabb.AABB, bool) {
-	return s.tree.GetRoot()
+// GetSizes returns the volume size metrics and whether they are available.
+func (s *Volumes) GetSizes() (float64, float64, float64, float64, float64, float64, bool) {
+	return s.tree.GetSizes()
 }
 
 // GetVolume retrieves a Volume from the cache using the provided unique identifier.

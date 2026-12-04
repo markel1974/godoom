@@ -117,10 +117,10 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 			maxFaces = len(cfgFrame.Triangles)
 		}
 	}
-	treeCap := uint(1)
+	treeCap := uint32(1)
 	if maxFaces > 0 {
 		// Pre-size a single shared AABB tree for 2*maxFaces nodes so frame rebuilds avoid heap growth.
-		treeCap = uint(maxFaces * 2)
+		treeCap = uint32(maxFaces * 2)
 	}
 	sharedTree := aabb.NewTree(treeCap, 0.0)
 	sharedSolver := collisions.NewSolver(true, cfg.Mass, cfg.Restitution, cfg.Friction, cfg.RestitutionCombine, cfg.FrictionCombine, cfg.GForce)

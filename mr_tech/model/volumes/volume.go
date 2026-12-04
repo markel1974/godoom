@@ -65,7 +65,7 @@ func newVolume(dynamic bool, modelId int, id string, tag string, tree *aabb.Tree
 
 // NewVolumeDynamic creates a dynamic Volume with the given identifiers, tag, and physics settings.
 func NewVolumeDynamic(modelId int, id string, tag string, mass, restitution, friction float64, restCombine, frictionCombine int, gForce float64) *Volume {
-	tree := aabb.NewTree(uint(treeInitSize), 0.0)
+	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
 	solver := collisions.NewSolver(true, mass, restitution, friction, restCombine, frictionCombine, gForce)
 	v := newVolume(true, modelId, id, tag, tree, solver)
 	v.SetAllowTessellate(false)
@@ -92,7 +92,7 @@ func NewVolumeConcrete(modelId int, id string, tag string) *Volume {
 	const concreteRestitution = 0.0
 	const concreteFriction = 0.2
 	const concreteGForce = 9.8
-	tree := aabb.NewTree(uint(treeInitSize), 0.0)
+	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
 	solver := collisions.NewSolver(false, concreteMass, concreteRestitution, concreteFriction, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), concreteGForce)
 	v := newVolume(false, modelId, id, tag, tree, solver)
 	return v

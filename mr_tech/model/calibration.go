@@ -115,25 +115,22 @@ func IsValidMSAASamples(n int) bool {
 
 // Setup initializes the calibration's parameters based on the dimensions and position of the root volume if Auto is enabled.
 func (c *Calibration) Setup() error {
-	root, ok := c.volumes.GetRoot()
+	w, h, d, minX, minZ, maxY, ok := c.volumes.GetSizes()
 	if !ok {
 		return fmt.Errorf("no root volume found")
 	}
-	width := root.GetWidth()
-	h := root.GetHeight()
-	depth := root.GetDepth()
-	if width > depth {
-		c.OrthoSize = width / 2.0
+	if w > d {
+		c.OrthoSize = w / 2.0
 	} else {
-		c.OrthoSize = depth / 2.0
+		c.OrthoSize = d / 2.0
 	}
 
 	if math.IsNaN(c.OrthoSize) || math.IsInf(c.OrthoSize, 0) || c.OrthoSize <= 0 {
 		return fmt.Errorf("invalid orthographic size")
 	}
-	c.MapCenterX = root.GetMinX() + (width / 2.0)
-	c.MapCenterZ = root.GetMinZ() + (depth / 2.0)
-	c.LightCamY = root.GetMaxY()
+	c.MapCenterX = minX + (w / 2.0)
+	c.MapCenterZ = minZ + (d / 2.0)
+	c.LightCamY = maxY
 	if c.ZNear <= 0 {
 		c.ZNear = 0.1
 	}
@@ -141,7 +138,7 @@ func (c *Calibration) Setup() error {
 		c.ZNear = 0.1
 	}
 	// Diagonale 3D della mappa: massima distanza euclidea teorica visibile
-	maxFar := math.Sqrt(width*width + h*h + depth*depth)
+	maxFar := math.Sqrt(w*w + h*h + d*d)
 	if c.ZFarMax > 0 {
 		if maxFar > c.ZFarMax {
 			maxFar = c.ZFarMax

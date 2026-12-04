@@ -2,20 +2,23 @@ package aabb
 
 import "math/bits"
 
-// treeLocalStackCap fits typical BVH traversal depths cleanly on the caller stack without heap allocations.
-const treeLocalStackCap = 128
+const (
+	NullNode = ^uint32(0)
+	// treeLocalStackCap fits typical BVH traversal depths cleanly on the caller stack without heap allocations.
+	treeLocalStackCap = 128
+)
 
 // growLocalTreeStack expands a query traversal stack beyond its stack-allocated capacity.
-func growLocalTreeStack(stack []uint) []uint {
-	next := make([]uint, len(stack)*2)
+func growLocalTreeStack(stack []uint32) []uint32 {
+	next := make([]uint32, len(stack)*2)
 	copy(next, stack)
 	return next
 }
 
 // growLocalTreeStackMask expands both traversal stack and per-entry frustum mask beyond stack capacity.
-func growLocalTreeStackMask(stack []uint, mask []uint32) ([]uint, []uint32) {
+func growLocalTreeStackMask(stack []uint32, mask []uint32) ([]uint32, []uint32) {
 	newCap := len(stack) * 2
-	nextStack := make([]uint, newCap)
+	nextStack := make([]uint32, newCap)
 	copy(nextStack, stack)
 	nextMask := make([]uint32, newCap)
 	copy(nextMask, mask)
@@ -25,17 +28,17 @@ func growLocalTreeStackMask(stack []uint, mask []uint32) ([]uint, []uint32) {
 // Tree is a spatial data structure optimized for efficient querying and management of Axes-Aligned Bounding Boxes (AABBs).
 type Tree struct {
 	nodes              []*Node
-	rootNodeIndex      uint
-	allocatedNodeCount uint
-	nextFreeNodeIndex  uint
-	nodeCapacity       uint
-	growthSize         uint
+	rootNodeIndex      uint32
+	allocatedNodeCount uint32
+	nextFreeNodeIndex  uint32
+	nodeCapacity       uint32
+	growthSize         uint32
 	margin             float64
 	version            uint64
 }
 
 // NewTree initializes and returns a new instance of Tree with a specified initial node capacity.
-func NewTree(initialSize uint, margin float64) *Tree {
+func NewTree(initialSize uint32, margin float64) *Tree {
 	if initialSize == 0 {
 		initialSize = 1
 	}
@@ -51,7 +54,7 @@ func NewTree(initialSize uint, margin float64) *Tree {
 
 	nodeSlab := make([]Node, initialSize)
 	aabbSlab := make([]AABB, initialSize)
-	for nodeIndex := uint(0); nodeIndex < initialSize; nodeIndex++ {
+	for nodeIndex := uint32(0); nodeIndex < initialSize; nodeIndex++ {
 		node := &nodeSlab[nodeIndex]
 		aabbSlab[nodeIndex] = MakeAABB()
 		node.aabb = &aabbSlab[nodeIndex]
@@ -72,12 +75,12 @@ func (a *Tree) Version() uint64 {
 }
 
 // Capacity returns the maximum number of nodes the tree can hold.
-func (a *Tree) Capacity() uint {
+func (a *Tree) Capacity() uint32 {
 	return a.nodeCapacity
 }
 
 // EnsureCapacity expands the internal node pool so at least minCap nodes fit without incremental reallocations.
-func (a *Tree) EnsureCapacity(minCap uint) {
+func (a *Tree) EnsureCapacity(minCap uint32) {
 	if minCap <= a.nodeCapacity {
 		return
 	}
@@ -85,35 +88,36 @@ func (a *Tree) EnsureCapacity(minCap uint) {
 	a.growTo(newCap)
 }
 
-// GetRoot returns the root AABB of the tree along with a boolean indicating its existence.
-func (a *Tree) GetRoot() (*AABB, bool) {
+// GetSizes returns the root AABB width, height, depth, min X, min Z, max Y, and whether a root exists.
+func (a *Tree) GetSizes() (w, h, d, minX, minZ, maxY float64, ok bool) {
 	if a.rootNodeIndex == NullNode {
-		return nil, false
+		return 0, 0, 0, 0, 0, 0, false
 	}
-	return a.nodes[a.rootNodeIndex].aabb, true
+	p := a.nodes[a.rootNodeIndex].aabb
+	return p.GetWidth(), p.GetHeight(), p.GetDepth(), p.GetMinX(), p.GetMinZ(), p.GetMaxY(), true
 }
 
 // Clear resets the Tree to its initial empty state without deallocating the underlying structures.
-// It rebuilds the internal free-node list and clears the object map, making it ready for reuse.
 func (a *Tree) Clear() {
 	a.rootNodeIndex = NullNode
 	a.allocatedNodeCount = 0
 	a.nextFreeNodeIndex = 0
-	var nodeIndex uint
-	for nodeIndex = 0; nodeIndex < a.nodeCapacity; nodeIndex++ {
-		if obj := a.nodes[nodeIndex].object; obj != nil {
+	nodes := a.nodes
+	for nodeIndex := uint32(0); nodeIndex < a.nodeCapacity; nodeIndex++ {
+		node := nodes[nodeIndex]
+		if obj := node.object; obj != nil {
 			if ab := obj.GetAABB(); ab != nil {
 				ab.SetIndex(-1)
 			}
+			node.object = nil
 		}
-		a.nodes[nodeIndex].object = nil
-		a.nodes[nodeIndex].parentNodeIndex = NullNode
-		a.nodes[nodeIndex].leftNodeIndex = NullNode
-		a.nodes[nodeIndex].rightNodeIndex = NullNode
-		a.nodes[nodeIndex].nextNodeIndex = nodeIndex + 1
+		node.parentNodeIndex = NullNode
+		node.leftNodeIndex = NullNode
+		node.rightNodeIndex = NullNode
+		node.nextNodeIndex = nodeIndex + 1
 	}
 	if a.nodeCapacity > 0 {
-		a.nodes[a.nodeCapacity-1].nextNodeIndex = NullNode
+		nodes[a.nodeCapacity-1].nextNodeIndex = NullNode
 	}
 	a.version++
 }
@@ -136,7 +140,7 @@ func (a *Tree) ContainsObject(object IObject) bool {
 	if nodeIdx < 0 || nodeIdx >= int64(len(a.nodes)) {
 		return false
 	}
-	return a.nodes[uint(nodeIdx)].object == object
+	return a.nodes[uint32(nodeIdx)].object == object
 }
 
 // InsertObject inserts a new object into the Tree, updates its AABB, and associates it with a node index.
@@ -144,11 +148,19 @@ func (a *Tree) InsertObject(object IObject) {
 	if object == nil {
 		return
 	}
+	ab := object.GetAABB()
+	if ab == nil {
+		return
+	}
+	if idx := ab.GetIndex(); idx >= 0 && idx < int64(len(a.nodes)) && a.nodes[uint32(idx)].object == object {
+		a.UpdateObject(object)
+		return
+	}
 	nodeIndex, node := a.allocateNode()
 	node.object = object
-	node.aabb.ExpandInPlace(object.GetAABB(), a.margin)
+	node.aabb.ExpandInPlace(ab, a.margin)
 	a.insertLeaf(nodeIndex)
-	object.GetAABB().SetIndex(int64(nodeIndex))
+	ab.SetIndex(int64(nodeIndex))
 	a.version++
 }
 
@@ -157,20 +169,19 @@ func (a *Tree) RemoveObject(object IObject) {
 	if object == nil {
 		return
 	}
-	aabb := object.GetAABB()
-	if aabb == nil {
+	ab := object.GetAABB()
+	if ab == nil {
 		return
 	}
-	nodeIdx := aabb.GetIndex()
-	aabb.SetIndex(-1)
+	nodeIdx := ab.GetIndex()
 	if nodeIdx < 0 || nodeIdx >= int64(len(a.nodes)) {
 		return
 	}
-	nodeIndex := uint(nodeIdx)
-	node := a.nodes[nodeIndex]
-	if node.object != object {
+	nodeIndex := uint32(nodeIdx)
+	if a.nodes[nodeIndex].object != object {
 		return
 	}
+	ab.SetIndex(-1)
 	a.removeLeaf(nodeIndex)
 	a.deallocateNode(nodeIndex)
 	a.version++
@@ -181,53 +192,50 @@ func (a *Tree) UpdateObject(object IObject) {
 	if object == nil {
 		return
 	}
-	aabb := object.GetAABB()
-	if aabb == nil {
+	ab := object.GetAABB()
+	if ab == nil {
 		return
 	}
-	nodeIdx := aabb.GetIndex()
+	nodeIdx := ab.GetIndex()
 	if nodeIdx < 0 || nodeIdx >= int64(len(a.nodes)) {
 		return
 	}
-	nodeIndex := uint(nodeIdx)
+	nodeIndex := uint32(nodeIdx)
 	node := a.nodes[nodeIndex]
 	if node.object != object {
 		return
 	}
-	// Branch Prediction amichevole: se è nel Fat Margin e non si è ristretto eccessivamente, non facciamo nulla
-	if node.aabb.Contains(aabb) {
+	if node.aabb.Contains(ab) {
 		maxExcess := a.margin * 4.0
-		if (node.aabb.maxX-node.aabb.minX)-(aabb.maxX-aabb.minX) <= maxExcess &&
-			(node.aabb.maxY-node.aabb.minY)-(aabb.maxY-aabb.minY) <= maxExcess &&
-			(node.aabb.maxZ-node.aabb.minZ)-(aabb.maxZ-aabb.minZ) <= maxExcess {
+		if (node.aabb.maxX-node.aabb.minX)-(ab.maxX-ab.minX) <= maxExcess &&
+			(node.aabb.maxY-node.aabb.minY)-(ab.maxY-ab.minY) <= maxExcess &&
+			(node.aabb.maxZ-node.aabb.minZ)-(ab.maxZ-ab.minZ) <= maxExcess {
 			return
 		}
 	}
-	// Riaggiorna la foglia direttamente senza deallocare/riallocare il nodo
-	a.updateLeaf(nodeIndex, aabb)
+	a.updateLeaf(nodeIndex, ab)
 	a.version++
 }
 
 // QueryOverlaps identifies and returns all objects in the tree whose AABBs overlap with the given object's AABB.
 // It is read-only and safe for concurrent calls on the same Tree.
 func (a *Tree) QueryOverlaps(object IObject, callback func(object IObject) bool) {
-	if a.rootNodeIndex == NullNode {
+	if a.rootNodeIndex == NullNode || object == nil {
 		return
 	}
 	testAabb := object.GetAABB()
+	if testAabb == nil {
+		return
+	}
 	nodes := a.nodes
-	var localStack [treeLocalStackCap]uint
+	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
 	stackIndex := 1
 
 	for stackIndex > 0 {
 		stackIndex--
-		nodeIndex := stack[stackIndex]
-		if nodeIndex == NullNode {
-			continue
-		}
-		node := nodes[nodeIndex]
+		node := nodes[stack[stackIndex]]
 		if node.aabb.Overlaps(testAabb) {
 			if node.IsLeaf() {
 				if node.object != object {
@@ -236,51 +244,44 @@ func (a *Tree) QueryOverlaps(object IObject, callback func(object IObject) bool)
 					}
 				}
 			} else {
-				if (stackIndex + 2) > len(stack) {
+				if stackIndex+2 > len(stack) {
 					stack = growLocalTreeStack(stack)
 				}
-				// Push dei nodi figli
+				stack[stackIndex+1] = node.rightNodeIndex
 				stack[stackIndex] = node.leftNodeIndex
-				stackIndex++
-				stack[stackIndex] = node.rightNodeIndex
-				stackIndex++
+				stackIndex += 2
 			}
 		}
 	}
 }
 
-// QueryPoint2d searches the tree for objects whose AABBs contain the given point, with tolerance defined by epsilon.
+// QueryPoint2d searches the tree for objects whose AABBs contain the given 2D point.
 // It is read-only and safe for concurrent calls on the same Tree.
 func (a *Tree) QueryPoint2d(px, py float64, callback func(object IObject) bool) {
 	if a.rootNodeIndex == NullNode {
 		return
 	}
 	nodes := a.nodes
-	var localStack [treeLocalStackCap]uint
+	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
 	stackIndex := 1
 
 	for stackIndex > 0 {
 		stackIndex--
-		nodeIndex := stack[stackIndex]
-		if nodeIndex == NullNode {
-			continue
-		}
-		node := nodes[nodeIndex]
+		node := nodes[stack[stackIndex]]
 		if node.aabb.ContainsPoint2d(px, py) {
 			if node.IsLeaf() {
 				if callback(node.object) {
 					break
 				}
 			} else {
-				if (stackIndex + 2) > len(stack) {
+				if stackIndex+2 > len(stack) {
 					stack = growLocalTreeStack(stack)
 				}
+				stack[stackIndex+1] = node.rightNodeIndex
 				stack[stackIndex] = node.leftNodeIndex
-				stackIndex++
-				stack[stackIndex] = node.rightNodeIndex
-				stackIndex++
+				stackIndex += 2
 			}
 		}
 	}
@@ -293,31 +294,26 @@ func (a *Tree) QueryPoint3d(px, py, pz float64, callback func(object IObject) bo
 		return
 	}
 	nodes := a.nodes
-	var localStack [treeLocalStackCap]uint
+	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
 	stackIndex := 1
 
 	for stackIndex > 0 {
 		stackIndex--
-		nodeIndex := stack[stackIndex]
-		if nodeIndex == NullNode {
-			continue
-		}
-		node := nodes[nodeIndex]
+		node := nodes[stack[stackIndex]]
 		if node.aabb.ContainsPoint3d(px, py, pz) {
 			if node.IsLeaf() {
 				if callback(node.object) {
 					break
 				}
 			} else {
-				if (stackIndex + 2) > len(stack) {
+				if stackIndex+2 > len(stack) {
 					stack = growLocalTreeStack(stack)
 				}
+				stack[stackIndex+1] = node.rightNodeIndex
 				stack[stackIndex] = node.leftNodeIndex
-				stackIndex++
-				stack[stackIndex] = node.rightNodeIndex
-				stackIndex++
+				stackIndex += 2
 			}
 		}
 	}
@@ -330,18 +326,14 @@ func (a *Tree) QueryFrustum(frustum *Frustum, callback func(object IObject) bool
 		return
 	}
 	nodes := a.nodes
-	var localStack [treeLocalStackCap]uint
+	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
 	stackIndex := 1
 
 	for stackIndex > 0 {
 		stackIndex--
-		nodeIndex := stack[stackIndex]
-		if nodeIndex == NullNode {
-			continue
-		}
-		node := nodes[nodeIndex]
+		node := nodes[stack[stackIndex]]
 		box := node.aabb
 		if intersectFrustumBounds(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, frustum) {
 			if node.IsLeaf() {
@@ -349,16 +341,14 @@ func (a *Tree) QueryFrustum(frustum *Frustum, callback func(object IObject) bool
 					break
 				}
 			} else {
-				if (stackIndex + 2) > len(stack) {
+				if stackIndex+2 > len(stack) {
 					stack = growLocalTreeStack(stack)
 				}
+				stack[stackIndex+1] = node.rightNodeIndex
 				stack[stackIndex] = node.leftNodeIndex
-				stackIndex++
-				stack[stackIndex] = node.rightNodeIndex
-				stackIndex++
+				stackIndex += 2
 			}
 		}
-		// Altrimenti, se il nodo è fuori dal Frustum, l'intero ramo viene scartato! (Frustum Culling)
 	}
 }
 
@@ -366,10 +356,11 @@ func (a *Tree) QueryFrustum(frustum *Frustum, callback func(object IObject) bool
 // pruning subtrees per frustum bit and invoking callback once per leaf with its matching bitmask.
 // It is read-only and safe for concurrent calls on the same Tree.
 func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback func(object IObject, leafMask uint32) bool) {
-	if a.rootNodeIndex == NullNode || activeMask == 0 {
+	if a.rootNodeIndex == NullNode || frustums == nil || activeMask == 0 {
 		return
 	}
-	fLen := len(frustums.Container)
+	container := frustums.Container
+	fLen := len(container)
 	if fLen == 0 {
 		return
 	}
@@ -380,19 +371,19 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 		}
 	}
 	nodes := a.nodes
-	var localStack [treeLocalStackCap]uint
+	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
+
 	if activeMask&(activeMask-1) == 0 {
-		f := frustums.Container[bits.TrailingZeros32(activeMask)]
+		f := container[bits.TrailingZeros32(activeMask)]
+		if f == nil {
+			return
+		}
 		stack[0] = a.rootNodeIndex
 		stackIndex := 1
 		for stackIndex > 0 {
 			stackIndex--
-			nodeIndex := stack[stackIndex]
-			if nodeIndex == NullNode {
-				continue
-			}
-			node := nodes[nodeIndex]
+			node := nodes[stack[stackIndex]]
 			box := node.aabb
 			if intersectFrustumBounds(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, f) {
 				if node.IsLeaf() {
@@ -400,18 +391,18 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 						break
 					}
 				} else {
-					if (stackIndex + 2) > len(stack) {
+					if stackIndex+2 > len(stack) {
 						stack = growLocalTreeStack(stack)
 					}
+					stack[stackIndex+1] = node.rightNodeIndex
 					stack[stackIndex] = node.leftNodeIndex
-					stackIndex++
-					stack[stackIndex] = node.rightNodeIndex
-					stackIndex++
+					stackIndex += 2
 				}
 			}
 		}
 		return
 	}
+
 	var localMask [treeLocalStackCap]uint32
 	stackMask := localMask[:]
 
@@ -421,12 +412,8 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 
 	for stackIndex > 0 {
 		stackIndex--
-		nodeIndex := stack[stackIndex]
+		node := nodes[stack[stackIndex]]
 		mask := stackMask[stackIndex]
-		if nodeIndex == NullNode || mask == 0 {
-			continue
-		}
-		node := nodes[nodeIndex]
 		box := node.aabb
 		minX, minY, minZ := box.minX, box.minY, box.minZ
 		maxX, maxY, maxZ := box.maxX, box.maxY, box.maxZ
@@ -436,7 +423,7 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 		for rem != 0 {
 			bit := bits.TrailingZeros32(rem)
 			rem &^= 1 << bit
-			if f := frustums.Container[bit]; f != nil && intersectFrustumBounds(minX, minY, minZ, maxX, maxY, maxZ, f) {
+			if f := container[bit]; f != nil && intersectFrustumBounds(minX, minY, minZ, maxX, maxY, maxZ, f) {
 				hitMask |= 1 << bit
 			}
 		}
@@ -448,78 +435,62 @@ func (a *Tree) QueryFrustumsMask(frustums *Frustums, activeMask uint32, callback
 				break
 			}
 		} else {
-			if (stackIndex + 2) > len(stack) {
+			if stackIndex+2 > len(stack) {
 				stack, stackMask = growLocalTreeStackMask(stack, stackMask)
 			}
+			stack[stackIndex+1] = node.rightNodeIndex
 			stack[stackIndex] = node.leftNodeIndex
+			stackMask[stackIndex+1] = hitMask
 			stackMask[stackIndex] = hitMask
-			stackIndex++
-			stack[stackIndex] = node.rightNodeIndex
-			stackMask[stackIndex] = hitMask
-			stackIndex++
+			stackIndex += 2
 		}
 	}
 }
 
 // QueryRay performs a raycast query against the AABB tree, calling the callback for each intersected object within range.
-// oX, oY, oZ represent the origin of the ray.
-// dirX, dirY, dirZ represent the direction vector of the ray.
-// maxDistance specifies the maximum distance for the ray to query.
-// callback is invoked with each intersected object and its distance, and may update the maxDistance dynamically.
 // It is read-only and safe for concurrent calls on the same Tree.
 func (a *Tree) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float64, callback func(object IObject, distance float64) (float64, bool)) {
 	if a.rootNodeIndex == NullNode {
 		return
 	}
-	// Pre-calcolo delle inverse per la vettorizzazione dello Slab Method
 	invDirX := 1.0 / dirX
 	invDirY := 1.0 / dirY
 	invDirZ := 1.0 / dirZ
 
 	nodes := a.nodes
-	var localStack [treeLocalStackCap]uint
+	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
 	stackIndex := 1
 
 	for stackIndex > 0 {
 		stackIndex--
-		nodeIndex := stack[stackIndex]
-		if nodeIndex == NullNode {
-			continue
-		}
-		node := nodes[nodeIndex]
+		node := nodes[stack[stackIndex]]
 		tMin, hit := node.aabb.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
-		// Ray Culling: scartiamo l'intero ramo se è più lontano del nostro limite attuale
 		if hit && tMin <= maxDistance {
 			if node.IsLeaf() {
-				// Narrow-phase test: verifichiamo l'intersezione esatta contro l'AABB tight dell'oggetto
-				tightAABB := node.object.GetAABB()
-				if tightAABB != nil {
+				if tightAABB := node.object.GetAABB(); tightAABB != nil {
 					tMinTight, hitTight := tightAABB.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
 					if hitTight && tMinTight <= maxDistance {
-						if newMax, ok := callback(node.object, tMinTight); ok {
-							if newMax < maxDistance {
-								maxDistance = newMax
-							}
+						if newMax, ok := callback(node.object, tMinTight); ok && newMax < maxDistance {
+							maxDistance = newMax
 						}
 					}
 				}
 			} else {
-				if (stackIndex + 2) > len(stack) {
+				if stackIndex+2 > len(stack) {
 					stack = growLocalTreeStack(stack)
 				}
+				stack[stackIndex+1] = node.rightNodeIndex
 				stack[stackIndex] = node.leftNodeIndex
-				stackIndex++
-				stack[stackIndex] = node.rightNodeIndex
-				stackIndex++
+				stackIndex += 2
 			}
 		}
 	}
 }
 
 // allocateNode manages the allocation of a new node in the tree, resizing the node array if capacity is exceeded.
-func (a *Tree) allocateNode() (uint, *Node) {
+func (a *Tree) allocateNode() (uint32, *Node) {
 	if a.nextFreeNodeIndex == NullNode {
 		grow := max(max(a.nodeCapacity, a.growthSize), 16)
 		a.growTo(a.nodeCapacity + grow)
@@ -537,12 +508,8 @@ func (a *Tree) allocateNode() (uint, *Node) {
 }
 
 // deallocateNode removes a node from the tree, marking it as free and linking it to the free list for reuse.
-func (a *Tree) deallocateNode(nodeIndex uint) {
-	if len(a.nodes) == 0 {
-		return
-	}
-
-	if nodeIndex < uint(len(a.nodes)) {
+func (a *Tree) deallocateNode(nodeIndex uint32) {
+	if nodeIndex < uint32(len(a.nodes)) {
 		deallocatedNode := a.nodes[nodeIndex]
 		deallocatedNode.object = nil
 		deallocatedNode.nextNodeIndex = a.nextFreeNodeIndex
@@ -552,32 +519,28 @@ func (a *Tree) deallocateNode(nodeIndex uint) {
 }
 
 // insertLeaf inserts a new leaf node with the given index into the AABB tree, adjusting the tree structure as needed.
-func (a *Tree) insertLeaf(leafNodeIndex uint) {
-	// if the tree is empty, then we make the root the leaf
+func (a *Tree) insertLeaf(leafNodeIndex uint32) {
 	if a.rootNodeIndex == NullNode {
 		a.rootNodeIndex = leafNodeIndex
 		return
 	}
 
-	// search for the best place to put the new leaf in the tree;
-	// we use surface area and depth as search heuristics
+	nodes := a.nodes
 	treeNodeIndex := a.rootNodeIndex
-	leafNode := a.nodes[leafNodeIndex]
+	treeNode := nodes[treeNodeIndex]
+	leafNode := nodes[leafNodeIndex]
 
-	for !a.nodes[treeNodeIndex].IsLeaf() {
-		// because of the test in the while loop above, we know we are never a leaf inside it
-		treeNode := a.nodes[treeNodeIndex]
+	for !treeNode.IsLeaf() {
 		leftNodeIndex := treeNode.leftNodeIndex
 		rightNodeIndex := treeNode.rightNodeIndex
-		leftNode := a.nodes[leftNodeIndex]
-		rightNode := a.nodes[rightNodeIndex]
+		leftNode := nodes[leftNodeIndex]
+		rightNode := nodes[rightNodeIndex]
 
 		combinedAabbSurfaceArea := treeNode.aabb.GetSurfaceAreaMerged(leafNode.aabb)
 
 		newParentNodeCost := 2.0 * combinedAabbSurfaceArea
 		minimumPushDownCost := 2.0 * (combinedAabbSurfaceArea - treeNode.aabb.GetSurfaceArea())
 
-		// use the costs to figure out whether to create a new parent here or descend
 		var costLeft float64
 		var costRight float64
 		leftMergeSurfaceArea := leafNode.aabb.GetSurfaceAreaMerged(leftNode.aabb)
@@ -593,29 +556,25 @@ func (a *Tree) insertLeaf(leafNodeIndex uint) {
 			costRight = (rightMergeSurfaceArea - rightNode.aabb.GetSurfaceArea()) + minimumPushDownCost
 		}
 
-		// if the cost of creating a new parent node here is less than descending in either direction then
-		// we know we need to create a new parent node, here and attach the leaf to that
 		if newParentNodeCost < costLeft && newParentNodeCost < costRight {
 			break
 		}
 
-		// otherwise descend in the cheapest direction
 		if costLeft < costRight {
 			treeNodeIndex = leftNodeIndex
+			treeNode = leftNode
 		} else {
 			treeNodeIndex = rightNodeIndex
+			treeNode = rightNode
 		}
 	}
 
-	// the leafs sibling is going to be the node we found above and we are going to create a new parent node and attach the leaf and this item
 	leafSiblingIndex := treeNodeIndex
-	leafSibling := a.nodes[leafSiblingIndex]
+	leafSibling := treeNode
 	oldParentIndex := leafSibling.parentNodeIndex
 
 	newParentIndex, newParent := a.allocateNode()
 	newParent.parentNodeIndex = oldParentIndex
-	//the new parents aabb is the leaf aabb combined with it's siblings aabb
-	//newParent.aabb = NewAABBMerge(leafNode.aabb, leafSibling.aabb)
 	newParent.aabb.MergeInPlace(leafNode.aabb, leafSibling.aabb)
 	newParent.leftNodeIndex = leafSiblingIndex
 	newParent.rightNodeIndex = leafNodeIndex
@@ -624,45 +583,38 @@ func (a *Tree) insertLeaf(leafNodeIndex uint) {
 	leafSibling.parentNodeIndex = newParentIndex
 
 	if oldParentIndex == NullNode {
-		// the old parent was the root and so this is now the root
 		a.rootNodeIndex = newParentIndex
 	} else {
-		// the old parent was not the root and so we need to patch the left or right index to
-		// point to the new node
 		oldParent := a.nodes[oldParentIndex]
 		if oldParent.leftNodeIndex == leafSiblingIndex {
 			oldParent.leftNodeIndex = newParentIndex
 		} else {
 			oldParent.rightNodeIndex = newParentIndex
 		}
+		a.expandUpwards(oldParentIndex, leafNode.aabb)
 	}
-
-	// finally we need to walk back up the tree fixing heights and areas
-	treeNodeIndex = leafNode.parentNodeIndex
-	a.fixUpwardsTree(treeNodeIndex)
 }
 
 // removeLeaf removes a leaf node from the Tree by reassigning its sibling and restructuring the tree as necessary.
-func (a *Tree) removeLeaf(leafNodeIndex uint) {
-	// if the leaf is the root then we can just clear the root pointer and return
+func (a *Tree) removeLeaf(leafNodeIndex uint32) {
 	if leafNodeIndex == a.rootNodeIndex {
 		a.rootNodeIndex = NullNode
 		return
 	}
-	leafNode := a.nodes[leafNodeIndex]
+	nodes := a.nodes
+	leafNode := nodes[leafNodeIndex]
 	parentNodeIndex := leafNode.parentNodeIndex
-	parentNode := a.nodes[parentNodeIndex]
+	parentNode := nodes[parentNodeIndex]
 	grandParentNodeIndex := parentNode.parentNodeIndex
-	var siblingNodeIndex uint
+	var siblingNodeIndex uint32
 	if parentNode.leftNodeIndex == leafNodeIndex {
 		siblingNodeIndex = parentNode.rightNodeIndex
 	} else {
 		siblingNodeIndex = parentNode.leftNodeIndex
 	}
-	siblingNode := a.nodes[siblingNodeIndex]
+	siblingNode := nodes[siblingNodeIndex]
 	if grandParentNodeIndex != NullNode {
-		// if we have a grandparent (i.e. the parent is not the root) then destroy the parent and connect the sibling to the grandparent in its place
-		grandParentNode := a.nodes[grandParentNodeIndex]
+		grandParentNode := nodes[grandParentNodeIndex]
 		if grandParentNode.leftNodeIndex == parentNodeIndex {
 			grandParentNode.leftNodeIndex = siblingNodeIndex
 		} else {
@@ -670,10 +622,8 @@ func (a *Tree) removeLeaf(leafNodeIndex uint) {
 		}
 		siblingNode.parentNodeIndex = grandParentNodeIndex
 		a.deallocateNode(parentNodeIndex)
-
 		a.fixUpwardsTree(grandParentNodeIndex)
 	} else {
-		// if we have no grandparent, then the parent is the root, and so our sibling becomes the root and has it's parent removed
 		a.rootNodeIndex = siblingNodeIndex
 		siblingNode.parentNodeIndex = NullNode
 		a.deallocateNode(parentNodeIndex)
@@ -682,29 +632,42 @@ func (a *Tree) removeLeaf(leafNodeIndex uint) {
 }
 
 // updateLeaf removes the leaf, updates its expanded AABB, and reinserts it into the tree.
-func (a *Tree) updateLeaf(leafNodeIndex uint, newAABB *AABB) {
+func (a *Tree) updateLeaf(leafNodeIndex uint32, newAABB *AABB) {
 	node := a.nodes[leafNodeIndex]
 	a.removeLeaf(leafNodeIndex)
 	node.aabb.ExpandInPlace(newAABB, a.margin)
 	a.insertLeaf(leafNodeIndex)
 }
 
-// fixUpwardsTree recalculates the bounding volumes and heights of nodes moving upwards in the Tree from a given node index.
-func (a *Tree) fixUpwardsTree(treeNodeIndex uint) {
+// expandUpwards propagates AABB expansion upward after an insertion, stopping as soon as an ancestor already encloses leafAABB.
+func (a *Tree) expandUpwards(treeNodeIndex uint32, leafAABB *AABB) {
+	nodes := a.nodes
 	for treeNodeIndex != NullNode {
-		treeNode := a.nodes[treeNodeIndex]
-
-		// fix height and area
-		leftNode := a.nodes[treeNode.leftNodeIndex]
-		rightNode := a.nodes[treeNode.rightNodeIndex]
+		treeNode := nodes[treeNodeIndex]
+		if treeNode.aabb.Contains(leafAABB) {
+			break
+		}
+		leftNode := nodes[treeNode.leftNodeIndex]
+		rightNode := nodes[treeNode.rightNodeIndex]
 		treeNode.aabb.MergeInPlace(leftNode.aabb, rightNode.aabb)
+		treeNodeIndex = treeNode.parentNodeIndex
+	}
+}
 
+// fixUpwardsTree recalculates the bounding volumes of nodes moving upwards in the Tree from a given node index.
+func (a *Tree) fixUpwardsTree(treeNodeIndex uint32) {
+	nodes := a.nodes
+	for treeNodeIndex != NullNode {
+		treeNode := nodes[treeNodeIndex]
+		leftNode := nodes[treeNode.leftNodeIndex]
+		rightNode := nodes[treeNode.rightNodeIndex]
+		treeNode.aabb.MergeInPlace(leftNode.aabb, rightNode.aabb)
 		treeNodeIndex = treeNode.parentNodeIndex
 	}
 }
 
 // growTo increases the tree's node capacity and links the added nodes into the free list.
-func (a *Tree) growTo(newCap uint) {
+func (a *Tree) growTo(newCap uint32) {
 	if newCap <= a.nodeCapacity {
 		return
 	}

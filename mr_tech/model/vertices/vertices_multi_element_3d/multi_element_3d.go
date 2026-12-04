@@ -31,7 +31,13 @@ type MultiElement3D struct {
 	joints        *articulated_dynamics.Joints
 	partViews     []*Part
 	partThings    []ithing.IThing
+	partCurOrig   [][3]float64
+	partCurRot    []*articulated_dynamics.TagAxis
 	partScratchQ  *aabb.Quaternion
+	partLerpQA    *aabb.Quaternion
+	partLerpQB    *aabb.Quaternion
+	partLerpQC    *aabb.Quaternion
+	partLerpAxis  *articulated_dynamics.TagAxis
 	minX          float64
 	minY          float64
 	minZ          float64
@@ -61,6 +67,10 @@ func NewMultiElement3D(cfg *config.Thing, materials *materials.Materials, templa
 		actions:       NewActions(),
 		currentAction: -1,
 		partScratchQ:  aabb.NewQuaternionIdentity(),
+		partLerpQA:    aabb.NewQuaternionIdentity(),
+		partLerpQB:    aabb.NewQuaternionIdentity(),
+		partLerpQC:    aabb.NewQuaternionIdentity(),
+		partLerpAxis:  articulated_dynamics.NewTagAxisIdentity(),
 	}
 	configLinks, cErr := v.createConfigLinks(cfg.MultiElement3D)
 	if cErr != nil {
@@ -82,8 +92,11 @@ func NewMultiElement3D(cfg *config.Thing, materials *materials.Materials, templa
 
 	numParts := v.elements.Len()
 	v.partViews = make([]*Part, numParts)
+	v.partCurOrig = make([][3]float64, numParts)
+	v.partCurRot = make([]*articulated_dynamics.TagAxis, numParts)
 	for i := range numParts {
 		v.partViews[i] = NewPart(v, v.elements.GetEntry(i), i, 0)
+		v.partCurRot[i] = articulated_dynamics.NewTagAxisIdentity()
 	}
 
 	v.partThings = make([]ithing.IThing, numParts)
@@ -505,12 +518,12 @@ func (v *MultiElement3D) PartSyncAttached() {
 		}
 		entry := v.elements.GetEntry(i)
 		mcA := entry.FrameCenterA()
-		rotA := v.joints.GetRotationA(i)
-		rcAx, rcAy, rcAz := rotA.RotatePoint(mcA.X, mcA.Y, mcA.Z)
-		origAX, origAY, origAZ := v.joints.GetOriginsA(i)
+		curRot := v.partCurRot[i]
+		rcAx, rcAy, rcAz := curRot.RotatePoint(mcA.X, mcA.Y, mcA.Z)
+		curOrig := v.partCurOrig[i]
 
 		pEnt := pv.GetSolver().GetEntity()
-		pEnt.MoveCenterTo(cx+origAX+rcAx, cy+origAY+rcAy, cz+origAZ+rcAz)
+		pEnt.MoveCenterTo(cx+curOrig[0]+rcAx, cy+curOrig[1]+rcAy, cz+curOrig[2]+rcAz)
 		pEnt.SetV(0, 0, 0)
 		pEnt.StopAngular()
 		pv.GetSolver().GetCage().SetApplied()
@@ -580,24 +593,68 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 
 		entry := v.elements.GetEntry(i)
 		origAX, origAY, origAZ := v.joints.GetOriginsA(i)
-		origBX, origBY, origBZ := v.joints.GetOriginsB(i)
 		rotA := v.joints.GetRotationA(i)
-		rotB := v.joints.GetRotationB(i)
+		curRot := v.partCurRot[i]
+		if pIdx < 0 || pIdx == i {
+			v.partCurOrig[i][0], v.partCurOrig[i][1], v.partCurOrig[i][2] = origAX, origAY, origAZ
+			curRot.Copy(rotA)
+		} else {
+			pOrig := v.partCurOrig[pIdx]
+			pCurRot := v.partCurRot[pIdx]
+			volA := v.elements.volsA[pIdx]
+			volB := v.elements.volsB[pIdx]
+			tagIdx := v.links.GetTagIndex(i)
+			if volA != nil && tagIdx >= 0 {
+				tagAxisA := volA.GetVertexTag(tagIdx)
+				var tagAxisB *articulated_dynamics.TagAxis
+				if volB != nil {
+					tagAxisB = volB.GetVertexTag(tagIdx)
+				}
+				if tagAxisA != nil {
+					parentLerp := v.elements.GetEntry(pIdx).GetLerpT()
+					tx, ty, tz := tagAxisA.GetOrigin()
+					if parentLerp > 0 && tagAxisB != nil {
+						bx, by, bz := tagAxisB.GetOrigin()
+						tx += parentLerp * (bx - tx)
+						ty += parentLerp * (by - ty)
+						tz += parentLerp * (bz - tz)
+						tagAxisA.ToQuaternion(v.partLerpQA)
+						tagAxisB.ToQuaternion(v.partLerpQB)
+						v.partLerpQA.Slerp(v.partLerpQB, parentLerp, v.partLerpQC)
+						v.partLerpAxis.SetFromQuaternion(v.partLerpQC)
+						pCurRot.MultiplyMatrix(v.partLerpAxis, curRot)
+					} else {
+						pCurRot.MultiplyMatrix(tagAxisA, curRot)
+					}
+					rx, ry, rz := pCurRot.RotatePoint(tx, ty, tz)
+					v.partCurOrig[i][0] = pOrig[0] + rx
+					v.partCurOrig[i][1] = pOrig[1] + ry
+					v.partCurOrig[i][2] = pOrig[2] + rz
+				} else {
+					v.partCurOrig[i] = pOrig
+					curRot.Copy(pCurRot)
+				}
+			} else {
+				v.partCurOrig[i] = pOrig
+				curRot.Copy(pCurRot)
+			}
+		}
 
 		mcA := entry.FrameCenterA()
 		mcB := entry.FrameCenterB()
-		rcAx, rcAy, rcAz := rotA.RotatePoint(mcA.X, mcA.Y, mcA.Z)
-		rcBx, rcBy, rcBz := rotB.RotatePoint(mcB.X, mcB.Y, mcB.Z)
-		dOffX := (origBX - origAX) + (rcBx - rcAx)
-		dOffY := (origBY - origAY) + (rcBy - rcAy)
-		dOffZ := (origBZ - origAZ) + (rcBz - rcAz)
+		rcAx, rcAy, rcAz := curRot.RotatePoint(mcA.X, mcA.Y, mcA.Z)
+		rcBx, rcBy, rcBz := curRot.RotatePoint(mcB.X, mcB.Y, mcB.Z)
+		dOffX := rcBx - rcAx
+		dOffY := rcBy - rcAy
+		dOffZ := rcBz - rcAz
 
-		entry.CompileAttached(rotA, rotB, dOffX, dOffY, dOffZ)
+		entry.CompileAttached(curRot, curRot, dOffX, dOffY, dOffZ)
 
-		relX := origAX + rcAx
-		relY := origAY + rcAy
-		relZ := origAZ + rcAz
-		rotA.ToQuaternion(v.partScratchQ)
+		curOrig := v.partCurOrig[i]
+		relX := curOrig[0] + rcAx
+		relY := curOrig[1] + rcAy
+		relZ := curOrig[2] + rcAz
+		curRot.ToQuaternion(v.partScratchQ)
 		pqx, pqy, pqz, pqw := v.partScratchQ.Get()
 		pEnt := pv.GetSolver().GetEntity()
 		pEnt.MoveCenterTo(cx+relX, cy+relY, cz+relZ)

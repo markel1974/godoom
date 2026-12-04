@@ -32,7 +32,7 @@ func (st *CylinderOBBSatState) TestAxis(ax, ay, az float64) {
 	if proj < 0.0 {
 		ax, ay, az, proj = -ax, -ay, -az, -proj
 	}
-	cylExt := st.cR*math.Hypot(ax, ay) + st.cHZ*math.Abs(az)
+	cylExt := st.cR*math.Sqrt(ax*ax+ay*ay) + st.cHZ*math.Abs(az)
 	obbExt := st.bAxes.ProjectNormal(ax, ay, az, st.bhx, st.bhy, st.bhz)
 	ov := cylExt + obbExt - proj
 	if ov <= 0.0 {
@@ -56,9 +56,9 @@ func (om *OBBManifold) ComputeCylinderSweptAtOffset(cAX, cAY, cAZ, dAX, dAY, dAZ
 	sumR, sumZ := rA+rB, hzA+hzB
 
 	hit1, pen1, gap1, nx1, ny1, nz1 := evalCylinderCylinder(rel1X, rel1Y, rel1Z, sumR, sumZ)
-	totalSweep := math.Hypot(math.Hypot(relVX, relVY), relVZ)
+	totalSweep := math.Sqrt(relVX*relVX + relVY*relVY + relVZ*relVZ)
 	if totalSweep > 1e-4 {
-		minDim := 2.0 * math.Min(math.Min(rA, hzA), math.Min(rB, hzB))
+		minDim := 2.0 * min(rA, hzA, rB, hzB)
 		needCCD := !hit1
 		if hit1 && totalSweep > minDim*0.5 {
 			needCCD = true
@@ -74,9 +74,9 @@ func (om *OBBManifold) ComputeCylinderSweptAtOffset(cAX, cAY, cAZ, dAX, dAY, dAZ
 				relTX, relTY, relTZ := rel0X+relVX*t, rel0Y+relVY*t, rel0Z+relVZ*t
 				nxT, nyT, nzT := sweptCylinderNormal(relTX, relTY, relTZ, relVX, relVY, relVZ, fromZCap)
 				remT := 1.0 - t
-				linAdv := math.Max(0.0, -(relVX*nxT+relVY*nyT+relVZ*nzT)) * remT
+				linAdv := max(0.0, -(relVX*nxT+relVY*nyT+relVZ*nzT)) * remT
 				if linAdv > 1e-6 || (hit1 && pen1 > 0.0) {
-					pen := math.Max(1e-4, linAdv)
+					pen := max(1e-4, linAdv)
 					om.hit = true
 					om.gap = 0.0
 					om.normalX, om.normalY, om.normalZ = nxT, nyT, nzT
@@ -115,23 +115,28 @@ func (om *OBBManifold) ComputeCylinderOBBSweptAtOffset(cX, cY, cZ, dCX, dCY, dCZ
 	hit1, pen1, gap1, nx1, ny1, nz1 := evalCylinderOBB(c1X, c1Y, c1Z, cR, cHZ, b1X, b1Y, b1Z, box.axis, bhx, bhy, bhz)
 
 	offX, offY, offZ := dBX-dCX, dBY-dCY, dBZ-dCZ
-	rotBound := box.GetAngularSweepArc()
-	totalSweep := math.Hypot(math.Hypot(offX, offY), offZ) + rotBound
+	thetaB, radB := box.GetAngularSweepBounds()
+	rotBound := radB * thetaB
+	offLen := math.Sqrt(offX*offX + offY*offY + offZ*offZ)
+	totalSweep := offLen + rotBound
 	if totalSweep > 1e-4 {
-		minDim := math.Min(math.Min(2.0*cR, 2.0*cHZ), math.Min(box.GetWidth(), math.Min(box.GetHeight(), box.GetDepth())))
+		minDim := min(2.0*cR, 2.0*cHZ, box.GetWidth(), box.GetHeight(), box.GetDepth())
 		needCCD := !hit1
 		if hit1 && totalSweep > minDim*0.5 {
 			needCCD = true
 			if (nx1*offX + ny1*offY + nz1*offZ) >= -1e-4 {
-				om.qInterpB.CopyFrom(box.qPrev)
-				om.axesB.Set(om.qInterpB.ToAxes())
-				if hit0, _, _, _, _, _ := evalCylinderOBB(cX, cY, cZ, cR, cHZ, bx0, by0, bz0, om.axesB, bhx, bhy, bhz); hit0 {
+				axesB := box.axis
+				if thetaB > 0.0 {
+					om.axesB.Set(box.qPrev.ToAxes())
+					axesB = om.axesB
+				}
+				if hit0, _, _, _, _, _ := evalCylinderOBB(cX, cY, cZ, cR, cHZ, bx0, by0, bz0, axesB, bhx, bhy, bhz); hit0 {
 					needCCD = false
 				}
 			}
 		}
 		if needCCD {
-			if toi, ok := om.findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR, cHZ, box, dBX, dBY, dBZ, offX, offY, offZ, rotBound); ok {
+			if toi, ok := om.findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR, cHZ, box, dBX, dBY, dBZ, offX, offY, offZ, offLen, thetaB, radB, rotBound); ok {
 				return toi
 			}
 		}
@@ -166,7 +171,7 @@ func (om *OBBManifold) ComputeOBBCylinderSweptAtOffset(box *BoundingBox, dAX, dA
 // evalCylinderCylinder evaluates overlap or separation between two aligned cylinders using relative offset.
 // It returns whether they intersect, the penetration or gap distance, and the separating/contact normal.
 func evalCylinderCylinder(rx, ry, rz, sumR, sumZ float64) (hit bool, pen, gap, nx, ny, nz float64) {
-	dXY := math.Hypot(rx, ry)
+	dXY := math.Sqrt(rx*rx + ry*ry)
 	penR := sumR - dXY
 	penZ := sumZ - math.Abs(rz)
 	signZ := 1.0
@@ -176,9 +181,11 @@ func evalCylinderCylinder(rx, ry, rz, sumR, sumZ float64) (hit bool, pen, gap, n
 	if penR < 0.0 || penZ < 0.0 {
 		if penR < 0.0 && penZ < 0.0 {
 			gR, gZ := -penR, -penZ
-			g := math.Hypot(gR, gZ)
+			g := math.Sqrt(gR*gR + gZ*gZ)
 			if g > 1e-12 && dXY > 1e-12 {
-				return false, 0.0, g, (rx / dXY) * (gR / g), (ry / dXY) * (gR / g), signZ * (gZ / g)
+				invG := 1.0 / g
+				invDXY := gR * invG / dXY
+				return false, 0.0, g, rx * invDXY, ry * invDXY, signZ * (gZ * invG)
 			}
 			return false, 0.0, g, 0.0, 0.0, signZ
 		}
@@ -186,7 +193,8 @@ func evalCylinderCylinder(rx, ry, rz, sumR, sumZ float64) (hit bool, pen, gap, n
 			return false, 0.0, -penZ, 0.0, 0.0, signZ
 		}
 		if dXY > 1e-12 {
-			return false, 0.0, -penR, rx / dXY, ry / dXY, 0.0
+			invDXY := 1.0 / dXY
+			return false, 0.0, -penR, rx * invDXY, ry * invDXY, 0.0
 		}
 		return false, 0.0, -penR, 1.0, 0.0, 0.0
 	}
@@ -194,7 +202,8 @@ func evalCylinderCylinder(rx, ry, rz, sumR, sumZ float64) (hit bool, pen, gap, n
 		return true, penZ, 0.0, 0.0, 0.0, signZ
 	}
 	if dXY > 1e-12 {
-		return true, penR, 0.0, rx / dXY, ry / dXY, 0.0
+		invDXY := 1.0 / dXY
+		return true, penR, 0.0, rx * invDXY, ry * invDXY, 0.0
 	}
 	return true, penR, 0.0, 1.0, 0.0, 0.0
 }
@@ -205,15 +214,14 @@ func (om *OBBManifold) populateCylinderCylinderContact(lx, ly, lz, rA, hzA, rx, 
 	om.points.SetPenetration(pen)
 	if math.Abs(nz) >= 0.7 {
 		relX, relY := lx-rx, ly-ry
-		dXY := math.Hypot(relX, relY)
+		dXY := math.Sqrt(relX*relX + relY*relY)
 		px, py := lx, ly
 		if dXY > 1e-12 {
-			uMin := math.Max(-rB, dXY-rA)
-			uMax := math.Min(rB, dXY+rA)
-			uMid := 0.5 * (uMin + uMax)
-			ux, uy := relX/dXY, relY/dXY
-			px = rx + ux*uMid
-			py = ry + uy*uMid
+			uMin := max(-rB, dXY-rA)
+			uMax := min(rB, dXY+rA)
+			scale := 0.5 * (uMin + uMax) / dXY
+			px = rx + relX*scale
+			py = ry + relY*scale
 		}
 		signZ := 1.0
 		if nz < 0.0 {
@@ -225,12 +233,12 @@ func (om *OBBManifold) populateCylinderCylinderContact(lx, ly, lz, rA, hzA, rx, 
 	}
 
 	dx, dy := lx-rx, ly-ry
-	dXY := math.Hypot(dx, dy)
+	dXY := math.Sqrt(dx*dx + dy*dy)
 	uMid := 0.5 * ((dXY - rA) + rB)
 	px := rx + nx*uMid
 	py := ry + ny*uMid
-	zMin := math.Max(lz-hzA, rz-hzB)
-	zMax := math.Min(lz+hzA, rz+hzB)
+	zMin := max(lz-hzA, rz-hzB)
+	zMax := min(lz+hzA, rz+hzB)
 	var pz float64
 	if zMin <= zMax {
 		pz = 0.5 * (zMin + zMax)
@@ -242,7 +250,7 @@ func (om *OBBManifold) populateCylinderCylinderContact(lx, ly, lz, rA, hzA, rx, 
 
 // findCylinderOBBSweptImpact advances a swept cylinder and OBB to the first impact time.
 // It returns the impact fraction and whether contact was found, updating the manifold on hit.
-func (om *OBBManifold) findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR, cHZ float64, box *BoundingBox, dBX, dBY, dBZ, offX, offY, offZ, rotBound float64) (float64, bool) {
+func (om *OBBManifold) findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR, cHZ float64, box *BoundingBox, dBX, dBY, dBZ, offX, offY, offZ, offLen, thetaB, radB, rotBound float64) (float64, bool) {
 	const maxCAIter = 32
 	const ccdGapTol = 1e-3
 	const minProgressStep = 1e-12
@@ -250,41 +258,54 @@ func (om *OBBManifold) findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR,
 	bx0, by0, bz0 := box.center.Get()
 	bhx, bhy, bhz := box.size.GetCenter()
 	baseDX, baseDY, baseDZ := bx0-cX, by0-cY, bz0-cZ
-	offLen := math.Hypot(math.Hypot(offX, offY), offZ)
-	thetaB, radB := box.GetAngularSweepBounds()
-	cylBoundRad := math.Hypot(cR, cHZ)
+
+	rotB := thetaB > 0.0
+	curAxesB := box.axis
+	cylBoundRad := 0.0
+	if rotB {
+		cylBoundRad = math.Sqrt(cR*cR + cHZ*cHZ)
+	}
 
 	t := 0.0
 	hitFound := false
-	var hitPen, hitGap, hitNX, hitNY, hitNZ float64
+	var hitPen, hitNX, hitNY, hitNZ float64
 
 	for range maxCAIter {
-		box.qPrev.Slerp(box.qRotation, t, om.qInterpB)
-		om.axesB.Set(om.qInterpB.ToAxes())
+		if rotB {
+			box.qPrev.Slerp(box.qRotation, t, om.qInterpB)
+			om.axesB.Set(om.qInterpB.ToAxes())
+			curAxesB = om.axesB
+		}
 
 		curCX, curCY, curCZ := cX+dCX*t, cY+dCY*t, cZ+dCZ*t
 		curBX, curBY, curBZ := bx0+dBX*t, by0+dBY*t, bz0+dBZ*t
-		hit, pen, gap, nx, ny, nz := evalCylinderOBB(curCX, curCY, curCZ, cR, cHZ, curBX, curBY, curBZ, om.axesB, bhx, bhy, bhz)
+		hit, pen, gap, nx, ny, nz := evalCylinderOBB(curCX, curCY, curCZ, cR, cHZ, curBX, curBY, curBZ, curAxesB, bhx, bhy, bhz)
 		if hit {
 			hitFound = true
-			hitPen, hitGap, hitNX, hitNY, hitNZ = pen, 0.0, nx, ny, nz
+			hitPen, hitNX, hitNY, hitNZ = pen, nx, ny, nz
 			break
 		}
 
-		curDX := baseDX + offX*t
-		curDY := baseDY + offY*t
-		curDZ := baseDZ + offZ*t
-		maxFutureDist := math.Sqrt(curDX*curDX+curDY*curDY+curDZ*curDZ) + offLen*(1.0-t)
-		effRadB := math.Min(radB, maxFutureDist+cylBoundRad)
-		closeRate := math.Max(0.0, offX*nx+offY*ny+offZ*nz) + effRadB*thetaB
+		effRotBound := 0.0
+		if rotB {
+			curDX := baseDX + offX*t
+			curDY := baseDY + offY*t
+			curDZ := baseDZ + offZ*t
+			maxFutureDist := math.Sqrt(curDX*curDX+curDY*curDY+curDZ*curDZ) + offLen*(1.0-t)
+			effRotBound = min(radB, maxFutureDist+cylBoundRad) * thetaB
+		}
+		closeRate := max(0.0, offX*nx+offY*ny+offZ*nz) + effRotBound
 		if gap <= ccdGapTol {
 			if closeRate > 1e-9 && t < 1.0 {
-				t = math.Min(1.0, t+(gap+1e-4)/closeRate)
-				box.qPrev.Slerp(box.qRotation, t, om.qInterpB)
-				om.axesB.Set(om.qInterpB.ToAxes())
-				_, hitPen, _, hitNX, hitNY, hitNZ = evalCylinderOBB(cX+dCX*t, cY+dCY*t, cZ+dCZ*t, cR, cHZ, bx0+dBX*t, by0+dBY*t, bz0+dBZ*t, om.axesB, bhx, bhy, bhz)
+				t = min(1.0, t+(gap+1e-4)/closeRate)
+				if rotB {
+					box.qPrev.Slerp(box.qRotation, t, om.qInterpB)
+					om.axesB.Set(om.qInterpB.ToAxes())
+					curAxesB = om.axesB
+				}
+				_, hitPen, _, hitNX, hitNY, hitNZ = evalCylinderOBB(cX+dCX*t, cY+dCY*t, cZ+dCZ*t, cR, cHZ, bx0+dBX*t, by0+dBY*t, bz0+dBZ*t, curAxesB, bhx, bhy, bhz)
 			} else {
-				hitPen, hitGap, hitNX, hitNY, hitNZ = math.Max(1e-4, gap), gap, nx, ny, nz
+				hitPen, hitNX, hitNY, hitNZ = max(1e-4, gap), nx, ny, nz
 			}
 			hitFound = true
 			break
@@ -307,17 +328,16 @@ func (om *OBBManifold) findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR,
 	}
 
 	remT := 1.0 - t
-	linAdv := math.Max(0.0, offX*hitNX+offY*hitNY+offZ*hitNZ) * remT
+	linAdv := max(0.0, offX*hitNX+offY*hitNY+offZ*hitNZ) * remT
 	angAdv := rotBound * remT * 0.5
-	pen := math.Max(math.Max(1e-4, hitPen), linAdv+angAdv)
-	_ = hitGap
+	pen := max(1e-4, hitPen, linAdv+angAdv)
 
 	om.hit = true
 	om.gap = 0.0
 	om.normalX, om.normalY, om.normalZ = hitNX, hitNY, hitNZ
 	curCX, curCY, curCZ := cX+dCX*t, cY+dCY*t, cZ+dCZ*t
 	curBX, curBY, curBZ := bx0+dBX*t, by0+dBY*t, bz0+dBZ*t
-	om.populateCylinderOBBContact(curCX, curCY, curCZ, cR, cHZ, curBX, curBY, curBZ, om.axesB, bhx, bhy, bhz, hitNX, hitNY, hitNZ, pen)
+	om.populateCylinderOBBContact(curCX, curCY, curCZ, cR, cHZ, curBX, curBY, curBZ, curAxesB, bhx, bhy, bhz, hitNX, hitNY, hitNZ, pen)
 	om.points.Shift(0.5*remT*(dCX+dBX), 0.5*remT*(dCY+dBY), 0.5*remT*(dCZ+dBZ))
 	return t, true
 }
@@ -327,20 +347,21 @@ func (om *OBBManifold) findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR,
 func (om *OBBManifold) populateCylinderOBBContact(cx, cy, cz, cR, cHZ float64, bx, by, bz float64, bAxes *Axes, bhx, bhy, bhz float64, nx, ny, nz, pen float64) {
 	// Single-point midpoint fallback shared by side contacts and tilted Z-cap fallback.
 	var cxS, cyS float64
-	if hXY := math.Hypot(nx, ny); hXY > 1e-9 {
-		cxS = cx - (nx/hXY)*cR
-		cyS = cy - (ny/hXY)*cR
+	if hXYSq := nx*nx + ny*ny; hXYSq > 1e-18 {
+		inv := cR / math.Sqrt(hXYSq)
+		cxS = cx - nx*inv
+		cyS = cy - ny*inv
 	} else {
 		cxS, cyS = cx, cy
 	}
 	_, _, bExtZ := bAxes.Project(bhx, bhy, bhz)
-	zMin := math.Max(cz-cHZ, bz-bExtZ)
-	zMax := math.Min(cz+cHZ, bz+bExtZ)
+	zMin := max(cz-cHZ, bz-bExtZ)
+	zMax := min(cz+cHZ, bz+bExtZ)
 	var pzMid float64
 	if zMin <= zMax {
 		pzMid = 0.5 * (zMin + zMax)
 	} else {
-		pzMid = math.Max(cz-cHZ, math.Min(cz+cHZ, bz))
+		pzMid = max(cz-cHZ, min(cz+cHZ, bz))
 	}
 	qBx, qBy, qBz := closestPointOnOBBWorld(cx, cy, pzMid, bx, by, bz, bAxes, bhx, bhy, bhz)
 	if math.Abs(qBx-cx) <= 1e-9 && math.Abs(qBy-cy) <= 1e-9 && math.Abs(qBz-pzMid) <= 1e-9 {
@@ -394,6 +415,7 @@ func (om *OBBManifold) populateCylinderOBBContact(cx, cy, cz, cR, cHZ float64, b
 		om.points.SetSinglePoint(fx, fy, fz, pen)
 		return
 	}
+	invFnZ := 1.0 / fnZ
 	fcX := bx + h[dom]*fnX
 	fcY := by + h[dom]*fnY
 	fcZ := bz + h[dom]*fnZ
@@ -408,6 +430,8 @@ func (om *OBBManifold) populateCylinderOBBContact(cx, cy, cz, cR, cHZ float64, b
 		signZ = -1.0
 	}
 	zCap := cz - signZ*cHZ
+	cRSq := cR * cR
+	cRPadSq := (cR + 1e-2) * (cR + 1e-2)
 
 	signs := [4][2]float64{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}
 	candCount := 0
@@ -419,20 +443,20 @@ func (om *OBBManifold) populateCylinderOBBContact(cx, cy, cz, cR, cHZ float64, b
 		// Alternate projection between horizontal cylinder disk and OBB face rectangle so overhanging faces clip to disk edge.
 		for range 3 {
 			vx, vy := px-cx, py-cy
-			if d := math.Hypot(vx, vy); d > cR {
-				inv := cR / d
+			if dSq := vx*vx + vy*vy; dSq > cRSq {
+				inv := cR / math.Sqrt(dSq)
 				px = cx + vx*inv
 				py = cy + vy*inv
 			}
-			pz = fcZ - (fnX*(px-fcX)+fnY*(py-fcY))/fnZ
+			pz = fcZ - (fnX*(px-fcX)+fnY*(py-fcY))*invFnZ
 			rx, ry, rz := px-fcX, py-fcY, pz-fcZ
-			du := math.Max(-hu, math.Min(hu, rx*buX+ry*buY+rz*buZ))
-			dv := math.Max(-hv, math.Min(hv, rx*bvX+ry*bvY+rz*bvZ))
+			du := max(-hu, min(hu, rx*buX+ry*buY+rz*buZ))
+			dv := max(-hv, min(hv, rx*bvX+ry*bvY+rz*bvZ))
 			px = fcX + du*buX + dv*bvX
 			py = fcY + du*buY + dv*bvY
 			pz = fcZ + du*buZ + dv*bvZ
 		}
-		if (px-cx)*(px-cx)+(py-cy)*(py-cy) > (cR+1e-2)*(cR+1e-2) {
+		if (px-cx)*(px-cx)+(py-cy)*(py-cy) > cRPadSq {
 			continue
 		}
 		cornerPen := signZ * (pz - zCap)
@@ -474,22 +498,23 @@ func evalCylinderOBB(cx, cy, cz, cR, cHZ, bx, by, bz float64, bAxes *Axes, bhx, 
 	st.TestAxis(cx-qx, cy-qy, (cz+sBest)-qz)
 
 	// Alternating projection steps refine skew 3D OBB edge vs circular cylinder rim separating directions.
+	cRSq := cR * cR
 	curQX, curQY, curQZ := qx, qy, qz
 	for range 3 {
 		vx, vy := curQX-cx, curQY-cy
 		px, py := curQX, curQY
-		if vxy := math.Hypot(vx, vy); vxy > cR {
-			inv := cR / vxy
+		if vxySq := vx*vx + vy*vy; vxySq > cRSq {
+			inv := cR / math.Sqrt(vxySq)
 			px, py = cx+vx*inv, cy+vy*inv
 		}
-		pz := math.Max(cz-cHZ, math.Min(cz+cHZ, curQZ))
+		pz := max(cz-cHZ, min(cz+cHZ, curQZ))
 		st.TestAxis(px-curQX, py-curQY, pz-curQZ)
 		curQX, curQY, curQZ = closestPointOnOBBWorld(px, py, pz, bx, by, bz, bAxes, bhx, bhy, bhz)
 		st.TestAxis(px-curQX, py-curQY, pz-curQZ)
 	}
 
 	if st.separated {
-		return false, 0.0, math.Max(0.0, st.maxGap), st.gx, st.gy, st.gz
+		return false, 0.0, max(0.0, st.maxGap), st.gx, st.gy, st.gz
 	}
 	return true, st.minPen, 0.0, st.nx, st.ny, st.nz
 }
@@ -637,8 +662,9 @@ func sweepCylinderInterval(rel0X, rel0Y, rel0Z, relVX, relVY, relVZ, sumR, sumZ 
 		}
 		tz0, tz1 = -math.MaxFloat64, math.MaxFloat64
 	} else {
-		t1 := (-sumZ - rel0Z) / relVZ
-		t2 := (sumZ - rel0Z) / relVZ
+		invVZ := 1.0 / relVZ
+		t1 := (-sumZ - rel0Z) * invVZ
+		t2 := (sumZ - rel0Z) * invVZ
 		if t1 < t2 {
 			tz0, tz1 = t1, t2
 		} else {
@@ -661,12 +687,13 @@ func sweepCylinderInterval(rel0X, rel0Y, rel0Z, relVX, relVY, relVZ, sumR, sumZ 
 			return 0, false, false
 		}
 		sqrtD := math.Sqrt(disc)
-		tr0 = (-b - sqrtD) / a
-		tr1 = (-b + sqrtD) / a
+		invA := 1.0 / a
+		tr0 = (-b - sqrtD) * invA
+		tr1 = (-b + sqrtD) * invA
 	}
 
-	tStart := math.Max(0.0, math.Max(tz0, tr0))
-	tEnd := math.Min(1.0, math.Min(tz1, tr1))
+	tStart := max(0.0, tz0, tr0)
+	tEnd := min(1.0, tz1, tr1)
 	if tStart > tEnd+1e-9 || tEnd < -1e-9 || tStart > 1.0+1e-9 {
 		return 0, false, false
 	}
@@ -688,11 +715,13 @@ func sweptCylinderNormal(rx, ry, rz, vx, vy, vz float64, fromZCap bool) (float64
 		}
 		return 0.0, 0.0, -1.0
 	}
-	if d := math.Hypot(rx, ry); d > 1e-12 {
-		return rx / d, ry / d, 0.0
+	if dSq := rx*rx + ry*ry; dSq > 1e-24 {
+		inv := 1.0 / math.Sqrt(dSq)
+		return rx * inv, ry * inv, 0.0
 	}
-	if dv := math.Hypot(vx, vy); dv > 1e-12 {
-		return -vx / dv, -vy / dv, 0.0
+	if dvSq := vx*vx + vy*vy; dvSq > 1e-24 {
+		inv := -1.0 / math.Sqrt(dvSq)
+		return vx * inv, vy * inv, 0.0
 	}
 	return 1.0, 0.0, 0.0
 }

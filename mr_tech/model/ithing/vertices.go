@@ -14,13 +14,11 @@ type PartSpawnFunc func(partVerts IVertices, collisionGroup uint64) IThing
 type PartReleaseFunc func(part IThing)
 
 // JointAddFunc handles registration of a ragdoll joint for a child thing, including detachment rules.
-type JointAddFunc func(joint *collisions.JointConstraint, childThing IThing, canDetach bool, breakThreshold float64)
+type JointAddFunc func(joint *collisions.JointConstraint)
 
 // IVertices represents the interface for handling vertices, including retrieval, transformations, and related operations.
 type IVertices interface {
 	Setup(thing IThing) error
-
-	SetupParts(onSpawn PartSpawnFunc, onRelease PartReleaseFunc, addJoint JointAddFunc)
 
 	Compile(uint64) bool
 
@@ -34,15 +32,19 @@ type IVertices interface {
 
 	IsMultiPart() bool
 
+	PartsSetup(onSpawn PartSpawnFunc)
+
+	PartsSyncAttached()
+
 	PartLen() int
 
 	PartAt(idx int) IThing
 
+	PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64)
+
+	PartRelease()
+
 	PartImpact(force, dirX, dirY, dirZ float64)
-
-	PartBind(jc *collisions.JointConstraint, breakThreshold float64)
-
-	SyncAttachedParts()
 
 	HasParent() bool
 

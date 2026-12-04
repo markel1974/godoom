@@ -119,8 +119,8 @@ func (v *Sprite) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// SetupParts is a no-op because Sprite does not expose detachable child parts.
-func (v *Sprite) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+// PartsSetup is a no-op because Sprite does not expose detachable child parts.
+func (v *Sprite) PartsSetup(spawnPart ithing.PartSpawnFunc) {
 }
 
 // IsMultiPart reports whether the sprite is composed of multiple parts; sprites are single-part.
@@ -205,11 +205,15 @@ func (v *Sprite) PartImpact(force, dirX, dirY, dirZ float64) {
 }
 
 // PartBind is a no-op for a standalone segment because it has no child joints to bind.
-func (v *Sprite) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
+func (v *Sprite) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
 }
 
-// SyncAttachedParts is a no-op for a standalone segment with no child parts.
-func (v *Sprite) SyncAttachedParts() {
+// PartRelease is a no-op for a standalone segment because release is handled by its owning model.
+func (v *Sprite) PartRelease() {
+}
+
+// PartsSyncAttached is a no-op for a standalone segment with no child parts.
+func (v *Sprite) PartsSyncAttached() {
 }
 
 // IsPhysicsFree reports whether the Sprite is exempt from physics simulation.

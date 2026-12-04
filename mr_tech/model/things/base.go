@@ -119,24 +119,11 @@ func (t *Base) Prepare(thing ithing.IThing, location *volumes.Volume) error {
 	if err := t.IVertices.Setup(thing); err != nil {
 		return err
 	}
-
 	if thing.IsMultiPart() {
 		onSpawn := func(part ithing.IVertices, collisionGroup uint64) ithing.IThing {
 			return NewDetachable(t.things, thing, location, t.id+"_part", part)
 		}
-		onRelease := func(part ithing.IThing) {
-			t.things.StagePart(part)
-		}
-		onAddJoint := func(joint *collisions.JointConstraint, childThing ithing.IThing, canDetach bool, breakThreshold float64) {
-			t.things.AddJoint(joint)
-			if canDetach {
-				childThing.PartBind(joint, breakThreshold)
-				//if binder, ok := childThing.(*Detachable); ok {
-				//	binder.BindJoint(joint, breakThreshold)
-				//}
-			}
-		}
-		thing.SetupParts(onSpawn, onRelease, onAddJoint)
+		thing.PartsSetup(onSpawn)
 	}
 	t.solver = t.IVertices.GetSolver()
 	t.ent = t.solver.GetEntity()

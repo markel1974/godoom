@@ -547,7 +547,7 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 			obj := s.GetCage().GetObject()
 			thing := obj.(ithing.IThing)
 			if parts := thing.PartLen(); parts > 0 {
-				thing.SyncAttachedParts()
+				thing.PartsSyncAttached()
 				for x := 0; x < parts; x++ {
 					p := thing.PartAt(x)
 					if p.HasParent() {

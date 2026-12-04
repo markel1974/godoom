@@ -70,9 +70,16 @@ func (t *Detachable) IsSleeping() bool {
 }
 
 // PartBind binds a ragdoll joint constraint and sets the damage threshold used to break it.
-func (t *Detachable) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
-	t.joint = jc
-	t.breakThreshold = breakThreshold
+func (t *Detachable) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
+	t.things.AddJoint(jc)
+	if canDetach {
+		t.joint = jc
+		t.breakThreshold = breakThreshold
+	}
+}
+
+func (t *Detachable) PartRelease() {
+	t.things.StagePart(t)
 }
 
 // applyRagdollStress accumulates force-based stress on the ragdoll joint and breaks it when the threshold is met.

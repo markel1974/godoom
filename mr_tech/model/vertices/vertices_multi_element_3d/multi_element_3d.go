@@ -17,11 +17,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
-// IPartedVertices supports spawning, releasing, and jointing detachable vertex parts for composite bodies.
-//type IPartedVertices interface {
-//	SetupParts(spawnPart PartSpawnFunc, onRelease PartReleaseFunc, addJoint RagdollJointAddFunc)
-//}
-
 // MultiElement3D represents a 3D vertex-based physical entity with articulated parts, collision solving, and bounds tracking.
 type MultiElement3D struct {
 	id            string
@@ -37,8 +32,6 @@ type MultiElement3D struct {
 	partViews     []*Part
 	partThings    []ithing.IThing
 	partScratchQ  *aabb.Quaternion
-	onPartRelease ithing.PartReleaseFunc
-	onAddJoint    ithing.JointAddFunc
 	minX          float64
 	minY          float64
 	minZ          float64
@@ -127,10 +120,8 @@ func (v *MultiElement3D) IsMultiPart() bool {
 	return true
 }
 
-// SetupParts registers part lifecycle callbacks, spawns part things, assigns their collision group, and recompiles.
-func (v *MultiElement3D) SetupParts(onSpawn ithing.PartSpawnFunc, onPartRelease ithing.PartReleaseFunc, onAddJoint ithing.JointAddFunc) {
-	v.onPartRelease = onPartRelease
-	v.onAddJoint = onAddJoint
+// PartsSetup registers part lifecycle callbacks, spawns part things
+func (v *MultiElement3D) PartsSetup(onSpawn ithing.PartSpawnFunc) {
 	numParts := len(v.partViews)
 	v.partThings = make([]ithing.IThing, numParts)
 	groupID := v.ent.GetId()
@@ -156,7 +147,12 @@ func (v *MultiElement3D) PartAt(idx int) ithing.IThing {
 	return v.partThings[idx]
 }
 
-func (v *MultiElement3D) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
+// PartBind binds this 3D multi-element to a joint constraint, optionally allowing detachment at a break threshold.
+func (v *MultiElement3D) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
+}
+
+// PartRelease releases resources associated with the multi-element 3D part.
+func (v *MultiElement3D) PartRelease() {
 }
 
 // GetSolver returns the collision solver associated with the MultiElement3D instance.
@@ -292,8 +288,9 @@ func (v *MultiElement3D) releaseSubtree(partIdx int, dirX, dirY, dirZ, fMag floa
 			continue
 		}
 		v.partViews[i].ReleasePhysics(subGroupID, vx, vy, vz, wx, wy, wz)
-		if v.onPartRelease != nil && v.partThings[i] != nil {
-			v.onPartRelease(v.partThings[i])
+		detachable := v.partThings[i]
+		if detachable != nil {
+			detachable.PartRelease()
 		}
 	}
 
@@ -308,7 +305,11 @@ func (v *MultiElement3D) releaseSubtree(partIdx int, dirX, dirY, dirZ, fMag floa
 			}
 			jc := v.buildJointConstraint(pIdx, i)
 			jCfg := v.joints.GetJoint(i)
-			v.onAddJoint(jc, v.partThings[i], jCfg.CanDetach(), jCfg.GetDetachThreshold())
+			v.partThings[i].PartBind(jc, jCfg.CanDetach(), jCfg.GetDetachThreshold())
+			//v.onAddJoint(jc)
+			//if jCfg.CanDetach() {
+			//	v.partThings[i].PartBind(jc, jCfg.GetDetachThreshold())
+			//}
 		}
 	}
 }
@@ -373,24 +374,23 @@ func (v *MultiElement3D) SetRagdollMode() {
 			wy = hitDx * fallSpin
 		}
 		v.partViews[i].ReleasePhysics(groupID, vx, vy, vz, wx, wy, wz)
-		if v.onPartRelease != nil && v.partThings[i] != nil {
-			v.onPartRelease(v.partThings[i])
+		detachable := v.partThings[i]
+		if detachable != nil {
+			detachable.PartRelease()
 		}
 	}
 
-	if v.onAddJoint != nil {
-		for i := 1; i < numParts; i++ {
-			if !inRagdoll[i] {
-				continue
-			}
-			pIdx := v.links.GetParent(i)
-			if pIdx < 0 || !inRagdoll[pIdx] {
-				continue
-			}
-			jc := v.buildJointConstraint(pIdx, i)
-			jCfg := v.joints.GetJoint(i)
-			v.onAddJoint(jc, v.partThings[i], jCfg.CanDetach(), jCfg.GetDetachThreshold())
+	for i := 1; i < numParts; i++ {
+		if !inRagdoll[i] {
+			continue
 		}
+		pIdx := v.links.GetParent(i)
+		if pIdx < 0 || !inRagdoll[pIdx] {
+			continue
+		}
+		jc := v.buildJointConstraint(pIdx, i)
+		jCfg := v.joints.GetJoint(i)
+		v.partThings[i].PartBind(jc, jCfg.CanDetach(), jCfg.GetDetachThreshold())
 	}
 
 	if v.solver != nil {
@@ -469,7 +469,7 @@ func (v *MultiElement3D) SetAction(idx int) {
 
 // SyncAttachedParts updates non-free part entities to match the parent entity transform.
 // It recompiles when the parent rotation changes and skips synchronization in ragdoll mode.
-func (v *MultiElement3D) SyncAttachedParts() {
+func (v *MultiElement3D) PartsSyncAttached() {
 	if v.joints.IsRagdoll() || v.ent == nil {
 		return
 	}
@@ -510,7 +510,7 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 
 	if v.compiled && v.compiledTick == tick && qx == v.compiledQX && qy == v.compiledQY && qz == v.compiledQZ && qw == v.compiledQW {
 		if cx != v.compiledCX || cy != v.compiledCY || cz != v.compiledCZ {
-			v.SyncAttachedParts()
+			v.PartsSyncAttached()
 		}
 		if v.minX <= v.maxX {
 			ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)

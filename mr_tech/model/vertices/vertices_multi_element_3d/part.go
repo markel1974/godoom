@@ -50,8 +50,8 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// SetupParts is a no-op for a standalone segment with no child parts to spawn, release, or join.
-func (v *Part) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+// PartsSetup is a no-op for a standalone segment with no child parts to spawn
+func (v *Part) PartsSetup(spawnPart ithing.PartSpawnFunc) {
 }
 
 // IsMultiPart reports whether this standalone part is a multipart aggregate.
@@ -147,7 +147,11 @@ func (v *Part) PartAt(idx int) ithing.IThing {
 }
 
 // PartBind is a no-op for a standalone segment because it has no child joints to bind.
-func (v *Part) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
+func (v *Part) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
+}
+
+// PartRelease is a no-op for a standalone segment because release is handled by its owning model.
+func (v *Part) PartRelease() {
 }
 
 // PartImpact forwards an emerging impact event on this attached segment to its owning model's joint chain.
@@ -159,7 +163,7 @@ func (v *Part) PartImpact(force, dirX, dirY, dirZ float64) {
 }
 
 // SyncAttachedParts is a no-op for a standalone segment with no child parts.
-func (v *Part) SyncAttachedParts() {
+func (v *Part) PartsSyncAttached() {
 }
 
 // QueryOverlaps queries face overlaps against the segment's current centered collision volume.

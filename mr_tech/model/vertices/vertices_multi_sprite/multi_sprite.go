@@ -131,8 +131,8 @@ func (v *MultiSprite) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// SetupParts accepts part lifecycle callbacks; MultiSprite has no detachable parts to initialize.
-func (v *MultiSprite) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+// PartsSetup accepts part lifecycle callbacks; MultiSprite has no detachable parts to initialize.
+func (v *MultiSprite) PartsSetup(spawnPart ithing.PartSpawnFunc) {
 }
 
 // IsMultiPart reports whether the sprite is composed of multiple attached parts.
@@ -171,11 +171,15 @@ func (v *MultiSprite) PartAt(idx int) ithing.IThing {
 }
 
 // PartBind is a no-op for a standalone segment because it has no child joints to bind.
-func (v *MultiSprite) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
+func (v *MultiSprite) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
 }
 
-// SyncAttachedParts synchronizes attached parts with the current sprite state.
-func (v *MultiSprite) SyncAttachedParts() {
+// PartRelease is a no-op for a standalone segment because release is handled by its owning model.
+func (v *MultiSprite) PartRelease() {
+}
+
+// PartsSyncAttached synchronizes attached parts with the current sprite state.
+func (v *MultiSprite) PartsSyncAttached() {
 }
 
 // IsPhysicsFree reports whether the multi-sprite is exempt from physics simulation.

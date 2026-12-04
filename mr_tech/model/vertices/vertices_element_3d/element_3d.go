@@ -252,8 +252,8 @@ func (v *Element3D) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// SetupParts configures callbacks for spawning separated parts, handling releases, and registering ragdoll joints.
-func (v *Element3D) SetupParts(spawnPart ithing.PartSpawnFunc, onRelease ithing.PartReleaseFunc, addJoint ithing.JointAddFunc) {
+// PartsSetup configures callbacks for spawning separated parts
+func (v *Element3D) PartsSetup(spawnPart ithing.PartSpawnFunc) {
 }
 
 // IsMultiPart reports whether the element consists of multiple parts.
@@ -323,6 +323,10 @@ func (v *Element3D) GetThing() ithing.IThing {
 	return v.owner
 }
 
+// PartsSyncAttached is a no-op for a standalone segment with no child parts.
+func (v *Element3D) PartsSyncAttached() {
+}
+
 // PartLen returns the number of child parts exposed by this part.
 func (v *Element3D) PartLen() int {
 	return 0
@@ -334,11 +338,11 @@ func (v *Element3D) PartAt(idx int) ithing.IThing {
 }
 
 // PartBind is a no-op for a standalone segment because it has no child joints to bind.
-func (v *Element3D) PartBind(jc *collisions.JointConstraint, breakThreshold float64) {
+func (v *Element3D) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
 }
 
-// SyncAttachedParts is a no-op for a standalone segment with no child parts.
-func (v *Element3D) SyncAttachedParts() {
+// PartRelease is a no-op for a standalone segment because release is handled by its owning model.
+func (v *Element3D) PartRelease() {
 }
 
 // IsPhysicsFree reports whether the multi-element is exempt from physics simulation.

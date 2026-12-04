@@ -450,6 +450,20 @@ func (t *Base) onElasticCollision(other aabb.IObject, energy float64) {
 	}
 }
 
+// resolveCollisionOwner extracts the colliding IThing and unwraps attached sub-parts to their owning parent thing.
+func resolveCollisionOwner(other aabb.IObject) (ithing.IThing, bool) {
+	thing, ok := other.(ithing.IThing)
+	if !ok {
+		return nil, false
+	}
+	if thing.HasParent() && !thing.IsPhysicsFree() {
+		if owner := thing.GetThing(); owner != nil {
+			return owner, true
+		}
+	}
+	return thing, true
+}
+
 // onInelasticCollision handles an inelastic collision with another object using the given collision energy.
 func (t *Base) onInelasticCollision(other aabb.IObject, energy float64) {
 	//TODO

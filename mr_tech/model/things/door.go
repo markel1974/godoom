@@ -334,8 +334,8 @@ func (d *Door) afterDoorApply() {
 
 // onDoorCollision activates the door for key holders on touch or while closing, then applies elastic collision handling.
 func (d *Door) onDoorCollision(other aabb.IObject, energy float64) {
-	if otherThing, ok := other.(ithing.IThing); ok {
-		if _, isHolder := other.(IKeyHolder); isHolder {
+	if otherThing, ok := resolveCollisionOwner(other); ok {
+		if _, isHolder := otherThing.(IKeyHolder); isHolder {
 			state := d.state
 			activation := d.activation
 			if d.openOffset.Z < 0 {

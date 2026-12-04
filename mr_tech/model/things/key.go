@@ -105,10 +105,12 @@ func (k *Key) StageThinking(playerX float64, playerY float64, playerZ float64) {
 }
 
 func (k *Key) onKeyCollision(other aabb.IObject, energy float64) {
-	if holder, ok := other.(IKeyHolder); ok {
-		if k.collected.CompareAndSwap(false, true) {
-			holder.GiveKey(k.keyId)
-			k.SetActive(false)
+	if otherThing, ok := resolveCollisionOwner(other); ok {
+		if holder, isHolder := otherThing.(IKeyHolder); isHolder {
+			if k.collected.CompareAndSwap(false, true) {
+				holder.GiveKey(k.keyId)
+				k.SetActive(false)
+			}
 		}
 	}
 	k.onElasticCollision(other, energy)

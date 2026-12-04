@@ -54,22 +54,19 @@ func (q *Quaternion) SetAxisAngle(ax, ay, az, angleRad float64) {
 		q.SetIdentity()
 		return
 	}
-	half := angleRad * 0.5
-	s := math.Sin(half) / math.Sqrt(lenSq)
+	sinHalf, cosHalf := math.Sincos(angleRad * 0.5)
+	s := sinHalf / math.Sqrt(lenSq)
 	q.data[0] = ax * s
 	q.data[1] = ay * s
 	q.data[2] = az * s
-	q.data[3] = math.Cos(half)
+	q.data[3] = cosHalf
 }
 
 // SetEulerZYX sets q from intrinsic ZYX (yaw around Z, pitch around Y, roll around X) angles in radians.
 func (q *Quaternion) SetEulerZYX(rollX, pitchY, yawZ float64) {
-	hr := rollX * 0.5
-	hp := pitchY * 0.5
-	hy := yawZ * 0.5
-	sr, cr := math.Sin(hr), math.Cos(hr)
-	sp, cp := math.Sin(hp), math.Cos(hp)
-	sy, cy := math.Sin(hy), math.Cos(hy)
+	sr, cr := math.Sincos(rollX * 0.5)
+	sp, cp := math.Sincos(pitchY * 0.5)
+	sy, cy := math.Sincos(yawZ * 0.5)
 
 	q.data[0] = sr*cp*cy - cr*sp*sy
 	q.data[1] = cr*sp*cy + sr*cp*sy
@@ -227,9 +224,10 @@ func (q *Quaternion) IntegrateAngular(wx, wy, wz, dt float64) {
 		s = (0.5 * dt) * (1.0 - halfThetaSq/6.0)
 		c = 1.0 - 0.5*halfThetaSq
 	} else {
-		halfTheta := math.Sqrt(halfThetaSq)
-		s = math.Sin(halfTheta) / math.Sqrt(omegaSq)
-		c = math.Cos(halfTheta)
+		omega := math.Sqrt(omegaSq)
+		sinHalf, cosHalf := math.Sincos(0.5 * omega * dt)
+		s = sinHalf / omega
+		c = cosHalf
 	}
 
 	dqx := wx * s
@@ -285,12 +283,11 @@ func (q *Quaternion) Slerp(q2 *Quaternion, t float64, out *Quaternion) {
 	}
 
 	theta0 := math.Acos(dot)
-	theta := theta0 * t
-	sinTheta := math.Sin(theta)
-	sinTheta0 := math.Sin(theta0)
+	sinTheta, cosTheta := math.Sincos(theta0 * t)
+	invSinTheta0 := 1.0 / math.Sqrt(1.0-dot*dot)
 
-	s0 := math.Cos(theta) - dot*sinTheta/sinTheta0
-	s1 := sinTheta / sinTheta0
+	s1 := sinTheta * invSinTheta0
+	s0 := cosTheta - dot*s1
 
 	out.data[0] = s0*x1 + s1*x2
 	out.data[1] = s0*y1 + s1*y2

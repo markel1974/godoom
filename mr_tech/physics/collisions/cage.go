@@ -1033,7 +1033,7 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 
 	p0x, p0y, p0z := rFace.Get0()
 	distStart := (s.cX-p0x)*nX + (s.cY-p0y)*nY + (s.cZ-p0z)*nZ
-	rayEff := effectiveRadius(s.entity, s.eRadX, s.eRadY, s.eRadZ, nX, nY, nZ)
+	rayEff := EffectiveRadius(s.entity, s.eRadX, s.eRadY, s.eRadZ, nX, nY, nZ)
 
 	flipped := false
 	var bucket BucketType
@@ -1162,7 +1162,7 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 			solidWE = nAbsX > nAbsY && nAbsX > nAbsZ
 			solidNS = !solidWE && nAbsY > nAbsZ
 			bucket = Normal2BucketType(nX, nY, nZ)
-			rayEff = effectiveRadius(s.entity, s.eRadX, s.eRadY, s.eRadZ, nX, nY, nZ)
+			rayEff = EffectiveRadius(s.entity, s.eRadX, s.eRadY, s.eRadZ, nX, nY, nZ)
 			penetration = cPen
 			dist = -cPen
 			distTarget = rayEff - cPen
@@ -1357,8 +1357,8 @@ func (s *Cage) staticFacesAddTriangleManifold(fc *StaticFaceContact, rFace *Face
 	if !fc.cornerHit {
 		if activeMask := rFace.ActiveEdgeMask(); activeMask != EdgeAllActive && s.eRadX > 0 && s.eRadY > 0 && s.eRadZ > 0 {
 			invRX, invRY, invRZ := 1.0/s.eRadX, 1.0/s.eRadY, 1.0/s.eRadZ
-			_, _, _, feat := ClosestPointOnTriangleFeature((v0x-s.tX)*invRX, (v0y-s.tY)*invRY, (v0z-s.tZ)*invRZ, (v1x-s.tX)*invRX, (v1y-s.tY)*invRY, (v1z-s.tZ)*invRZ, (v2x-s.tX)*invRX, (v2y-s.tY)*invRY, (v2z-s.tZ)*invRZ)
-			if IsInactiveTriangleFeature(feat, activeMask) {
+			_, _, _, feat := FeaturesClosestPointOnTriangle((v0x-s.tX)*invRX, (v0y-s.tY)*invRY, (v0z-s.tZ)*invRZ, (v1x-s.tX)*invRX, (v1y-s.tY)*invRY, (v1z-s.tZ)*invRZ, (v2x-s.tX)*invRX, (v2y-s.tY)*invRY, (v2z-s.tZ)*invRZ)
+			if FeaturesIsInactiveTriangle(feat, activeMask) {
 				return
 			}
 		}

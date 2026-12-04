@@ -16,6 +16,7 @@ func NewFace() *Face {
 	return &Face{}
 }
 
+// SetIFace sets the wrapped IFace implementation used for face geometry and collision queries.
 func (s *Face) SetIFace(face IFace) {
 	s.IFace = face
 }
@@ -108,9 +109,9 @@ func (s *Face) IntersectsFiniteTriangle3D(eRadX, eRadY, eRadZ, cX, cY, cZ, dX, d
 	invRY := 1.0 / eRadY
 	invRZ := 1.0 / eRadZ
 
-	qx, qy, qz, featT := ClosestPointOnTriangleFeature((v0x-tX)*invRX, (v0y-tY)*invRY, (v0z-tZ)*invRZ, (v1x-tX)*invRX, (v1y-tY)*invRY, (v1z-tZ)*invRZ, (v2x-tX)*invRX, (v2y-tY)*invRY, (v2z-tZ)*invRZ)
+	qx, qy, qz, featT := FeaturesClosestPointOnTriangle((v0x-tX)*invRX, (v0y-tY)*invRY, (v0z-tZ)*invRZ, (v1x-tX)*invRX, (v1y-tY)*invRY, (v1z-tZ)*invRZ, (v2x-tX)*invRX, (v2y-tY)*invRY, (v2z-tZ)*invRZ)
 	if qx*qx+qy*qy+qz*qz < 1.0-1e-9 {
-		if allowInactiveEdge || !IsInactiveTriangleFeature(featT, activeMask) {
+		if allowInactiveEdge || !FeaturesIsInactiveTriangle(featT, activeMask) {
 			return true
 		}
 	}
@@ -123,19 +124,19 @@ func (s *Face) IntersectsFiniteTriangle3D(eRadX, eRadY, eRadZ, cX, cY, cZ, dX, d
 		px := cX + tauPlane*dX
 		py := cY + tauPlane*dY
 		pz := cZ + tauPlane*dZ
-		qpx, qpy, qpz, featPlane := ClosestPointOnTriangleFeature((v0x-px)*invRX, (v0y-py)*invRY, (v0z-pz)*invRZ, (v1x-px)*invRX, (v1y-py)*invRY, (v1z-pz)*invRZ, (v2x-px)*invRX, (v2y-py)*invRY, (v2z-pz)*invRZ)
+		qpx, qpy, qpz, featPlane := FeaturesClosestPointOnTriangle((v0x-px)*invRX, (v0y-py)*invRY, (v0z-pz)*invRZ, (v1x-px)*invRX, (v1y-py)*invRY, (v1z-pz)*invRZ, (v2x-px)*invRX, (v2y-py)*invRY, (v2z-pz)*invRZ)
 		if qpx*qpx+qpy*qpy+qpz*qpz < 1.0-1e-9 {
-			if allowInactiveEdge || !IsInactiveTriangleFeature(featPlane, activeMask) {
+			if allowInactiveEdge || !FeaturesIsInactiveTriangle(featPlane, activeMask) {
 				return true
 			}
 		}
 	}
 
-	_, _, _, _, _, _, segSq, _, pierced, segFeat := ClosestSegmentToTriangleFeature(dX*invRX, dY*invRY, dZ*invRZ, (v0x-cX)*invRX, (v0y-cY)*invRY, (v0z-cZ)*invRZ, (v1x-cX)*invRX, (v1y-cY)*invRY, (v1z-cZ)*invRZ, (v2x-cX)*invRX, (v2y-cY)*invRY, (v2z-cZ)*invRZ)
+	_, _, _, _, _, _, segSq, _, pierced, segFeat := FeaturesClosestSegmentToTriangle(dX*invRX, dY*invRY, dZ*invRZ, (v0x-cX)*invRX, (v0y-cY)*invRY, (v0z-cZ)*invRZ, (v1x-cX)*invRX, (v1y-cY)*invRY, (v1z-cZ)*invRZ, (v2x-cX)*invRX, (v2y-cY)*invRY, (v2z-cZ)*invRZ)
 	if segSq >= 1.0-1e-9 {
 		return false
 	}
-	return allowInactiveEdge || pierced || !IsInactiveTriangleFeature(segFeat, activeMask)
+	return allowInactiveEdge || pierced || !FeaturesIsInactiveTriangle(segFeat, activeMask)
 }
 
 // EvalKeepUprightFace evaluates an upright ellipsoid face contact and optional edge or corner adjustment.
@@ -154,11 +155,11 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 	v1x, v1y, v1z := rFace.Get1()
 	v2x, v2y, v2z := rFace.Get2()
 
-	qx, qy, qz, feat := ClosestPointOnTriangleFeature((v0x-tX)*invRX, (v0y-tY)*invRY, (v0z-tZ)*invRZ, (v1x-tX)*invRX, (v1y-tY)*invRY, (v1z-tZ)*invRZ, (v2x-tX)*invRX, (v2y-tY)*invRY, (v2z-tZ)*invRZ)
+	qx, qy, qz, feat := FeaturesClosestPointOnTriangle((v0x-tX)*invRX, (v0y-tY)*invRY, (v0z-tZ)*invRZ, (v1x-tX)*invRX, (v1y-tY)*invRY, (v1z-tZ)*invRZ, (v2x-tX)*invRX, (v2y-tY)*invRY, (v2z-tZ)*invRZ)
 	bestSq := qx*qx + qy*qy + qz*qz
-	inactiveFeat := IsInactiveTriangleFeature(feat, activeMask)
+	inactiveFeat := FeaturesIsInactiveTriangle(feat, activeMask)
 	crossedPlane := distStart >= -satFilterEpsilon && distTarget < 0.0
-	tunneledWall := (solidWE || solidNS) && distStart >= effectiveRadius(ent, eRadX, eRadY, eRadZ, nX, nY, nZ)-satFilterEpsilon && distTarget < 0.0
+	tunneledWall := (solidWE || solidNS) && distStart >= EffectiveRadius(ent, eRadX, eRadY, eRadZ, nX, nY, nZ)-satFilterEpsilon && distTarget < 0.0
 
 	if bestSq >= 1.0-1e-9 {
 		var rx, ry, rz float64
@@ -171,11 +172,11 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 			px := cX + tauPlane*dX
 			py := cY + tauPlane*dY
 			pz := cZ + tauPlane*dZ
-			qpx, qpy, qpz, featPlane := ClosestPointOnTriangleFeature((v0x-px)*invRX, (v0y-py)*invRY, (v0z-pz)*invRZ, (v1x-px)*invRX, (v1y-py)*invRY, (v1z-pz)*invRZ, (v2x-px)*invRX, (v2y-py)*invRY, (v2z-pz)*invRZ)
+			qpx, qpy, qpz, featPlane := FeaturesClosestPointOnTriangle((v0x-px)*invRX, (v0y-py)*invRY, (v0z-pz)*invRZ, (v1x-px)*invRX, (v1y-py)*invRY, (v1z-pz)*invRZ, (v2x-px)*invRX, (v2y-py)*invRY, (v2z-pz)*invRZ)
 			if planeSq := qpx*qpx + qpy*qpy + qpz*qpz; planeSq < 1.0-1e-9 {
 				resolvedPlane = true
 				qxW, qyW, qzW, hasPt = px+qpx*eRadX, py+qpy*eRadY, pz+qpz*eRadZ, true
-				if planeSq > 1e-12 && !IsInactiveTriangleFeature(featPlane, activeMask) {
+				if planeSq > 1e-12 && !FeaturesIsInactiveTriangle(featPlane, activeMask) {
 					rx, ry, rz = qpx, qpy, qpz
 					checkGraze = true
 				}
@@ -187,13 +188,13 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 			if !crossedPlane && dX*dX+dY*dY+dZ*dZ <= 1e-12 {
 				return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
 			}
-			sx, sy, sz, sqx, sqy, sqz, segSq, startSq, pierced, segFeat := ClosestSegmentToTriangleFeature(dX*invRX, dY*invRY, dZ*invRZ, (v0x-cX)*invRX, (v0y-cY)*invRY, (v0z-cZ)*invRZ, (v1x-cX)*invRX, (v1y-cY)*invRY, (v1z-cZ)*invRZ, (v2x-cX)*invRX, (v2y-cY)*invRY, (v2z-cZ)*invRZ)
+			sx, sy, sz, sqx, sqy, sqz, segSq, startSq, pierced, segFeat := FeaturesClosestSegmentToTriangle(dX*invRX, dY*invRY, dZ*invRZ, (v0x-cX)*invRX, (v0y-cY)*invRY, (v0z-cZ)*invRZ, (v1x-cX)*invRX, (v1y-cY)*invRY, (v1z-cZ)*invRZ, (v2x-cX)*invRX, (v2y-cY)*invRY, (v2z-cZ)*invRZ)
 			if segSq >= 1.0-1e-9 || (startSq < 1.0-1e-9 && !(crossedPlane && pierced)) {
 				return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
 			}
 			qxW, qyW, qzW, hasPt = cX+sqx*eRadX, cY+sqy*eRadY, cZ+sqz*eRadZ, true
 			if !pierced {
-				if IsInactiveTriangleFeature(segFeat, activeMask) {
+				if FeaturesIsInactiveTriangle(segFeat, activeMask) {
 					if !crossedPlane {
 						return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
 					}
@@ -246,7 +247,7 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 		px := cX + tauPlane*dX
 		py := cY + tauPlane*dY
 		pz := cZ + tauPlane*dZ
-		qpx, qpy, qpz, featPlane := ClosestPointOnTriangleFeature((v0x-px)*invRX, (v0y-py)*invRY, (v0z-pz)*invRZ, (v1x-px)*invRX, (v1y-py)*invRY, (v1z-pz)*invRZ, (v2x-px)*invRX, (v2y-py)*invRY, (v2z-pz)*invRZ)
+		qpx, qpy, qpz, featPlane := FeaturesClosestPointOnTriangle((v0x-px)*invRX, (v0y-py)*invRY, (v0z-pz)*invRZ, (v1x-px)*invRX, (v1y-py)*invRY, (v1z-pz)*invRZ, (v2x-px)*invRX, (v2y-py)*invRY, (v2z-pz)*invRZ)
 		if qpx*qpx+qpy*qpy+qpz*qpz < 1.0-1e-9 && featPlane == 0 {
 			return true, false, false, 0, 0, 0, 0, qxW, qyW, qzW, true
 		}

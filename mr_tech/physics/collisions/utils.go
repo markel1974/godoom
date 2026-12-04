@@ -48,17 +48,6 @@ func ComputeTOI(relX, relY, relZ, sumRadX, sumRadY, sumRadZ, impX, impY, impZ fl
 	return tEnter, tExit, tEnterX, tEnterY, tEnterZ, true
 }
 
-// SegmentEndpointFeatureMask returns the endpoint or edge feature mask selected by clamped segment parameter t.
-func SegmentEndpointFeatureMask(t float64, edgeBit, startMask, endMask uint8) uint8 {
-	if t <= 0.0 {
-		return startMask
-	}
-	if t >= 1.0 {
-		return endMask
-	}
-	return edgeBit
-}
-
 // ClosestPointsSegmentOriginSegment returns the closest point pair between segment [0 -> u] and segment [a -> b]
 // along with their squared distance and clamped segment parameter t in [0, 1] along AB.
 func ClosestPointsSegmentOriginSegment(ux, uy, uz, ax, ay, az, bx, by, bz float64) (sx, sy, sz, qx, qy, qz, distSq, t float64) {
@@ -133,9 +122,9 @@ func OverlapsTriangleEdgeAxes(hx, hy, hz, p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y
 	return true
 }
 
-// effectiveRadius returns the half-extent along unit normal (nX, nY, nZ),
+// EffectiveRadius returns the half-extent along unit normal (nX, nY, nZ),
 // using ellipsoid support for KeepUpright entities and exact OBB axis projection for all rigid OBBs.
-func effectiveRadius(ent *rigid_body.Entity, eRadX, eRadY, eRadZ, nX, nY, nZ float64) float64 {
+func EffectiveRadius(ent *rigid_body.Entity, eRadX, eRadY, eRadZ, nX, nY, nZ float64) float64 {
 	if !ent.KeepUpright() {
 		return ent.ProjectExtent(nX, nY, nZ)
 	}

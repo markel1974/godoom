@@ -174,7 +174,7 @@ func (cp *ContactPoints) Reduce(count int) (*ContactPoint, *ContactPoint, *Conta
 	// Farthest from p0.
 	i1 := 0
 	maxD1 := -1.0
-	for i := 0; i < count; i++ {
+	for i := range count {
 		if i == i0 {
 			continue
 		}
@@ -189,7 +189,7 @@ func (cp *ContactPoints) Reduce(count int) (*ContactPoint, *ContactPoint, *Conta
 	i2 := 0
 	maxArea := -1.0
 	e01x, e01y, e01z := p1.x-p0.x, p1.y-p0.y, p1.z-p0.z
-	for i := 0; i < count; i++ {
+	for i := range count {
 		if i == i0 || i == i1 {
 			continue
 		}
@@ -207,7 +207,7 @@ func (cp *ContactPoints) Reduce(count int) (*ContactPoint, *ContactPoint, *Conta
 	// Widest spread from existing triangle {p0, p1, p2}.
 	i3 := 0
 	maxMinD := -1.0
-	for i := 0; i < count; i++ {
+	for i := range count {
 		if i == i0 || i == i1 || i == i2 {
 			continue
 		}

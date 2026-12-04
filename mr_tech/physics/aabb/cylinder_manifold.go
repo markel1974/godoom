@@ -2,8 +2,8 @@ package aabb
 
 import "math"
 
-// cylOBBSatState stores intermediate SAT data for cylinder versus oriented bounding box overlap tests.
-type cylOBBSatState struct {
+// CylinderOBBSatState stores intermediate SAT data for cylinder versus oriented bounding box overlap tests.
+type CylinderOBBSatState struct {
 	dx, dy, dz    float64
 	cR, cHZ       float64
 	bAxes         *Axes
@@ -17,7 +17,7 @@ type cylOBBSatState struct {
 
 // TestAxis evaluates a candidate SAT axis for the cylinder-OBB pair.
 // It normalizes valid axes and records the largest separating gap or smallest penetration.
-func (st *cylOBBSatState) TestAxis(ax, ay, az float64) {
+func (st *CylinderOBBSatState) TestAxis(ax, ay, az float64) {
 	lenSq := ax*ax + ay*ay + az*az
 	if lenSq <= 1e-24 {
 		return
@@ -258,7 +258,7 @@ func (om *OBBManifold) findCylinderOBBSweptImpact(cX, cY, cZ, dCX, dCY, dCZ, cR,
 	hitFound := false
 	var hitPen, hitGap, hitNX, hitNY, hitNZ float64
 
-	for iter := 0; iter < maxCAIter; iter++ {
+	for range maxCAIter {
 		box.qPrev.Slerp(box.qRotation, t, om.qInterpB)
 		om.axesB.Set(om.qInterpB.ToAxes())
 
@@ -452,7 +452,7 @@ func (om *OBBManifold) populateCylinderOBBContact(cx, cy, cz, cR, cHZ float64, b
 // evalCylinderOBB tests a vertical cylinder against an oriented box and returns SAT contact or separation data.
 // It reports penetration depth and normal on overlap, or positive gap and separating normal otherwise.
 func evalCylinderOBB(cx, cy, cz, cR, cHZ, bx, by, bz float64, bAxes *Axes, bhx, bhy, bhz float64) (hit bool, pen, gap, nx, ny, nz float64) {
-	st := cylOBBSatState{
+	st := CylinderOBBSatState{
 		dx: cx - bx, dy: cy - by, dz: cz - bz,
 		cR: cR, cHZ: cHZ,
 		bAxes: bAxes, bhx: bhx, bhy: bhy, bhz: bhz,

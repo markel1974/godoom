@@ -7,7 +7,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 )
 
-// CONTENITORE
 // IPartOwner is implemented by articulated owners whose sub-parts live as independent nodes in Things.tree.
 type IPartOwner interface {
 	GetPartLen() int
@@ -15,14 +14,6 @@ type IPartOwner interface {
 	GetPartAt(idx int) IThing
 
 	SyncAttachedParts()
-}
-
-// CONTENUTO
-// ISubPart is implemented by individual body-part Things owned by a parent IPartOwner until detached/ragdolled.
-type ISubPart interface {
-	GetOwner() IThing
-
-	IsPhysicsFree() bool
 }
 
 // IVertices represents the interface for handling vertices, including retrieval, transformations, and related operations.
@@ -33,6 +24,8 @@ type IVertices interface {
 
 	GetHash() uint64
 
+	GetThing() IThing
+
 	GetAABB() *aabb.AABB
 
 	GetSolver() *collisions.Solver
@@ -42,8 +35,6 @@ type IVertices interface {
 	GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64)
 
 	HasParent() bool
-
-	GetOwner() IThing
 
 	IsPhysicsFree() bool
 

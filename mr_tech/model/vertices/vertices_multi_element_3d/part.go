@@ -57,7 +57,7 @@ func (v *Part) HasParent() bool {
 }
 
 // GetOwner returns the thing that owns and backs this part.
-func (v *Part) GetOwner() ithing.IThing {
+func (v *Part) GetThing() ithing.IThing {
 	return v.thing
 }
 

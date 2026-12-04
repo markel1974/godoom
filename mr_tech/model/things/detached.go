@@ -52,7 +52,7 @@ func NewAttachedPart(things IThingHandler, owner ithing.IThing, location *volume
 }
 
 // GetOwner returns the owning parent IThing while this segment belongs to it, or nil once detached.
-func (t *Detached) GetOwner() ithing.IThing {
+func (t *Detached) GetThing() ithing.IThing {
 	return t.owner
 }
 

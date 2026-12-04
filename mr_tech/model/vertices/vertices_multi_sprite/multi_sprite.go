@@ -148,7 +148,7 @@ func (v *MultiSprite) HasParent() bool {
 }
 
 // GetOwner returns the owning thing associated with the 3D MultiSprite, if any.
-func (v *MultiSprite) GetOwner() ithing.IThing {
+func (v *MultiSprite) GetThing() ithing.IThing {
 	return v.owner
 }
 

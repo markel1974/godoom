@@ -313,7 +313,7 @@ func (v *Element3D) HasParent() bool {
 }
 
 // GetOwner returns the owning thing associated with the 3D multi-element, if any.
-func (v *Element3D) GetOwner() ithing.IThing {
+func (v *Element3D) GetThing() ithing.IThing {
 	return v.owner
 }
 

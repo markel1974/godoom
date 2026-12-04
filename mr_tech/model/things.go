@@ -432,11 +432,13 @@ func (th *Things) StagePrepare() {
 
 // StageAdd stages the given thing, or its owner when it is a non-physics-free subpart.
 func (th *Things) StageAdd(t2 ithing.IThing) {
-	if sub, ok := t2.(ithing.ISubPart); ok && !sub.IsPhysicsFree() {
-		if owner := sub.GetOwner(); owner != nil {
-			th.stageOne(owner)
+	if t2.HasParent() {
+		if !t2.IsPhysicsFree() {
+			if owner := t2.GetThing(); owner != nil {
+				th.stageOne(owner)
+			}
+			return
 		}
-		return
 	}
 	th.stageOne(t2)
 }
@@ -549,8 +551,11 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 					owner.SyncAttachedParts()
 					for x := 0; x < parts; x++ {
 						p := owner.GetPartAt(x)
-						if sub, sOk := p.(ithing.ISubPart); sOk && !sub.IsPhysicsFree() {
-							th.tree.UpdateObject(p)
+						if p.HasParent() {
+							if !p.IsPhysicsFree() {
+								th.tree.UpdateObject(p)
+							}
+							continue
 						}
 					}
 					continue

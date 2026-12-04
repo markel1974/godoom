@@ -214,9 +214,11 @@ func (vi *ViewMatrix) ComputeAimTarget(player *things.Player, solidRaycaster IRa
 			if !ok || player.IsEqual(other) {
 				return closestDist, false
 			}
-			if sub, sOk := other.(ithing.ISubPart); sOk && !sub.IsPhysicsFree() {
-				if owner := sub.GetOwner(); owner != nil && player.IsEqual(owner) {
-					return closestDist, false
+			if other.HasParent() {
+				if !other.IsPhysicsFree() {
+					if owner := other.GetThing(); owner != nil && player.IsEqual(owner) {
+						return closestDist, false
+					}
 				}
 			}
 			meshDist := distance

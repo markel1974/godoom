@@ -386,11 +386,19 @@ func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, forc
 		if !ok || self.IsEqual(other) {
 			return closestDistThing, false
 		}
-		if sub, sOk := other.(ithing.ISubPart); sOk && !sub.IsPhysicsFree() {
-			if owner := sub.GetOwner(); owner != nil && self.IsEqual(owner) {
-				return closestDistThing, false
+
+		if other.HasParent() {
+			if !other.IsPhysicsFree() {
+				if owner := other.GetThing(); owner != nil && self.IsEqual(owner) {
+					return closestDistThing, false
+				}
 			}
 		}
+		//if sub, sOk := other.(ithing.ISubPart); sOk && !sub.IsPhysicsFree() {
+		//	if owner := sub.GetThing(); owner != nil && self.IsEqual(owner) {
+		//		return closestDistThing, false
+		//	}
+		//}
 		meshDist, meshNorm, hasNorm := other.IntersectRay(pos.X, pos.Y, pos.Z, dirX, dirY, dirZ, closestDistThing)
 		if !hasNorm {
 			meshDist = distance

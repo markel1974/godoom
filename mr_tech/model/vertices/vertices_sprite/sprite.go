@@ -176,7 +176,7 @@ func (v *Sprite) HasParent() bool {
 }
 
 // GetOwner returns the owning thing associated with the Sprite, if any.
-func (v *Sprite) GetOwner() ithing.IThing {
+func (v *Sprite) GetThing() ithing.IThing {
 	return v.owner
 }
 

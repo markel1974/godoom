@@ -485,7 +485,8 @@ func (pr *Player) HasKey(keyId string) bool {
 	return has
 }
 
-// Use activates the closest interactive object within reach along the player's view direction.
+// Use activates the closest activatable thing along the player's view ray.
+// Use returns true if a target was found and successfully activated.
 func (pr *Player) Use() bool {
 	const useDistance = 96.0
 	camX, camY, camZ := pr.GetVisualPosition()
@@ -500,9 +501,11 @@ func (pr *Player) Use() bool {
 		if !ok || pr.IsEqual(other) {
 			return useDistance, false
 		}
-		if sub, ok := other.(ithing.ISubPart); ok && !sub.IsPhysicsFree() {
-			if owner := sub.GetOwner(); owner != nil && pr.IsEqual(owner) {
-				return useDistance, false
+		if other.HasParent() {
+			if !other.IsPhysicsFree() {
+				if owner := other.GetThing(); owner != nil && pr.IsEqual(owner) {
+					return useDistance, false
+				}
 			}
 		}
 		closestThing = other

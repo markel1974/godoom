@@ -48,9 +48,6 @@ func NewElements(cfg *config.Thing, materials *materials.Materials, templates *v
 	restitution := cfg.Restitution
 	friction := math.Max(cfg.Friction, 0.55)
 	gForce := cfg.GForce
-	if gForce <= 0 {
-		gForce = 9.8 * 50.0
-	}
 
 	for i, part := range cfg.MultiElement3D.Parts {
 		if part == nil {

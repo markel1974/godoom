@@ -5,7 +5,7 @@ import "math/bits"
 const (
 	NullNode = ^uint32(0)
 	// treeLocalStackCap fits typical BVH traversal depths cleanly on the caller stack without heap allocations.
-	treeLocalStackCap = 128
+	treeLocalStackCap = 64
 )
 
 // growLocalTreeStack expands a query traversal stack beyond its stack-allocated capacity.
@@ -451,6 +451,21 @@ func (a *Tree) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float6
 	invDirY := 1.0 / dirY
 	invDirZ := 1.0 / dirZ
 
+	root := a.nodes[a.rootNodeIndex]
+	tRoot, hitRoot := root.aabb.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
+	if !hitRoot || tRoot > maxDistance {
+		return
+	}
+	if root.IsLeaf() {
+		if tightAABB := root.object.GetAABB(); tightAABB != nil {
+			tMinTight, hitTight := tightAABB.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
+			if hitTight && tMinTight <= maxDistance {
+				callback(root.object, tMinTight)
+			}
+		}
+		return
+	}
+
 	var localStack [treeLocalStackCap]uint32
 	stack := localStack[:]
 	stack[0] = a.rootNodeIndex
@@ -459,25 +474,50 @@ func (a *Tree) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float6
 	for stackIndex > 0 {
 		stackIndex--
 		node := a.nodes[stack[stackIndex]]
-		tMin, hit := node.aabb.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
-		if hit && tMin <= maxDistance {
-			if node.IsLeaf() {
-				if tightAABB := node.object.GetAABB(); tightAABB != nil {
-					tMinTight, hitTight := tightAABB.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
-					if hitTight && tMinTight <= maxDistance {
-						if newMax, ok := callback(node.object, tMinTight); ok && newMax < maxDistance {
-							maxDistance = newMax
-						}
+		if node.IsLeaf() {
+			if tightAABB := node.object.GetAABB(); tightAABB != nil {
+				tMinTight, hitTight := tightAABB.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
+				if hitTight && tMinTight <= maxDistance {
+					if newMax, ok := callback(node.object, tMinTight); ok && newMax < maxDistance {
+						maxDistance = newMax
 					}
 				}
-			} else {
-				if stackIndex+2 > len(stack) {
-					stack = growLocalTreeStack(stack)
-				}
-				stack[stackIndex+1] = node.rightNodeIndex
-				stack[stackIndex] = node.leftNodeIndex
-				stackIndex += 2
 			}
+			continue
+		}
+
+		leftIdx := node.leftNodeIndex
+		rightIdx := node.rightNodeIndex
+		tLeft, hitLeft := a.nodes[leftIdx].aabb.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
+		tRight, hitRight := a.nodes[rightIdx].aabb.IntersectRay(oX, oY, oZ, invDirX, invDirY, invDirZ)
+
+		hitLeft = hitLeft && tLeft <= maxDistance
+		hitRight = hitRight && tRight <= maxDistance
+
+		if hitLeft && hitRight {
+			if stackIndex+2 > len(stack) {
+				stack = growLocalTreeStack(stack)
+			}
+			if tLeft < tRight {
+				stack[stackIndex+1] = leftIdx
+				stack[stackIndex] = rightIdx
+			} else {
+				stack[stackIndex+1] = rightIdx
+				stack[stackIndex] = leftIdx
+			}
+			stackIndex += 2
+		} else if hitLeft {
+			if stackIndex+1 > len(stack) {
+				stack = growLocalTreeStack(stack)
+			}
+			stack[stackIndex] = leftIdx
+			stackIndex++
+		} else if hitRight {
+			if stackIndex+1 > len(stack) {
+				stack = growLocalTreeStack(stack)
+			}
+			stack[stackIndex] = rightIdx
+			stackIndex++
 		}
 	}
 }
@@ -636,9 +676,7 @@ func (a *Tree) expandUpwards(treeNodeIndex uint32, leafAABB *AABB) {
 		if treeNode.aabb.Contains(leafAABB) {
 			break
 		}
-		leftNode := a.nodes[treeNode.leftNodeIndex]
-		rightNode := a.nodes[treeNode.rightNodeIndex]
-		treeNode.aabb.MergeInPlace(leftNode.aabb, rightNode.aabb)
+		treeNode.aabb.MergeInPlace(treeNode.aabb, leafAABB)
 		a.rotateSAH(treeNodeIndex)
 		treeNodeIndex = treeNode.parentNodeIndex
 	}
@@ -659,10 +697,6 @@ func (a *Tree) fixUpwardsTree(treeNodeIndex uint32) {
 // that strictly minimizes the child's surface area.
 func (a *Tree) rotateSAH(nodeIndex uint32) {
 	nodeA := a.nodes[nodeIndex]
-	if nodeA.IsLeaf() {
-		return
-	}
-
 	iB := nodeA.leftNodeIndex
 	iC := nodeA.rightNodeIndex
 	nodeB := a.nodes[iB]

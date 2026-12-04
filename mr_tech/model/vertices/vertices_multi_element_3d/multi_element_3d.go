@@ -606,30 +606,26 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 		pEnt.StopAngular()
 		pv.UpdateAABB()
 		entryMinX, entryMinY, entryMinZ, entryMaxX, entryMaxY, entryMaxZ := entry.GetMinMax()
-
-		if pMinX := relX + entryMinX; pMinX < minX {
-			minX = pMinX
-		}
-		if pMinY := relY + entryMinY; pMinY < minY {
-			minY = pMinY
-		}
-		if pMinZ := relZ + entryMinZ; pMinZ < minZ {
-			minZ = pMinZ
-		}
-		if pMaxX := relX + entryMaxX; pMaxX > maxX {
-			maxX = pMaxX
-		}
-		if pMaxY := relY + entryMaxY; pMaxY > maxY {
-			maxY = pMaxY
-		}
-		if pMaxZ := relZ + entryMaxZ; pMaxZ > maxZ {
-			maxZ = pMaxZ
-		}
+		minX = min(minX, relX+entryMinX)
+		minY = min(minY, relY+entryMinY)
+		minZ = min(minZ, relZ+entryMinZ)
+		maxX = max(maxX, relX+entryMaxX)
+		maxY = max(maxY, relY+entryMaxY)
+		maxZ = max(maxZ, relZ+entryMaxZ)
 	}
 
 	if minX <= maxX {
 		v.minX, v.minY, v.minZ = minX, minY, minZ
 		v.maxX, v.maxY, v.maxZ = maxX, maxY, maxZ
+		newW, newH := maxX-minX, maxY-minY
+		oldW, oldH, oldD := ent.GetSize()
+		newD := oldD
+		if minZ < -1e-4 {
+			newD = -2.0 * minZ
+		}
+		if oldW > 0 && oldH > 0 && oldD > 0 && (math.Abs(newW-oldW) > 1e-4 || math.Abs(newH-oldH) > 1e-4 || math.Abs(newD-oldD) > 1e-4) {
+			ent.SetSize(newW, newH, newD)
+		}
 		ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)
 	}
 

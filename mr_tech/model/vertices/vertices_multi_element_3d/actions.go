@@ -38,7 +38,7 @@ func (v *Actions) Setup(cfg *config.Model3D, elements *Elements) error {
 		expectedActions = elements.entries[0].GetActionsLen()
 	}
 
-	for i := 0; i < numParts; i++ {
+	for i := range numParts {
 		var action []int
 		if i < len(rawActions) && rawActions[i] != nil {
 			action = make([]int, len(rawActions[i]))

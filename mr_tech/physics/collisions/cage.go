@@ -1078,11 +1078,18 @@ func (s *Cage) staticFacesEval(out *StaticFaceContact, lAABB *aabb.AABB, rFace *
 			}
 		}
 	} else {
+		rFaceAABB := rFace.GetAABB()
 		planeZ := p0z
 		if nAbsZ > 1e-5 {
 			planeZ = p0z - (nX*(s.cX-p0x)+nY*(s.cY-p0y))/nZ
 		}
-		if s.cZ >= planeZ {
+		isFloor := s.cZ >= planeZ
+		if rFaceAABB.GetMaxZ() <= s.cZ {
+			isFloor = true
+		} else if rFaceAABB.GetMinZ() >= s.cZ {
+			isFloor = false
+		}
+		if isFloor {
 			bucket = BucketFloor
 			if nZ < 0 {
 				nX, nY, nZ = -nX, -nY, -nZ

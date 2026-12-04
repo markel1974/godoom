@@ -295,6 +295,9 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 					return true, true, onBoundary, nX, nY, nZ, rimPen, qxW, qyW, qzW, true
 				}
 			}
+			if onBoundary && pen3D < penetration {
+				return true, true, onBoundary, dx / pen3D, dy / pen3D, dz / pen3D, pen3D, qxW, qyW, qzW, true
+			}
 		}
 		return true, false, false, 0, 0, 0, 0, qxW, qyW, qzW, true
 	}
@@ -318,6 +321,12 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 		dot = hx*(nX/nXY) + hy*(nY/nXY)
 	}
 	if dot < -0.5 {
+		if !rFace.IsSingleSided() {
+			return true, true, onBoundary, hx, hy, 0.0, horizPen, qxW, qyW, qzW, true
+		}
+		if !crossedPlane {
+			return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
+		}
 		return true, false, false, 0, 0, 0, 0, qxW, qyW, qzW, true
 	}
 	if horizPen >= penetration-1e-4 && dot > 0.999 {

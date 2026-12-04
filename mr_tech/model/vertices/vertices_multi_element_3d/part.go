@@ -47,6 +47,7 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	ent.SetKinematic(false)
 	v.solver.SetMaxStep(0.0)
 	v.solver.SetCollisionGroup(v.groupID)
+	v.solver.GetCage().SetApplied()
 	return nil
 }
 

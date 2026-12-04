@@ -486,6 +486,11 @@ func (v *MultiElement3D) PartSyncAttached() {
 	if qx != v.compiledQX || qy != v.compiledQY || qz != v.compiledQZ || qw != v.compiledQW {
 		v.compiled = false
 		v.Compile(v.compiledTick)
+		for _, pv := range v.partViews {
+			if !pv.IsPhysicsFree() {
+				pv.GetSolver().GetCage().SetApplied()
+			}
+		}
 		return
 	}
 	v.compiledCX, v.compiledCY, v.compiledCZ = cx, cy, cz
@@ -508,6 +513,7 @@ func (v *MultiElement3D) PartSyncAttached() {
 		pEnt.MoveCenterTo(cx+origAX+rcAx, cy+origAY+rcAy, cz+origAZ+rcAz)
 		pEnt.SetV(0, 0, 0)
 		pEnt.StopAngular()
+		pv.GetSolver().GetCage().SetApplied()
 		pv.UpdateAABB()
 	}
 }

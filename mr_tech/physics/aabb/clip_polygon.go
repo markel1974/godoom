@@ -34,28 +34,32 @@ func (p *ClipPolygon) Add(vx, vy, vz float64) {
 }
 
 // ClipPlane clips the polygon against the half-space nx*x+ny*y+nz*z <= limit.
-// It writes the clipped vertices to out and returns the resulting vertex count.
+// It writes the clipped vertices to dst and returns the resulting vertex count.
 func (p *ClipPolygon) ClipPlane(dst *ClipPolygon, nx, ny, nz, limit float64) int {
 	dst.count = 0
+	if p.count == 0 {
+		return 0
+	}
+	last := p.count - 1
+	sx, sy, sz := p.x[last], p.y[last], p.z[last]
+	dS := sx*nx + sy*ny + sz*nz - limit
+
 	for i := 0; i < p.count; i++ {
-		next := i + 1
-		if next == p.count {
-			next = 0
-		}
-		sx, sy, sz := p.x[i], p.y[i], p.z[i]
-		ex, ey, ez := p.x[next], p.y[next], p.z[next]
-		dS := sx*nx + sy*ny + sz*nz - limit
+		ex, ey, ez := p.x[i], p.y[i], p.z[i]
 		dE := ex*nx + ey*ny + ez*nz - limit
-		if dS <= 0.0 && dE <= 0.0 {
-			dst.Add(ex, ey, ez)
-		} else if dS <= 0.0 && dE > 0.0 {
-			t := dS / (dS - dE)
-			dst.Add(sx+t*(ex-sx), sy+t*(ey-sy), sz+t*(ez-sz))
-		} else if dS > 0.0 && dE <= 0.0 {
+		if dS <= 0.0 {
+			if dE <= 0.0 {
+				dst.Add(ex, ey, ez)
+			} else {
+				t := dS / (dS - dE)
+				dst.Add(sx+t*(ex-sx), sy+t*(ey-sy), sz+t*(ez-sz))
+			}
+		} else if dE <= 0.0 {
 			t := dS / (dS - dE)
 			dst.Add(sx+t*(ex-sx), sy+t*(ey-sy), sz+t*(ez-sz))
 			dst.Add(ex, ey, ez)
 		}
+		sx, sy, sz, dS = ex, ey, ez, dE
 	}
 	return dst.count
 }
@@ -65,7 +69,7 @@ func (p *ClipPolygon) FillIncidentFaceQuad(incX, incY, incZ float64, incAxes *Ax
 	incFaceIdx := 0
 	maxAbsDot := -1.0
 	incDotSign := 1.0
-	for k := 0; k < 3; k++ {
+	for k := range 3 {
 		kx, ky, kz := incAxes.GetRow(k)
 		d := refNX*kx + refNY*ky + refNZ*kz
 		if ad := math.Abs(d); ad > maxAbsDot {
@@ -98,11 +102,11 @@ func (p *ClipPolygon) FillIncidentFaceQuad(incX, incY, incZ float64, incAxes *Ax
 	vy *= hv
 	vz *= hv
 
-	p.count = 0
-	p.Add(icx+ux+vx, icy+uy+vy, icz+uz+vz)
-	p.Add(icx-ux+vx, icy-uy+vy, icz-uz+vz)
-	p.Add(icx-ux-vx, icy-uy-vy, icz-uz-vz)
-	p.Add(icx+ux-vx, icy+uy-vy, icz+uz-vz)
+	p.x[0], p.y[0], p.z[0] = icx+ux+vx, icy+uy+vy, icz+uz+vz
+	p.x[1], p.y[1], p.z[1] = icx-ux+vx, icy-uy+vy, icz-uz+vz
+	p.x[2], p.y[2], p.z[2] = icx-ux-vx, icy-uy-vy, icz-uz-vz
+	p.x[3], p.y[3], p.z[3] = icx+ux-vx, icy+uy-vy, icz+uz-vz
+	p.count = 4
 }
 
 // ClipEdgeHalfSpace clips src against the outward normal plane of edge (ax,ay,az)->(bx,by,bz) in the plane with aligned normal effN.
@@ -111,11 +115,11 @@ func (p *ClipPolygon) ClipEdgeHalfSpace(dst *ClipPolygon, ax, ay, az, bx, by, bz
 	ox := ey*effNZ - ez*effNY
 	oy := ez*effNX - ex*effNZ
 	oz := ex*effNY - ey*effNX
-	oLen := math.Sqrt(ox*ox + oy*oy + oz*oz)
-	if oLen <= 1e-12 {
+	oLenSq := ox*ox + oy*oy + oz*oz
+	if oLenSq <= 1e-24 {
 		return false
 	}
-	invLen := 1.0 / oLen
+	invLen := 1.0 / math.Sqrt(oLenSq)
 	ox *= invLen
 	oy *= invLen
 	oz *= invLen

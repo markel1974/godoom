@@ -1,9 +1,5 @@
 package aabb
 
-import (
-	"math"
-)
-
 // ContactPoints stores a bounded set of collision contact candidates and their aggregate penetration state.
 type ContactPoints struct {
 	data        [MaxCandidatePoints]ContactPoint
@@ -64,9 +60,6 @@ func (cp *ContactPoints) CopyFrom(src *ContactPoints, count int) {
 	if count > len(cp.ptr) {
 		count = len(cp.ptr)
 	}
-	//if count > len(src.ptr) {
-	//	count = len(src.ptr)
-	//}
 	cp.count = count
 	for i := 0; i < count; i++ {
 		s := src.ptr[i]
@@ -128,11 +121,7 @@ func (cp *ContactPoints) Finalize(candidatesCount int) {
 	}
 	cp.count = candidatesCount
 	if deepestIdx > 0 {
-		deepPtr := cp.ptr[deepestIdx]
-		for i := deepestIdx; i > 0; i-- {
-			cp.ptr[i] = cp.ptr[i-1]
-		}
-		cp.ptr[0] = deepPtr
+		cp.ptr[0], cp.ptr[deepestIdx] = cp.ptr[deepestIdx], cp.ptr[0]
 	}
 }
 
@@ -215,8 +204,7 @@ func (cp *ContactPoints) Reduce(count int) (*ContactPoint, *ContactPoint, *Conta
 		d0 := PointDistSq(c.x, c.y, c.z, p0.x, p0.y, p0.z)
 		d1 := PointDistSq(c.x, c.y, c.z, p1.x, p1.y, p1.z)
 		d2 := PointDistSq(c.x, c.y, c.z, p2.x, p2.y, p2.z)
-		minD := math.Min(d0, math.Min(d1, d2))
-		if minD > maxMinD {
+		if minD := min(d0, d1, d2); minD > maxMinD {
 			maxMinD = minD
 			i3 = i
 		}

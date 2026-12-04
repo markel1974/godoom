@@ -114,13 +114,11 @@ func (r *Axes) computeExtremalPoint(cx, cy, cz float64, dirX, dirY, dirZ float64
 func (r *Axes) WorldCrossUnitNormal(i int, b *Axes, j int, axisLen, proj float64) (float64, float64, float64) {
 	ax, ay, az := r.data[i][0], r.data[i][1], r.data[i][2]
 	bx, by, bz := b.data[j][0], b.data[j][1], b.data[j][2]
-	cx := (ay*bz - az*by) / axisLen
-	cy := (az*bx - ax*bz) / axisLen
-	cz := (ax*by - ay*bx) / axisLen
+	invLen := 1.0 / axisLen
 	if proj > 0.0 {
-		cx, cy, cz = -cx, -cy, -cz
+		invLen = -invLen
 	}
-	return cx, cy, cz
+	return (ay*bz - az*by) * invLen, (az*bx - ax*bz) * invLen, (ax*by - ay*bx) * invLen
 }
 
 // supportAxisFactor smoothly maps an axis-normal alignment dot product to [-1, 1],

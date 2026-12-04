@@ -94,18 +94,19 @@ func (om *OBBManifold) ComputeSweptAtOffset(self *BoundingBox, other *BoundingBo
 	offX, offY, offZ := dBX-dAX, dBY-dAY, dBZ-dAZ
 	om.ComputeAtOffset(self, other, offX, offY, offZ)
 
-	sweepA := self.GetAngularSweepArc()
-	sweepB := other.GetAngularSweepArc()
-	rotBound := sweepA + sweepB
-	totalSweep := math.Hypot(math.Hypot(offX, offY), offZ) + rotBound
+	thetaA, radA := self.GetAngularSweepBounds()
+	thetaB, radB := other.GetAngularSweepBounds()
+	rotBound := radA*thetaA + radB*thetaB
+	offLen := math.Sqrt(offX*offX + offY*offY + offZ*offZ)
+	totalSweep := offLen + rotBound
 	if totalSweep <= 1e-4 {
 		return 1.0
 	}
 
 	if om.hit {
-		minDim := math.Min(
-			math.Min(self.GetWidth(), math.Min(self.GetHeight(), self.GetDepth())),
-			math.Min(other.GetWidth(), math.Min(other.GetHeight(), other.GetDepth())),
+		minDim := min(
+			self.GetWidth(), self.GetHeight(), self.GetDepth(),
+			other.GetWidth(), other.GetHeight(), other.GetDepth(),
 		)
 		if totalSweep <= minDim*0.5 {
 			return 1.0
@@ -116,11 +117,17 @@ func (om *OBBManifold) ComputeSweptAtOffset(self *BoundingBox, other *BoundingBo
 			bx0, by0, bz0 := other.center.Get()
 			scx, scy, scz := self.size.GetCenter()
 			ocx, ocy, ocz := other.size.GetCenter()
-			om.qInterpA.CopyFrom(self.qPrev)
-			om.axesA.Set(om.qInterpA.ToAxes())
-			om.qInterpB.CopyFrom(other.qPrev)
-			om.axesB.Set(om.qInterpB.ToAxes())
-			om.sat.Compute(bx0-ax0, by0-ay0, bz0-az0, om.axesA, scx, scy, scz, om.axesB, ocx, ocy, ocz)
+			axesA := self.axis
+			if thetaA > 0.0 {
+				om.axesA.Set(self.qPrev.ToAxes())
+				axesA = om.axesA
+			}
+			axesB := other.axis
+			if thetaB > 0.0 {
+				om.axesB.Set(other.qPrev.ToAxes())
+				axesB = om.axesB
+			}
+			om.sat.Compute(bx0-ax0, by0-ay0, bz0-az0, axesA, scx, scy, scz, axesB, ocx, ocy, ocz)
 			if om.sat.hit {
 				return 1.0
 			}
@@ -133,7 +140,7 @@ func (om *OBBManifold) ComputeSweptAtOffset(self *BoundingBox, other *BoundingBo
 	missPen := om.points.GetPenetration()
 	missCount := om.points.GetCount()
 
-	if toi, ok := om.findSweptImpact(om.sat, om.clipA, om.clipB, self, other, dAX, dAY, dAZ, dBX, dBY, dBZ, offX, offY, offZ, rotBound, !missHit); ok {
+	if toi, ok := om.findSweptImpact(om.sat, om.clipA, om.clipB, self, other, dAX, dAY, dAZ, dBX, dBY, dBZ, offX, offY, offZ, offLen, thetaA, radA, thetaB, radB, rotBound, !missHit); ok {
 		return toi
 	}
 
@@ -147,7 +154,7 @@ func (om *OBBManifold) ComputeSweptAtOffset(self *BoundingBox, other *BoundingBo
 
 // findSweptImpact advances two moving OBBs to their first swept contact and builds the contact manifold.
 // It returns the impact time in [0,1] and whether an impact was found.
-func (om *OBBManifold) findSweptImpact(sat *Sat, clipA, clipB *ClipPolygon, r, other *BoundingBox, dAX, dAY, dAZ, dBX, dBY, dBZ float64, offX, offY, offZ, rotBound float64, separatedAtEnd bool) (float64, bool) {
+func (om *OBBManifold) findSweptImpact(sat *Sat, clipA, clipB *ClipPolygon, r, other *BoundingBox, dAX, dAY, dAZ, dBX, dBY, dBZ float64, offX, offY, offZ, offLen, thetaA, radA, thetaB, radB, rotBound float64, separatedAtEnd bool) (float64, bool) {
 	const maxCAIter = 32
 	const ccdGapTol = 1e-3
 	const minProgressStep = 1e-12
@@ -157,24 +164,32 @@ func (om *OBBManifold) findSweptImpact(sat *Sat, clipA, clipB *ClipPolygon, r, o
 	scx, scy, scz := r.size.GetCenter()
 	ocx, ocy, ocz := other.size.GetCenter()
 	baseDX, baseDY, baseDZ := bx0-ax0, by0-ay0, bz0-az0
-	offLen := math.Hypot(math.Hypot(offX, offY), offZ)
-	thetaA, radA := r.GetAngularSweepBounds()
-	thetaB, radB := other.GetAngularSweepBounds()
+
+	rotA := thetaA > 0.0
+	rotB := thetaB > 0.0
+	curAxesA := r.axis
+	curAxesB := other.axis
 
 	t := 0.0
 	closeRate := 0.0
 	hitFound := false
 
-	for iter := 0; iter < maxCAIter; iter++ {
-		r.qPrev.Slerp(r.qRotation, t, om.qInterpA)
-		om.axesA.Set(om.qInterpA.ToAxes())
-		other.qPrev.Slerp(other.qRotation, t, om.qInterpB)
-		om.axesB.Set(om.qInterpB.ToAxes())
+	for iter := range maxCAIter {
+		if rotA {
+			r.qPrev.Slerp(r.qRotation, t, om.qInterpA)
+			om.axesA.Set(om.qInterpA.ToAxes())
+			curAxesA = om.axesA
+		}
+		if rotB {
+			other.qPrev.Slerp(other.qRotation, t, om.qInterpB)
+			om.axesB.Set(om.qInterpB.ToAxes())
+			curAxesB = om.axesB
+		}
 
 		curDX := baseDX + offX*t
 		curDY := baseDY + offY*t
 		curDZ := baseDZ + offZ*t
-		sat.Compute(curDX, curDY, curDZ, om.axesA, scx, scy, scz, om.axesB, ocx, ocy, ocz)
+		sat.Compute(curDX, curDY, curDZ, curAxesA, scx, scy, scz, curAxesB, ocx, ocy, ocz)
 		if sat.hit {
 			// A pre-existing t=0 overlap that separates cleanly by t=1 is not a swept impact.
 			if iter == 0 && separatedAtEnd && (offX*sat.nx+offY*sat.ny+offZ*sat.nz) <= 0.0 && (thetaA+thetaB) < 0.5 {
@@ -186,19 +201,28 @@ func (om *OBBManifold) findSweptImpact(sat *Sat, clipA, clipB *ClipPolygon, r, o
 		gap := sat.maxGap
 		gx, gy, gz := sat.gx, sat.gy, sat.gz
 		// Bound rotational lever arm by maximum reachable separation over [t, 1] using constant-speed Slerp rates.
-		maxFutureDist := math.Sqrt(curDX*curDX+curDY*curDY+curDZ*curDZ) + offLen*(1.0-t)
-		effRadA := math.Min(radA, maxFutureDist+radB)
-		effRadB := math.Min(radB, maxFutureDist+radA)
-		effRotBound := effRadA*thetaA + effRadB*thetaB
-		closeRate = math.Max(0.0, offX*gx+offY*gy+offZ*gz) + effRotBound
+		effRotBound := 0.0
+		if rotA || rotB {
+			maxFutureDist := math.Sqrt(curDX*curDX+curDY*curDY+curDZ*curDZ) + offLen*(1.0-t)
+			effRadA := min(radA, maxFutureDist+radB)
+			effRadB := min(radB, maxFutureDist+radA)
+			effRotBound = effRadA*thetaA + effRadB*thetaB
+		}
+		closeRate = max(0.0, offX*gx+offY*gy+offZ*gz) + effRotBound
 		if gap <= ccdGapTol {
 			if closeRate > 1e-9 && t < 1.0 {
-				t = math.Min(1.0, t+(gap+1e-4)/closeRate)
-				r.qPrev.Slerp(r.qRotation, t, om.qInterpA)
-				om.axesA.Set(om.qInterpA.ToAxes())
-				other.qPrev.Slerp(other.qRotation, t, om.qInterpB)
-				om.axesB.Set(om.qInterpB.ToAxes())
-				sat.Compute(baseDX+offX*t, baseDY+offY*t, baseDZ+offZ*t, om.axesA, scx, scy, scz, om.axesB, ocx, ocy, ocz)
+				t = min(1.0, t+(gap+1e-4)/closeRate)
+				if rotA {
+					r.qPrev.Slerp(r.qRotation, t, om.qInterpA)
+					om.axesA.Set(om.qInterpA.ToAxes())
+					curAxesA = om.axesA
+				}
+				if rotB {
+					other.qPrev.Slerp(other.qRotation, t, om.qInterpB)
+					om.axesB.Set(om.qInterpB.ToAxes())
+					curAxesB = om.axesB
+				}
+				sat.Compute(baseDX+offX*t, baseDY+offY*t, baseDZ+offZ*t, curAxesA, scx, scy, scz, curAxesB, ocx, ocy, ocz)
 			}
 			hitFound = true
 			break
@@ -223,18 +247,18 @@ func (om *OBBManifold) findSweptImpact(sat *Sat, clipA, clipB *ClipPolygon, r, o
 	axT, ayT, azT := ax0+dAX*t, ay0+dAY*t, az0+dAZ*t
 	bxT, byT, bzT := bx0+dBX*t, by0+dBY*t, bz0+dBZ*t
 	if sat.hit && sat.contactAxis >= 0 {
-		om.buildFromSat(sat, clipA, clipB, axT, ayT, azT, om.axesA, scx, scy, scz, bxT, byT, bzT, om.axesB, ocx, ocy, ocz)
+		om.buildFromSat(sat, clipA, clipB, axT, ayT, azT, curAxesA, scx, scy, scz, bxT, byT, bzT, curAxesB, ocx, ocy, ocz)
 	} else {
 		om.hit = true
 		om.normalX, om.normalY, om.normalZ = sat.gx, sat.gy, sat.gz
-		om.points.SetPenetration(math.Max(1e-4, -sat.maxGap))
+		om.points.SetPenetration(max(1e-4, -sat.maxGap))
 		om.gap = 0.0
-		sx, sy, sz := om.axesA.ComputeStabilizedContactPoint(axT, ayT, azT, -om.normalX, -om.normalY, -om.normalZ, scx, scy, scz)
+		sx, sy, sz := curAxesA.ComputeStabilizedContactPoint(axT, ayT, azT, -om.normalX, -om.normalY, -om.normalZ, scx, scy, scz)
 		om.points.SetSinglePoint(sx, sy, sz, om.points.GetPenetration())
 	}
 
 	remT := 1.0 - t
-	linAdv := math.Max(0.0, offX*om.normalX+offY*om.normalY+offZ*om.normalZ) * remT
+	linAdv := max(0.0, offX*om.normalX+offY*om.normalY+offZ*om.normalZ) * remT
 	angAdv := rotBound * remT * 0.5
 	if advPen := linAdv + angAdv; advPen > om.points.GetPenetration() {
 		om.points.SetPenetration(advPen)
@@ -294,7 +318,7 @@ func (om *OBBManifold) ComputeStaticTriangle(self *BoundingBox, offX, offY, offZ
 	}
 
 	// Odd number of clipping passes (3 edges) alternates clipA -> clipB -> clipA -> clipB,
-	// so the final clipped polygon lands in om.clipB; a 4th edge would end in om.clipA.
+	// so the final clipped polygon lands in clipB; a 4th edge would end in clipA.
 	if !om.clipA.ClipEdgeHalfSpace(om.clipB, v0x, v0y, v0z, v1x, v1y, v1z, effNX, effNY, effNZ) ||
 		!om.clipB.ClipEdgeHalfSpace(om.clipA, v1x, v1y, v1z, v2x, v2y, v2z, effNX, effNY, effNZ) ||
 		!om.clipA.ClipEdgeHalfSpace(om.clipB, v2x, v2y, v2z, v0x, v0y, v0z, effNX, effNY, effNZ) {

@@ -6,10 +6,6 @@ import (
 
 type OnChangeT func(a *AABB)
 
-var _onChange = func(a *AABB) {
-
-}
-
 // IObject represents an interface defining objects that can provide an Axes-Aligned Bounding Box (AABB).
 // GetAABB retrieves the AABB associated with the object implementing the IAABB interface.
 type IObject interface {
@@ -37,7 +33,7 @@ func intersectFrustumBounds(minX, minY, minZ, maxX, maxY, maxZ float64, f *Frust
 		return false
 	}
 	for i := range 6 {
-		p := f.Planes[i]
+		p := &f.Planes[i]
 		pX := minX
 		if p.NormalX > 0 {
 			pX = maxX
@@ -72,8 +68,7 @@ type AABB struct {
 // MakeAABB initializes an AABB value with default uninitialized bounds.
 func MakeAABB() AABB {
 	return AABB{
-		index:    -1,
-		onChange: _onChange,
+		index: -1,
 	}
 }
 
@@ -85,18 +80,11 @@ func NewAABB() *AABB {
 
 // SetOnChange registers a callback function invoked whenever the AABB boundaries change.
 func (a *AABB) SetOnChange(fn OnChangeT) {
-	if fn == nil {
-		a.onChange = _onChange
-		return
-	}
 	a.onChange = fn
 }
 
 // Rebuild recalculates and sets the bounds of the AABB using the specified minimum and maximum coordinates.
 func (a *AABB) Rebuild(minX float64, minY float64, minZ float64, maxX float64, maxY float64, maxZ float64) {
-	//if a.minX == minX && a.minY == minY && a.minZ == minZ && a.maxX == maxX && a.maxY == maxY && a.maxZ == maxZ {
-	//	return
-	//}
 	if diff := (math.Float64bits(a.minX) ^ math.Float64bits(minX)) |
 		(math.Float64bits(a.minY) ^ math.Float64bits(minY)) |
 		(math.Float64bits(a.minZ) ^ math.Float64bits(minZ)) |
@@ -288,8 +276,6 @@ func (a *AABB) ContainsPoint3d(px, py, pz float64) bool {
 
 // Overlaps checks if the current AABB intersects with another AABB and returns true if an overlap exists.
 func (a *AABB) Overlaps(other *AABB) bool {
-	// y is deliberately first in the list of checks below as it is seen as more likely than things
-	// collide on x,z but not on y than they do on y, thus we drop sooner on a y fail
 	return a.maxX > other.minX &&
 		a.minX < other.maxX &&
 		a.maxY > other.minY &&

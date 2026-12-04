@@ -39,14 +39,15 @@ func (res *Sat) GetContact() (bool, int, float64, float64, float64, float64, flo
 func (res *Sat) Compute(dx, dy, dz float64, a *Axes, scx, scy, scz float64, b *Axes, ocx, ocy, ocz float64) {
 	const epsilon = 1e-12
 	const crossAxisLenEps = 1e-6
+	const crossAxisLenEpsSq = crossAxisLenEps * crossAxisLenEps
 	const edgeAxisMinLen = 1e-4
 
 	res.hA[0], res.hA[1], res.hA[2] = scx, scy, scz
 	res.hB[0], res.hB[1], res.hB[2] = ocx, ocy, ocz
 
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		ax, ay, az := a.data[i][0], a.data[i][1], a.data[i][2]
-		for j := 0; j < 3; j++ {
+		for j := range 3 {
 			value := ax*b.data[j][0] + ay*b.data[j][1] + az*b.data[j][2]
 			res.r[i][j] = value
 			res.absR[i][j] = math.Abs(value) + epsilon
@@ -65,7 +66,7 @@ func (res *Sat) Compute(dx, dy, dz float64, a *Axes, scx, scy, scz float64, b *A
 	faceBestPen := math.MaxFloat64
 
 	// Test the three axes of A (indices 0..2).
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		rb := res.hB[0]*res.absR[i][0] + res.hB[1]*res.absR[i][1] + res.hB[2]*res.absR[i][2]
 		proj := res.t[i]
 		distance := math.Abs(proj)
@@ -91,7 +92,7 @@ func (res *Sat) Compute(dx, dy, dz float64, a *Axes, scx, scy, scz float64, b *A
 	}
 
 	// Test the three axes of B (indices 3..5).
-	for j := 0; j < 3; j++ {
+	for j := range 3 {
 		ra := res.hA[0]*res.absR[0][j] + res.hA[1]*res.absR[1][j] + res.hA[2]*res.absR[2][j]
 		proj := res.t[0]*res.r[0][j] + res.t[1]*res.r[1][j] + res.t[2]*res.r[2][j]
 		distance := math.Abs(proj)
@@ -118,38 +119,43 @@ func (res *Sat) Compute(dx, dy, dz float64, a *Axes, scx, scy, scz float64, b *A
 
 	faceNX, faceNY, faceNZ := res.nx, res.ny, res.nz
 	// Test the nine cross-product axes A[i] x B[j] (indices 6..14).
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		i1 := (i + 1) % 3
 		i2 := (i + 2) % 3
-		for j := 0; j < 3; j++ {
+		for j := range 3 {
 			j1 := (j + 1) % 3
 			j2 := (j + 2) % 3
 			ra := res.hA[i1]*res.absR[i2][j] + res.hA[i2]*res.absR[i1][j]
 			rb := res.hB[j1]*res.absR[i][j2] + res.hB[j2]*res.absR[i][j1]
-			proj := res.t[i2]*res.r[i1][j] - res.t[i1]*res.r[i2][j]
+			r1 := res.r[i1][j]
+			r2 := res.r[i2][j]
+			proj := res.t[i2]*r1 - res.t[i1]*r2
 			distance := math.Abs(proj)
-			axisLen := math.Hypot(res.r[i1][j], res.r[i2][j])
 			if distance > ra+rb {
 				separated = true
-				if axisLen > crossAxisLenEps {
+				if axisLenSq := r1*r1 + r2*r2; axisLenSq > crossAxisLenEpsSq {
+					axisLen := math.Sqrt(axisLenSq)
 					if g := (distance - (ra + rb)) / axisLen; g > res.maxGap {
 						nx, ny, nz := a.WorldCrossUnitNormal(i, b, j, axisLen, proj)
 						res.recordGap(g, nx, ny, nz)
 					}
 				}
-			} else if !separated && axisLen > crossAxisLenEps {
-				p := (ra + rb - distance) / axisLen
-				if p < res.minPen {
-					res.minPen = p
-				}
-				// Prefer multi-point face manifolds whenever the edge-edge normal is nearly collinear with
-				// the best face axis or does not clearly improve penetration depth.
-				if axisLen > edgeAxisMinLen && p < faceBestPen*0.95-1e-6 && p < res.contactPen {
-					nx, ny, nz := a.WorldCrossUnitNormal(i, b, j, axisLen, proj)
-					if math.Abs(nx*faceNX+ny*faceNY+nz*faceNZ) < 0.985 || faceBestPen > p*1.5+0.03 {
-						res.contactPen = p
-						res.contactAxis = 6 + i*3 + j
-						res.nx, res.ny, res.nz = nx, ny, nz
+			} else if !separated {
+				if axisLenSq := r1*r1 + r2*r2; axisLenSq > crossAxisLenEpsSq {
+					axisLen := math.Sqrt(axisLenSq)
+					p := (ra + rb - distance) / axisLen
+					if p < res.minPen {
+						res.minPen = p
+					}
+					// Prefer multipoint face manifolds whenever the edge-edge normal is nearly collinear with
+					// the best face axis or does not clearly improve penetration depth.
+					if axisLen > edgeAxisMinLen && p < faceBestPen*0.95-1e-6 && p < res.contactPen {
+						nx, ny, nz := a.WorldCrossUnitNormal(i, b, j, axisLen, proj)
+						if math.Abs(nx*faceNX+ny*faceNY+nz*faceNZ) < 0.985 || faceBestPen > p*1.5+0.03 {
+							res.contactPen = p
+							res.contactAxis = 6 + i*3 + j
+							res.nx, res.ny, res.nz = nx, ny, nz
+						}
 					}
 				}
 			}
@@ -187,8 +193,9 @@ func (res *Sat) BuildEdgeManifoldAxes(ax, ay, az float64, aAxes *Axes, ahx, ahy,
 	denom := 1.0 - k*k
 	var sA, sB float64
 	if denom > 1e-12 {
-		sA = (k*cb - ca) / denom
-		sB = (cb - k*ca) / denom
+		invDenom := 1.0 / denom
+		sA = (k*cb - ca) * invDenom
+		sB = (cb - k*ca) * invDenom
 	}
 	if sA < -limA {
 		sA = -limA
@@ -210,7 +217,6 @@ func (res *Sat) BuildEdgeManifoldAxes(ax, ay, az float64, aAxes *Axes, ahx, ahy,
 	cz := 0.5 * (ptAz + uAz*sA + ptBz + uBz*sB)
 
 	return cx, cy, cz, res.contactPen
-	//om.points.SetSinglePoint(cx, cy, cz, sat.contactPen)
 }
 
 // BuildFaceManifoldAxes constructs clipped contact points for a face-axis OBB collision from SAT state and axes.
@@ -254,12 +260,8 @@ func (res *Sat) BuildFaceManifoldAxes(clipA, clipB *ClipPolygon, ax, ay, az floa
 	rcV := rcx*rvx + rcy*rvy + rcz*rvz
 	if clipA.ClipPlane(clipB, rux, ruy, ruz, rcU+eU) == 0 || clipB.ClipPlane(clipA, -rux, -ruy, -ruz, -rcU+eU) == 0 || clipA.ClipPlane(clipB, rvx, rvy, rvz, rcV+eV) == 0 || clipB.ClipPlane(clipA, -rvx, -rvy, -rvz, -rcV+eV) == 0 {
 		return rcx, rcy, rcz, rnx, rny, rnz, true
-		//om.points.SetSinglePoint(rcx, rcy, rcz, sat.contactPen)
-		//return
 	}
 	return rcx, rcy, rcz, rnx, rny, rnz, false
-	//candidatesCount := om.candidates.CollectPlaneCandidates(clipA, rcx, rcy, rcz, rnx, rny, rnz, 0.5, 0.0)
-	//om.candidates.FinalizeInto(om.points, candidatesCount, rcx, rcy, rcz, sat.contactPen)
 }
 
 // recordGap records gap and its normal when it exceeds the current maximum separating gap.

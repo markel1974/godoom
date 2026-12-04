@@ -48,7 +48,7 @@ func NewBoundingBox() *BoundingBox {
 		qYawRelative:     NewQuaternionEmpty(),
 		axis:             NewAxis(0, 0, 0, 0, 0, 0, 0, 0, 0),
 		sat:              NewSat(),
-		tiltLimitEnabled: false, //true //MODIFICATO,
+		tiltLimitEnabled: false,
 		poseGen:          1,
 	}
 	r.qRotation.SetIdentity()
@@ -233,6 +233,21 @@ func (r *BoundingBox) rebuild() {
 	r.aabb.Rebuild(cx-ex, cy-ey, cz-ez, cx+ex, cy+ey, cz+ez)
 }
 
+// rebuildTranslation updates center and enclosing AABB reusing cached oriented half-extents.
+func (r *BoundingBox) rebuildTranslation() {
+	r.BumpPoseGen()
+	hx, hy, hz := r.size.GetCenter()
+
+	cx := r.bottomLeft.GetX() + hx
+	cy := r.bottomLeft.GetY() + hy
+	cz := r.bottomLeft.GetZ() + hz
+
+	r.center.MoveTo(cx, cy, cz)
+
+	ex, ey, ez := r.halfExtents.Get()
+	r.aabb.Rebuild(cx-ex, cy-ey, cz-ez, cx+ex, cy+ey, cz+ez)
+}
+
 // GetPoseGen returns the monotonic pose generation incremented whenever this box moves, rotates, or resizes.
 func (r *BoundingBox) GetPoseGen() uint64 {
 	return r.poseGen
@@ -303,16 +318,16 @@ func (r *BoundingBox) composeRotation() {
 // setSwingFromDirection builds a pure tilt quaternion that rotates local Z onto dir.
 // Any twist around local Z is intentionally discarded.
 func (r *BoundingBox) setSwingFromDirection(dx, dy, dz float64) float64 {
-	length := math.Sqrt(dx*dx + dy*dy + dz*dz)
-	if length < 1e-12 {
+	lenSq := dx*dx + dy*dy + dz*dz
+	if lenSq < 1e-24 {
 		r.qTilt.SetIdentity()
 		return 0
 	}
-	dx, dy, dz = dx/length, dy/length, dz/length
+	invLen := 1.0 / math.Sqrt(lenSq)
+	dx, dy, dz = dx*invLen, dy*invLen, dz*invLen
 	if dz > 1.0 {
 		dz = 1.0
-	}
-	if dz < -1.0 {
+	} else if dz < -1.0 {
 		dz = -1.0
 	}
 	angle := math.Acos(dz)
@@ -320,8 +335,7 @@ func (r *BoundingBox) setSwingFromDirection(dx, dy, dz float64) float64 {
 		angle = _maxTiltAngle
 	}
 	axisX, axisY := -dy, dx // (0,0,1) x dir
-	axisLength := math.Hypot(axisX, axisY)
-	if axisLength < 1e-12 || angle < 1e-12 {
+	if axisX*axisX+axisY*axisY < 1e-24 || angle < 1e-12 {
 		if dz < 0 {
 			r.qTilt.SetAxisAngle(1, 0, 0, angle)
 		} else {
@@ -329,7 +343,7 @@ func (r *BoundingBox) setSwingFromDirection(dx, dy, dz float64) float64 {
 		}
 		return angle
 	}
-	r.qTilt.SetAxisAngle(axisX/axisLength, axisY/axisLength, 0, angle)
+	r.qTilt.SetAxisAngle(axisX, axisY, 0, angle)
 	return angle
 }
 
@@ -417,26 +431,26 @@ func (r *BoundingBox) AddTo(x, y, z float64) {
 		return
 	}
 	r.bottomLeft.AddTo(x, y, z)
-	r.rebuild()
+	r.rebuildTranslation()
 }
 
 // MoveTo changes the reference position.
 func (r *BoundingBox) MoveTo(x, y, z float64) {
 	r.bottomLeft.Set(x, y, z)
-	r.rebuild()
+	r.rebuildTranslation()
 }
 
 // MoveCenterTo moves the bounding box so that its geometric center sits at (cx, cy, cz).
 func (r *BoundingBox) MoveCenterTo(cx, cy, cz float64) {
 	w, h, d := r.size.Get()
 	r.bottomLeft.Set(cx-w*0.5, cy-h*0.5, cz-d*0.5)
-	r.rebuild()
+	r.rebuildTranslation()
 }
 
 // MoveToZ changes the reference position's Z coordinate.
 func (r *BoundingBox) MoveToZ(z float64) {
 	r.bottomLeft.SetZ(z)
-	r.rebuild()
+	r.rebuildTranslation()
 }
 
 // Distance returns the distance between the geometric centers.

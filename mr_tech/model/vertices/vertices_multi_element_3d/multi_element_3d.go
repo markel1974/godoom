@@ -86,6 +86,8 @@ func NewMultiElement3D(cfg *config.Thing, materials *materials.Materials, templa
 		v.partViews[i] = NewPart(v, v.elements.GetEntry(i), i, 0)
 	}
 
+	v.partThings = make([]ithing.IThing, numParts)
+
 	v.ent = v.elements.GetSolver().GetEntity()
 	v.Compile(0)
 	if v.minZ <= v.maxZ {
@@ -105,13 +107,22 @@ func NewMultiElement3D(cfg *config.Thing, materials *materials.Materials, templa
 
 // Setup initializes the vertices for thing, caches solver state, and assigns the entity collision group.
 func (v *MultiElement3D) Setup(thing ithing.IThing) error {
-	if err := v.elements.Setup(thing); err != nil {
+	v.owner = thing
+	if err := v.elements.Setup(v.owner); err != nil {
 		return err
 	}
-	v.owner = thing
 	v.solver = v.elements.GetSolver()
 	v.ent = v.solver.GetEntity()
 	v.solver.SetCollisionGroup(v.ent.GetId())
+
+	groupID := v.ent.GetId()
+	for _, pv := range v.partViews {
+		pv.groupID = groupID
+	}
+	return nil
+}
+
+func (v *MultiElement3D) GetRigidFaces() *volumes.Faces {
 	return nil
 }
 
@@ -120,26 +131,33 @@ func (v *MultiElement3D) IsMultiPart() bool {
 	return true
 }
 
-// PartsSetup registers part lifecycle callbacks, spawns part things
-func (v *MultiElement3D) PartsSetup(onSpawn ithing.PartSpawnFunc) {
-	numParts := len(v.partViews)
-	v.partThings = make([]ithing.IThing, numParts)
-	groupID := v.ent.GetId()
-	for i, pv := range v.partViews {
-		pv.groupID = groupID
-		v.partThings[i] = onSpawn(pv, groupID)
-	}
+// PartPrepare assigns the owner's collision group to all part views before part things are spawned.
+func (v *MultiElement3D) PartPrepare() {
+
+}
+
+// PartFinalize invalidates the compiled state and recompiles the multi-element with the current tick.
+func (v *MultiElement3D) PartFinalize() {
 	v.compiled = false
 	v.Compile(v.compiledTick)
 }
 
-func (v *MultiElement3D) GetRigidFaces() *volumes.Faces {
-	return nil
+// PartSetup registers part lifecycle callbacks, spawns part things
+func (v *MultiElement3D) PartSetup(idx int, thing ithing.IThing) {
+	pv := v.partViews[idx]
+	pv.groupID = v.ent.GetId()
+	pv.solver.SetCollisionGroup(pv.groupID)
+	v.partThings[idx] = thing
 }
 
 // PartLen returns the number of parts in the multi-element 3D value.
 func (v *MultiElement3D) PartLen() int {
 	return len(v.partThings)
+}
+
+// PartVerticesAt returns the vertices for the part at the specified index.
+func (v *MultiElement3D) PartVerticesAt(idx int) ithing.IVertices {
+	return v.partViews[idx]
 }
 
 // PartAt returns the part thing at the specified index.
@@ -288,10 +306,7 @@ func (v *MultiElement3D) releaseSubtree(partIdx int, dirX, dirY, dirZ, fMag floa
 			continue
 		}
 		v.partViews[i].ReleasePhysics(subGroupID, vx, vy, vz, wx, wy, wz)
-		detachable := v.partThings[i]
-		if detachable != nil {
-			detachable.PartRelease()
-		}
+		v.partThings[i].PartRelease()
 	}
 
 	if subtreeCount > 1 {
@@ -306,10 +321,6 @@ func (v *MultiElement3D) releaseSubtree(partIdx int, dirX, dirY, dirZ, fMag floa
 			jc := v.buildJointConstraint(pIdx, i)
 			jCfg := v.joints.GetJoint(i)
 			v.partThings[i].PartBind(jc, jCfg.CanDetach(), jCfg.GetDetachThreshold())
-			//v.onAddJoint(jc)
-			//if jCfg.CanDetach() {
-			//	v.partThings[i].PartBind(jc, jCfg.GetDetachThreshold())
-			//}
 		}
 	}
 }
@@ -374,10 +385,7 @@ func (v *MultiElement3D) SetRagdollMode() {
 			wy = hitDx * fallSpin
 		}
 		v.partViews[i].ReleasePhysics(groupID, vx, vy, vz, wx, wy, wz)
-		detachable := v.partThings[i]
-		if detachable != nil {
-			detachable.PartRelease()
-		}
+		v.partThings[i].PartRelease()
 	}
 
 	for i := 1; i < numParts; i++ {
@@ -467,9 +475,9 @@ func (v *MultiElement3D) SetAction(idx int) {
 	}
 }
 
-// SyncAttachedParts updates non-free part entities to match the parent entity transform.
+// PartSyncAttached updates non-free part entities to match the parent entity transform.
 // It recompiles when the parent rotation changes and skips synchronization in ragdoll mode.
-func (v *MultiElement3D) PartsSyncAttached() {
+func (v *MultiElement3D) PartSyncAttached() {
 	if v.joints.IsRagdoll() || v.ent == nil {
 		return
 	}
@@ -510,7 +518,7 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 
 	if v.compiled && v.compiledTick == tick && qx == v.compiledQX && qy == v.compiledQY && qz == v.compiledQZ && qw == v.compiledQW {
 		if cx != v.compiledCX || cy != v.compiledCY || cz != v.compiledCZ {
-			v.PartsSyncAttached()
+			v.PartSyncAttached()
 		}
 		if v.minX <= v.maxX {
 			ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)

@@ -50,10 +50,6 @@ func (v *Part) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// PartsSetup is a no-op for a standalone segment with no child parts to spawn
-func (v *Part) PartsSetup(spawnPart ithing.PartSpawnFunc) {
-}
-
 // IsMultiPart reports whether this standalone part is a multipart aggregate.
 func (v *Part) IsMultiPart() bool {
 	return false
@@ -64,9 +60,12 @@ func (v *Part) HasParent() bool {
 	return true
 }
 
-// GetThing returns the thing that owns and backs this part.
+// GetThing returns the owning thing of the parent MultiElement3D.
 func (v *Part) GetThing() ithing.IThing {
-	return v.thing
+	if v.parent == nil {
+		return nil
+	}
+	return v.parent.GetThing()
 }
 
 // IsPhysicsFree reports whether this segment has transitioned from kinematic animation to autonomous 6-DoF physics.
@@ -136,6 +135,18 @@ func (v *Part) GetSolver() *collisions.Solver {
 	return v.solver
 }
 
+// PartPrepare prepares the multi-element 3D object for part-based processing.
+func (v *Part) PartPrepare() {
+}
+
+// PartFinalize invalidates the compiled state and recompiles the multi-element with the current tick.
+func (v *Part) PartFinalize() {
+}
+
+// PartSetup is a no-op for a standalone segment because it does not expose nested parts to initialize.
+func (v *Part) PartSetup(idx int, thing ithing.IThing) {
+}
+
 // PartLen returns the number of child parts exposed by this part.
 func (v *Part) PartLen() int {
 	return 0
@@ -143,6 +154,11 @@ func (v *Part) PartLen() int {
 
 // PartAt returns the child part at idx, or nil because a Part has no nested parts.
 func (v *Part) PartAt(idx int) ithing.IThing {
+	return nil
+}
+
+// PartVerticesAt returns the child vertices at idx, or nil because a Part has no nested vertices.
+func (v *Part) PartVerticesAt(idx int) ithing.IVertices {
 	return nil
 }
 
@@ -162,8 +178,8 @@ func (v *Part) PartImpact(force, dirX, dirY, dirZ float64) {
 	v.parent.HandlePartImpact(v.partIdx, force, dirX, dirY, dirZ)
 }
 
-// SyncAttachedParts is a no-op for a standalone segment with no child parts.
-func (v *Part) PartsSyncAttached() {
+// PartSyncAttached is a no-op for a standalone segment with no child parts.
+func (v *Part) PartSyncAttached() {
 }
 
 // QueryOverlaps queries face overlaps against the segment's current centered collision volume.

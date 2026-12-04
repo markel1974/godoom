@@ -120,10 +120,13 @@ func (t *Base) Prepare(thing ithing.IThing, location *volumes.Volume) error {
 		return err
 	}
 	if thing.IsMultiPart() {
-		onSpawn := func(part ithing.IVertices, collisionGroup uint64) ithing.IThing {
-			return NewDetachable(t.things, thing, location, t.id+"_part", part)
+		thing.PartPrepare()
+		for px := range thing.PartLen() {
+			part := thing.PartVerticesAt(px)
+			detachable := NewDetachable(t.things, thing, location, t.id+"_part", part)
+			thing.PartSetup(px, detachable)
 		}
-		thing.PartsSetup(onSpawn)
+		thing.PartFinalize()
 	}
 	t.solver = t.IVertices.GetSolver()
 	t.ent = t.solver.GetEntity()

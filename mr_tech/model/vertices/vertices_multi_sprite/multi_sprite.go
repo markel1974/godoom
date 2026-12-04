@@ -131,8 +131,16 @@ func (v *MultiSprite) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// PartsSetup accepts part lifecycle callbacks; MultiSprite has no detachable parts to initialize.
-func (v *MultiSprite) PartsSetup(spawnPart ithing.PartSpawnFunc) {
+// PartPrepare prepares the multi-element 3D object for part-based processing.
+func (v *MultiSprite) PartPrepare() {
+}
+
+// PartFinalize invalidates the compiled state and recompiles the multi-element with the current tick.
+func (v *MultiSprite) PartFinalize() {
+}
+
+// PartSetup accepts part lifecycle callbacks; MultiSprite has no detachable parts to initialize.
+func (v *MultiSprite) PartSetup(idx int, thing ithing.IThing) {
 }
 
 // IsMultiPart reports whether the sprite is composed of multiple attached parts.
@@ -170,6 +178,11 @@ func (v *MultiSprite) PartAt(idx int) ithing.IThing {
 	return nil
 }
 
+// PartVerticesAt returns the vertices for the part at the specified index.
+func (v *MultiSprite) PartVerticesAt(idx int) ithing.IVertices {
+	return nil
+}
+
 // PartBind is a no-op for a standalone segment because it has no child joints to bind.
 func (v *MultiSprite) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
 }
@@ -178,8 +191,8 @@ func (v *MultiSprite) PartBind(jc *collisions.JointConstraint, canDetach bool, b
 func (v *MultiSprite) PartRelease() {
 }
 
-// PartsSyncAttached synchronizes attached parts with the current sprite state.
-func (v *MultiSprite) PartsSyncAttached() {
+// PartSyncAttached synchronizes attached parts with the current sprite state.
+func (v *MultiSprite) PartSyncAttached() {
 }
 
 // IsPhysicsFree reports whether the multi-sprite is exempt from physics simulation.

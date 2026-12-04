@@ -252,8 +252,16 @@ func (v *Element3D) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// PartsSetup configures callbacks for spawning separated parts
-func (v *Element3D) PartsSetup(spawnPart ithing.PartSpawnFunc) {
+// PartPrepare prepares the multi-element 3D object for part-based processing.
+func (v *Element3D) PartPrepare() {
+}
+
+// PartFinalize invalidates the compiled state and recompiles the multi-element with the current tick.
+func (v *Element3D) PartFinalize() {
+}
+
+// PartSetup configures callbacks for spawning separated parts
+func (v *Element3D) PartSetup(idx int, thing ithing.IThing) {
 }
 
 // IsMultiPart reports whether the element consists of multiple parts.
@@ -323,8 +331,8 @@ func (v *Element3D) GetThing() ithing.IThing {
 	return v.owner
 }
 
-// PartsSyncAttached is a no-op for a standalone segment with no child parts.
-func (v *Element3D) PartsSyncAttached() {
+// PartSyncAttached is a no-op for a standalone segment with no child parts.
+func (v *Element3D) PartSyncAttached() {
 }
 
 // PartLen returns the number of child parts exposed by this part.
@@ -334,6 +342,11 @@ func (v *Element3D) PartLen() int {
 
 // PartAt returns the child part at idx, or nil because a Part has no nested parts.
 func (v *Element3D) PartAt(idx int) ithing.IThing {
+	return nil
+}
+
+// PartVerticesAt returns the vertices for the part at the specified index.
+func (v *Element3D) PartVerticesAt(idx int) ithing.IVertices {
 	return nil
 }
 

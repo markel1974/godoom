@@ -119,8 +119,16 @@ func (v *Sprite) Setup(thing ithing.IThing) error {
 	return nil
 }
 
-// PartsSetup is a no-op because Sprite does not expose detachable child parts.
-func (v *Sprite) PartsSetup(spawnPart ithing.PartSpawnFunc) {
+// PartPrepare prepares the multi-element 3D object for part-based processing.
+func (v *Sprite) PartPrepare() {
+}
+
+// PartFinalize invalidates the compiled state and recompiles the multi-element with the current tick.
+func (v *Sprite) PartFinalize() {
+}
+
+// PartSetup is a no-op because Sprite does not expose detachable child parts.
+func (v *Sprite) PartSetup(idx int, thing ithing.IThing) {
 }
 
 // IsMultiPart reports whether the sprite is composed of multiple parts; sprites are single-part.
@@ -199,6 +207,11 @@ func (v *Sprite) PartAt(idx int) ithing.IThing {
 	return nil
 }
 
+// PartVerticesAt returns the vertices for the part at the specified index.
+func (v *Sprite) PartVerticesAt(idx int) ithing.IVertices {
+	return nil
+}
+
 // PartImpact handles an impact applied to a part, but MultiSprite has no parts to affect.
 func (v *Sprite) PartImpact(force, dirX, dirY, dirZ float64) {
 	return
@@ -212,8 +225,8 @@ func (v *Sprite) PartBind(jc *collisions.JointConstraint, canDetach bool, breakT
 func (v *Sprite) PartRelease() {
 }
 
-// PartsSyncAttached is a no-op for a standalone segment with no child parts.
-func (v *Sprite) PartsSyncAttached() {
+// PartSyncAttached is a no-op for a standalone segment with no child parts.
+func (v *Sprite) PartSyncAttached() {
 }
 
 // IsPhysicsFree reports whether the Sprite is exempt from physics simulation.

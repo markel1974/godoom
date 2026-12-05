@@ -197,7 +197,7 @@ func (w *RenderOpenGL) RenderStart(fbInW int, fbInH int, winW int, winH int) {
 
 	// Post-Sync ViewMatrix
 	w.vi.Update(w.player)
-	w.player.SetVisible(!w.vi.IsFirstPerson())
+	w.player.SetVisible(!w.vi.IsFirstPerson() && !w.vi.IsSniper())
 
 	w.builder.Compute(fbW, fbH, w.vi, w.engine)
 

@@ -116,10 +116,11 @@ func (fc *Face) GetTri() *geometry.Triangle3D32 {
 	return &fc.tri
 }
 
-func (fc *Face) SetTri(a, b, c geometry.XYZ32) {
-	fc.tri.Points[0] = a
-	fc.tri.Points[1] = b
-	fc.tri.Points[2] = c
+// SetTri updates the face triangle vertices from three 3D coordinate triples and rebuilds derived geometry.
+func (fc *Face) SetTri(x0, y0, z0, x1, y1, z1, x2, y2, z2 float32) {
+	fc.tri.Points[0].X, fc.tri.Points[0].Y, fc.tri.Points[0].Z = x0, y0, z0
+	fc.tri.Points[1].X, fc.tri.Points[1].Y, fc.tri.Points[1].Z = x1, y1, z1
+	fc.tri.Points[2].X, fc.tri.Points[2].Y, fc.tri.Points[2].Z = x2, y2, z2
 	fc.Rebuild()
 }
 

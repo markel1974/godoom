@@ -152,31 +152,25 @@ func (v *Elements) UpdateEntityBounds(minX, minY, minZ, maxX, maxY, maxZ float64
 		return
 	}
 
-	v000 := geometry.XYZ32{X: float32(minX), Y: float32(minY), Z: float32(minZ)}
-	v100 := geometry.XYZ32{X: float32(maxX), Y: float32(minY), Z: float32(minZ)}
-	v110 := geometry.XYZ32{X: float32(maxX), Y: float32(maxY), Z: float32(minZ)}
-	v010 := geometry.XYZ32{X: float32(minX), Y: float32(maxY), Z: float32(minZ)}
-	v001 := geometry.XYZ32{X: float32(minX), Y: float32(minY), Z: float32(maxZ)}
-	v101 := geometry.XYZ32{X: float32(maxX), Y: float32(minY), Z: float32(maxZ)}
-	v111 := geometry.XYZ32{X: float32(maxX), Y: float32(maxY), Z: float32(maxZ)}
-	v011 := geometry.XYZ32{X: float32(minX), Y: float32(maxY), Z: float32(maxZ)}
-	v.faces[0].SetTri(v000, v010, v110)
-	v.faces[1].SetTri(v000, v110, v100)
-	//addQuad(v001, v101, v111, v011) // top
-	v.faces[2].SetTri(v001, v101, v111)
-	v.faces[3].SetTri(v001, v111, v011)
-	//addQuad(v000, v100, v101, v001) // front
-	v.faces[4].SetTri(v000, v100, v101)
-	v.faces[5].SetTri(v000, v101, v001)
-	//addQuad(v010, v011, v111, v110) // back
-	v.faces[6].SetTri(v010, v011, v111)
-	v.faces[7].SetTri(v010, v111, v110)
-	//addQuad(v000, v001, v011, v010) // left
-	v.faces[8].SetTri(v000, v001, v011)
-	v.faces[9].SetTri(v000, v011, v010)
-	//addQuad(v100, v110, v111, v101) // right
-	v.faces[10].SetTri(v100, v110, v111)
-	v.faces[11].SetTri(v100, v111, v101)
+	x0, y0, z0 := float32(minX), float32(minY), float32(minZ)
+	x1, y1, z1 := float32(maxX), float32(maxY), float32(maxZ)
+	// bottom
+	v.faces[0].SetTri(x0, y0, z0, x0, y1, z0, x1, y1, z0)
+	v.faces[1].SetTri(x0, y0, z0, x1, y1, z0, x1, y0, z0)
+	// top
+	v.faces[2].SetTri(x0, y0, z1, x1, y0, z1, x1, y1, z1)
+	v.faces[3].SetTri(x0, y0, z1, x1, y1, z1, x0, y1, z1)
+	// front
+	v.faces[4].SetTri(x0, y0, z0, x1, y0, z0, x1, y0, z1)
+	v.faces[5].SetTri(x0, y0, z0, x1, y0, z1, x0, y0, z1)
+	// back
+	v.faces[6].SetTri(x0, y1, z0, x0, y1, z1, x1, y1, z1)
+	v.faces[7].SetTri(x0, y1, z0, x1, y1, z1, x1, y1, z0)
+	// left
+	v.faces[8].SetTri(x0, y0, z0, x0, y0, z1, x0, y1, z1)
+	v.faces[9].SetTri(x0, y0, z0, x0, y1, z1, x0, y1, z0)
+	// right
+	v.faces[10].SetTri(x1, y0, z0, x1, y1, z0, x1, y1, z1)
+	v.faces[11].SetTri(x1, y0, z0, x1, y1, z1, x1, y0, z1)
 	v.ownerVol.Rebuild()
-	//v.ent.SetSize(maxX-minX, maxY-minY, maxZ-minZ)
 }

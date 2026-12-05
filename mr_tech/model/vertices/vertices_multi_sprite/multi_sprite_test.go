@@ -126,8 +126,8 @@ func TestMultiSpriteSharesSingleTreeAcrossViewsAndRebuildsOnChange(t *testing.T)
 		t.Fatalf("expected no redundant rebuilds for same view, got %d", ms.treeRebuilds)
 	}
 
-	// View 0 (8x8) occupies X in [-4, 4]; probe at X in [10, 12] should only hit larger views (32x32 / 64x64).
-	outerProbe := newProbeObject(10, -1, -2, 12, 1, 2)
+	// View 0 (8x8) occupies X in [-4, 4]; probe at X in [10, 12], Z in [-5, -3] hits the bottom face of 32x32 / 64x64 views.
+	outerProbe := newProbeObject(10, -1, -5, 12, 1, -3)
 	if countSpriteOverlaps(ms, outerProbe) != 0 {
 		t.Fatalf("unexpected overlap on 8x8 view at X=[10,12]")
 	}

@@ -1,10 +1,14 @@
 package volumes
 
 import (
+	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
+	"github.com/markel1974/godoom/mr_tech/textures"
 )
+
+var _defaultFixedMaterial = textures.NewMaterial("fixed", nil, int(config.MaterialKindSolid))
 
 // VolumeFixed represents a fixed volume wrapper for spatial geometry and physics state.
 type VolumeFixed struct {
@@ -36,43 +40,44 @@ func (v *VolumeFixed) QueryOverlaps(object aabb.IObject, callback func(object aa
 // UpdateEntityBounds sets the fixed volume to the axis-aligned bounds defined by the given minimum and maximum corners.
 // It initializes the box geometry when empty and rebuilds the volume after changes.
 func (v *VolumeFixed) UpdateEntityBounds(minX, minY, minZ, maxX, maxY, maxZ float64) {
-	if minX > maxX {
-		return
-	}
-	if v.vol.GetFaceCount() == 0 {
-		v000 := geometry.XYZ{X: minX, Y: minY, Z: minZ}
-		v100 := geometry.XYZ{X: maxX, Y: minY, Z: minZ}
-		v110 := geometry.XYZ{X: maxX, Y: maxY, Z: minZ}
-		v010 := geometry.XYZ{X: minX, Y: maxY, Z: minZ}
-		v001 := geometry.XYZ{X: minX, Y: minY, Z: maxZ}
-		v101 := geometry.XYZ{X: maxX, Y: minY, Z: maxZ}
-		v111 := geometry.XYZ{X: maxX, Y: maxY, Z: maxZ}
-		v011 := geometry.XYZ{X: minX, Y: maxY, Z: maxZ}
-		// bottom
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v000, v010, v110}, nil))
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v000, v110, v100}, nil))
-		// top
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v001, v101, v111}, nil))
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v001, v111, v011}, nil))
-		// front
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v000, v100, v101}, nil))
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v000, v101, v001}, nil))
-		// back
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v010, v011, v111}, nil))
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v010, v111, v110}, nil))
-		// left
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v000, v001, v011}, nil))
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v000, v011, v010}, nil))
-		// right
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v100, v110, v111}, nil))
-		v.vol.AddFace(NewFace([3]geometry.XYZ{v100, v111, v101}, nil))
-
-		v.vol.Rebuild()
+	if minY > maxY || minZ > maxZ {
 		return
 	}
 
 	x0, y0, z0 := float32(minX), float32(minY), float32(minZ)
 	x1, y1, z1 := float32(maxX), float32(maxY), float32(maxZ)
+
+	if v.vol.GetFaceCount() == 0 {
+		v000 := geometry.XYZ32{X: x0, Y: y0, Z: z0}
+		v100 := geometry.XYZ32{X: x1, Y: y0, Z: z0}
+		v110 := geometry.XYZ32{X: x1, Y: y1, Z: z0}
+		v010 := geometry.XYZ32{X: x0, Y: y1, Z: z0}
+		v001 := geometry.XYZ32{X: x0, Y: y0, Z: z1}
+		v101 := geometry.XYZ32{X: x1, Y: y0, Z: z1}
+		v111 := geometry.XYZ32{X: x1, Y: y1, Z: z1}
+		v011 := geometry.XYZ32{X: x0, Y: y1, Z: z1}
+		// bottom
+		v.vol.AddFace(NewFace32(v000, v010, v110, _defaultFixedMaterial))
+		v.vol.AddFace(NewFace32(v000, v110, v100, _defaultFixedMaterial))
+		// top
+		v.vol.AddFace(NewFace32(v001, v101, v111, _defaultFixedMaterial))
+		v.vol.AddFace(NewFace32(v001, v111, v011, _defaultFixedMaterial))
+		// front
+		v.vol.AddFace(NewFace32(v000, v100, v101, _defaultFixedMaterial))
+		v.vol.AddFace(NewFace32(v000, v101, v001, _defaultFixedMaterial))
+		// back
+		v.vol.AddFace(NewFace32(v010, v011, v111, _defaultFixedMaterial))
+		v.vol.AddFace(NewFace32(v010, v111, v110, _defaultFixedMaterial))
+		// left
+		v.vol.AddFace(NewFace32(v000, v001, v011, _defaultFixedMaterial))
+		v.vol.AddFace(NewFace32(v000, v011, v010, _defaultFixedMaterial))
+		// right
+		v.vol.AddFace(NewFace32(v100, v110, v111, _defaultFixedMaterial))
+		v.vol.AddFace(NewFace32(v100, v111, v101, _defaultFixedMaterial))
+
+		v.vol.Rebuild()
+		return
+	}
 
 	// bottom
 	v.vol.GetFace(0).SetTri(x0, y0, z0, x0, y1, z0, x1, y1, z0)
@@ -92,5 +97,12 @@ func (v *VolumeFixed) UpdateEntityBounds(minX, minY, minZ, maxX, maxY, maxZ floa
 	// right
 	v.vol.GetFace(10).SetTri(x1, y0, z0, x1, y1, z0, x1, y1, z1)
 	v.vol.GetFace(11).SetTri(x1, y0, z0, x1, y1, z1, x1, y0, z1)
-	v.vol.Rebuild()
+	w, h, d := maxX-minX, maxY-minY, maxZ-minZ
+	cx, cy, cz := (minX+maxX)*0.5, (minY+maxY)*0.5, (minZ+maxZ)*0.5
+	ixx := (h*h + d*d) / 12.0
+	iyy := (w*w + d*d) / 12.0
+	izz := (w*w + h*h) / 12.0
+	v.vol.GetFaces().ApplyCachedSummary(12, minX, minY, minZ, maxX, maxY, maxZ, w, h, d, cx, cy, cz, ixx, 0, 0, iyy, 0, izz, 0)
+	v.vol.RebuildTree()
+	v.vol.Sync()
 }

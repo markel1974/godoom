@@ -23,6 +23,7 @@ type MultiSprite struct {
 	cfg           *config.Thing
 	materials     *materials.Materials
 	volumes       []*volumes.Volume
+	ownerVol      *volumes.VolumeFixed
 	comp          *Composer
 	renderMode    float64
 	debug         bool
@@ -34,7 +35,7 @@ type MultiSprite struct {
 	maxX          float64
 	maxY          float64
 	maxZ          float64
-	treeVol       *volumes.Volume
+	activeVol     *volumes.Volume
 	treeRebuilds  uint64
 	//currentAngle  int
 }
@@ -71,10 +72,11 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 	if v.debug {
 		v.renderMode = vertices.RenderModeModel3D
 	}
-	// Pre-size a single shared AABB tree for 14-face views (2 visual + 12 box = 27 nodes < 32) so switches allocate zero nodes.
-	const multiSpriteInitTreeNodes = 32
+	// Pre-size a single shared AABB tree for 2-face views so switches allocate zero nodes.
+	const multiSpriteInitTreeNodes = 8
 	sharedTree := aabb.NewTree(multiSpriteInitTreeNodes, 0.0)
-	sharedSolver := collisions.NewSolver(true, v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	v.ownerVol = volumes.NewVolumeFixed(0, v.cfg.Id+"_owner", "thing", v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	sharedSolver := v.ownerVol.GetSolver()
 	for viewIdx, view := range v.cfg.MultiSprite.Views {
 		if view == nil {
 			panic(fmt.Sprintf("view is nil for viewIdx %d", viewIdx))
@@ -98,9 +100,11 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 	}
 
 	v.comp = NewComposer(v.volumes[0])
-	v.solver = v.comp.GetSolver()
+	v.solver = v.ownerVol.GetSolver()
 	v.ent = v.solver.GetEntity()
 	v.ensureActiveTree()
+	v.updateBounds()
+	v.ownerVol.UpdateEntityBounds(v.minX, v.minY, v.minZ, v.maxX, v.maxY, v.maxZ)
 
 	for _, viewIdx := range v.cfg.MultiSprite.Clamps {
 		if viewIdx < len(v.volumes) {
@@ -112,21 +116,17 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 	return v
 }
 
-// Setup initializes the multi-sprite owner, composer, solver, entity, and bounds.
+// Setup initializes the multi-sprite owner, fixed physics volume, solver, entity, and bounds.
 func (v *MultiSprite) Setup(thing ithing.IThing) error {
 	v.owner = thing
-	for _, volume := range v.volumes {
-		//volume.SetThing(thing)
-		if v.renderMode == vertices.RenderModeBillboard {
-			volume.GetSolver().GetEntity().LockUpright()
-		}
-	}
-
-	if err := v.comp.Setup(v.owner); err != nil {
+	if err := v.ownerVol.Setup(v.owner); err != nil {
 		return err
 	}
-	v.solver = v.comp.GetSolver()
+	v.solver = v.ownerVol.GetSolver()
 	v.ent = v.solver.GetEntity()
+	if v.renderMode == vertices.RenderModeBillboard {
+		v.ent.LockUpright()
+	}
 	v.Compile(0)
 	return nil
 }
@@ -200,22 +200,23 @@ func (v *MultiSprite) IsPhysicsFree() bool {
 	return false
 }
 
-// updateBounds recalculates local bounding extents from the entity size and standing height offset.
+// updateBounds recalculates local bounding extents from the active sprite view.
 func (v *MultiSprite) updateBounds() {
-	ent := v.ent
-	width, _, height := ent.GetSize()
-	halfW := width * 0.5
+	faces := v.comp.GetFaces()
+	minX, _, minZ := faces.GetMin()
+	maxX, _, maxZ := faces.GetMax()
+	halfW := (maxX - minX) * 0.5
 	v.minX = -halfW
 	v.maxX = halfW
 	v.minY = -halfW
 	v.maxY = halfW
-	v.minZ = -v.standingHalfH
-	v.maxZ = -v.standingHalfH + height
+	v.minZ = minZ
+	v.maxZ = maxZ
 }
 
-// QueryOverlaps checks for overlaps between the active volume and object, invoking callback for each match.
+// QueryOverlaps checks for overlaps against the fixed physics volume, invoking callback for each match.
 func (v *MultiSprite) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
-	v.comp.QueryOverlaps(object, callback)
+	v.ownerVol.QueryOverlaps(object, callback)
 }
 
 // GetAABB returns the bounding box of the underlying entity, or nil if no entity is set.
@@ -232,11 +233,11 @@ func (v *MultiSprite) ensureActiveTree() {
 		return
 	}
 	activeVol := v.comp.GetVolume()
-	if activeVol == nil || v.treeVol == activeVol {
+	if activeVol == nil || v.activeVol == activeVol {
 		return
 	}
 	activeVol.RebuildTree()
-	v.treeVol = activeVol
+	v.activeVol = activeVol
 	v.treeRebuilds++
 }
 
@@ -314,10 +315,11 @@ func (v *MultiSprite) computeAction(action int, angle int) bool {
 	v.comp.SetVolume(activeVolume)
 	v.ensureActiveTree()
 	v.updateBounds()
+	v.ownerVol.UpdateEntityBounds(v.minX, v.minY, v.minZ, v.maxX, v.maxY, v.maxZ)
 	return true
 }
 
-// createFaces builds render and collision faces for the sprite using the material's head frame dimensions.
+// createFaces builds render faces for the sprite using the material's head frame dimensions.
 // createFaces returns an error when the material or its texture is nil.
 func (v *MultiSprite) createFaces(material *textures.Material) ([]*volumes.Face, error) {
 	if material == nil {
@@ -330,11 +332,8 @@ func (v *MultiSprite) createFaces(material *textures.Material) ([]*volumes.Face,
 	material.SetCullMode(config.CullNone)
 	width, height := tex.GetSize()
 	halfW := width * 0.5
-	halfY := halfW
 	zMin := -v.standingHalfH
 	zMax := -v.standingHalfH + height
-
-	var faces []*volumes.Face
 
 	// PIANO VISIVO (Render) Posizionato ESATTAMENTE ancorato a zMin/zMax con il materiale visibile.
 	// TL BL BR
@@ -342,43 +341,13 @@ func (v *MultiSprite) createFaces(material *textures.Material) ([]*volumes.Face,
 	f0 := volumes.NewFace(t0, material)
 	f0.SetUV(0.0, 0.0, 0.0, -1.0, 1.0, -1.0)
 	f0.LockUV(true)
-	faces = append(faces, f0)
 	// TL BR TR
 	t1 := [3]geometry.XYZ{{X: -halfW, Y: 0.0, Z: zMax}, {X: halfW, Y: 0.0, Z: zMin}, {X: halfW, Y: 0.0, Z: zMax}}
 	f1 := volumes.NewFace(t1, material)
 	f1.SetUV(0.0, 0.0, 1.0, -1.0, 1.0, 0.0)
 	f1.LockUV(true)
-	faces = append(faces, f1)
 
-	addPhysicsQuad := func(vA, vB, vC, vD geometry.XYZ, tag string, mat *textures.Material) {
-		f0Phys := volumes.NewFace([3]geometry.XYZ{vA, vB, vC}, mat) // NIL MATERIAL
-		f1Phys := volumes.NewFace([3]geometry.XYZ{vA, vC, vD}, mat) // NIL MATERIAL
-		faces = append(faces, f0Phys, f1Phys)
-	}
-
-	var debug *textures.Material = nil
-	if v.debug {
-		debug = material
-	}
-
-	v000 := geometry.XYZ{X: -halfW, Y: -halfY, Z: zMin}
-	v100 := geometry.XYZ{X: halfW, Y: -halfY, Z: zMin}
-	v110 := geometry.XYZ{X: halfW, Y: halfY, Z: zMin}
-	v010 := geometry.XYZ{X: -halfW, Y: halfY, Z: zMin}
-
-	v001 := geometry.XYZ{X: -halfW, Y: -halfY, Z: zMax}
-	v101 := geometry.XYZ{X: halfW, Y: -halfY, Z: zMax}
-	v111 := geometry.XYZ{X: halfW, Y: halfY, Z: zMax}
-	v011 := geometry.XYZ{X: -halfW, Y: halfY, Z: zMax}
-
-	addPhysicsQuad(v001, v000, v100, v101, "Front", debug)  // Front
-	addPhysicsQuad(v111, v110, v010, v011, "Back", debug)   // Back
-	addPhysicsQuad(v011, v010, v000, v001, "Left", debug)   // Left
-	addPhysicsQuad(v101, v100, v110, v111, "Right", debug)  // Right
-	addPhysicsQuad(v011, v001, v101, v111, "Top", debug)    // Top
-	addPhysicsQuad(v000, v010, v110, v100, "Bottom", debug) // Bottom
-
-	return faces, nil
+	return []*volumes.Face{f0, f1}, nil
 }
 
 // Deform applies an impulse-based deformation at impact within radius and reports whether the sprite changed.

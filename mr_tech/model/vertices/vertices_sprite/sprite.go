@@ -13,14 +13,15 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-// Sprite represents sprite data backed by a source volume and a view-specific volume.
+// Sprite represents sprite data backed by a visual billboard volume and a fixed physics box volume.
 type Sprite struct {
 	solver    *collisions.Solver
 	owner     ithing.IThing
 	ent       *rigid_body.Entity
 	cfg       *config.Thing
 	materials *materials.Materials
-	volume    *volumes.Volume
+	uiVolume  *volumes.Volume
+	thVolume  *volumes.VolumeFixed
 }
 
 // NewSprite creates a billboard-rendered vertex sprite for thing from cfg and optional sprite material.
@@ -49,72 +50,41 @@ func NewSprite(cfg *config.Thing, materials *materials.Materials) *Sprite {
 
 	halfX := w * 0.5
 	halfY := w * 0.5
-
-	v.volume = volumes.NewVolumeDynamic(0, "material", "thing", v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
-
-	// Costruzione degli 8 vertici del Box (Bottom e Top)
 	halfD := d * 0.5
 
-	v000 := geometry.XYZ{X: -halfX, Y: -halfY, Z: -halfD}
-	v100 := geometry.XYZ{X: halfX, Y: -halfY, Z: -halfD}
-	v110 := geometry.XYZ{X: halfX, Y: halfY, Z: -halfD}
-	v010 := geometry.XYZ{X: -halfX, Y: halfY, Z: -halfD}
+	v.thVolume = volumes.NewVolumeFixed(0, "sprite", "thing", v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	v.thVolume.UpdateEntityBounds(-halfX, -halfY, -halfD, halfX, halfY, halfD)
 
-	v001 := geometry.XYZ{X: -halfX, Y: -halfY, Z: halfD}
-	v101 := geometry.XYZ{X: halfX, Y: -halfY, Z: halfD}
-	v111 := geometry.XYZ{X: halfX, Y: halfY, Z: halfD}
-	v011 := geometry.XYZ{X: -halfX, Y: halfY, Z: halfD}
+	v.uiVolume = volumes.NewVolumeDynamic(0, "material", "thing", v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	v.uiVolume.ClearFaces()
 
-	v.volume.ClearFaces()
+	t0 := [3]geometry.XYZ{{X: -halfX, Y: 0.0, Z: halfD}, {X: -halfX, Y: 0.0, Z: -halfD}, {X: halfX, Y: 0.0, Z: -halfD}}
+	t1 := [3]geometry.XYZ{{X: -halfX, Y: 0.0, Z: halfD}, {X: halfX, Y: 0.0, Z: -halfD}, {X: halfX, Y: 0.0, Z: halfD}}
+	f0 := volumes.NewFace(t0, material)
+	f1 := volumes.NewFace(t1, material)
+	f0.SetUV(0.0, 0.0, 0.0, -1.0, 1.0, -1.0)
+	f1.SetUV(0.0, 0.0, 1.0, -1.0, 1.0, 0.0)
+	f0.LockUV(true)
+	f1.LockUV(true)
+	v.uiVolume.AddFace(f0)
+	v.uiVolume.AddFace(f1)
+	v.uiVolume.RebuildGeometry()
 
-	// Helper per aggiungere una faccia (2 triangoli)
-	addQuad := func(vA, vB, vC, vD geometry.XYZ) {
-		t0 := [3]geometry.XYZ{vA, vB, vC}
-		t1 := [3]geometry.XYZ{vA, vC, vD}
-
-		f0 := volumes.NewFace(t0, material)
-		f1 := volumes.NewFace(t1, material)
-
-		f0.SetUV(0.0, 0.0, 0.0, -1.0, 1.0, -1.0)
-		f1.SetUV(0.0, 0.0, 1.0, -1.0, 1.0, 0.0)
-
-		f0.LockUV(true)
-		f1.LockUV(true)
-
-		v.volume.AddFace(f0)
-		v.volume.AddFace(f1)
-	}
-
-	// Front (Y = -halfY)
-	addQuad(v001, v000, v100, v101)
-	// Back (Y = halfY)
-	addQuad(v111, v110, v010, v011)
-	// Left (X = -halfW)
-	addQuad(v011, v010, v000, v001)
-	// Right (X = halfW)
-	addQuad(v101, v100, v110, v111)
-	// Top (Z = d)
-	addQuad(v011, v001, v101, v111)
-	// Bottom (Z = 0)
-	addQuad(v000, v010, v110, v100)
-
-	v.solver = v.volume.GetSolver()
+	v.solver = v.thVolume.GetSolver()
 	v.ent = v.solver.GetEntity()
 	v.cfg = nil
 
 	return v
 }
 
-// Setup initializes the sprite volume geometry, material, physics properties, UVs, and entity state.
+// Setup initializes the sprite physics volume and entity state.
 func (v *Sprite) Setup(thing ithing.IThing) error {
 	v.owner = thing
-	vol := v.volume
-	if err := vol.Setup(v.owner); err != nil {
+	if err := v.thVolume.Setup(v.owner); err != nil {
 		return err
 	}
-	v.solver = vol.GetSolver()
+	v.solver = v.thVolume.GetSolver()
 	v.ent = v.solver.GetEntity()
-	vol.Rebuild()
 	v.ent.LockUpright()
 	return nil
 }
@@ -146,9 +116,9 @@ func (v *Sprite) GetRigidFaces() *volumes.Faces {
 	return nil
 }
 
-// QueryOverlaps searches the sprite volume for objects whose AABB overlaps the given object's AABB.
+// QueryOverlaps searches the sprite physics volume for objects whose AABB overlaps the given object's AABB.
 func (v *Sprite) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
-	v.volume.QueryOverlaps(object, callback)
+	v.thVolume.QueryOverlaps(object, callback)
 }
 
 // GetAABB returns the axis-aligned bounding box of the sprite's underlying entity.
@@ -167,16 +137,16 @@ func (v *Sprite) Compile(tick uint64) bool {
 
 // GetUIFaces returns the view volume faces for both face sets, zero offset, and the render mode.
 func (v *Sprite) GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64) {
-	f := v.volume.GetFaces()
+	f := v.uiVolume.GetFaces()
 	return f, f, 0.0, vertices.RenderModeBillboard
 }
 
 // GetHash returns a deterministic state hash covering sprite faces, animated textures, and billboard mode.
 func (v *Sprite) GetHash() uint64 {
-	if v.volume == nil {
+	if v.uiVolume == nil {
 		return 0
 	}
-	fHash := v.volume.GetFaces().GetRenderHash()
+	fHash := v.uiVolume.GetFaces().GetRenderHash()
 	if fHash == 0 {
 		return 0
 	}

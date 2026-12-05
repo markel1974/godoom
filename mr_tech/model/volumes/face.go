@@ -73,18 +73,23 @@ func NewFaceEmpty(material *textures.Material, u, v [3]float64) *Face {
 	return out
 }
 
-// NewFace creates a new 3D segment with specified points and material, and computes its normal and AABB.
-func NewFace(tri [3]geometry.XYZ, material *textures.Material) *Face {
+// NewFace32 creates a new 3D segment with specified points and material, and computes its normal and AABB.
+func NewFace32(t0, t1, t2 geometry.XYZ32, material *textures.Material) *Face {
 	out := &Face{
 		material:     material,
 		aabb:         aabb.MakeAABB(),
-		tri:          toTri32(tri),
+		tri:          geometry.Triangle3D32{Points: [3]geometry.XYZ32{t0, t1, t2}},
 		lightmapID:   -1,
 		activeEdges:  EdgeAllActive,
 		tangentSigns: [3]float32{1, 1, 1},
 	}
 	out.Rebuild()
 	return out
+}
+
+// NewFace creates a face from three double-precision triangle vertices and the given material.
+func NewFace(tri [3]geometry.XYZ, material *textures.Material) *Face {
+	return NewFace32(tri[0].To32(), tri[1].To32(), tri[2].To32(), material)
 }
 
 // NewFaceSubdivided returns a new face for tri, preserving metadata and applying UV coordinates when UVs are locked.

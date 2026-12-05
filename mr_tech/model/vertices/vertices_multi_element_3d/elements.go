@@ -128,21 +128,22 @@ func (v *Elements) UpdateEntityBounds(minX, minY, minZ, maxX, maxY, maxZ float64
 		v101 := geometry.XYZ{X: maxX, Y: minY, Z: maxZ}
 		v111 := geometry.XYZ{X: maxX, Y: maxY, Z: maxZ}
 		v011 := geometry.XYZ{X: minX, Y: maxY, Z: maxZ}
+		// bottom
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v010, v110}, nil))
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v110, v100}, nil))
-		//addQuad(v001, v101, v111, v011) // top
+		// top
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v001, v101, v111}, nil))
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v001, v111, v011}, nil))
-		//addQuad(v000, v100, v101, v001) // front
+		// front
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v100, v101}, nil))
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v101, v001}, nil))
-		//addQuad(v010, v011, v111, v110) // back
+		// back
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v010, v011, v111}, nil))
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v010, v111, v110}, nil))
-		//addQuad(v000, v001, v011, v010) // left
+		// left
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v001, v011}, nil))
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v011, v010}, nil))
-		//addQuad(v100, v110, v111, v101) // right
+		// right
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v100, v110, v111}, nil))
 		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v100, v111, v101}, nil))
 		for _, f := range v.faces {

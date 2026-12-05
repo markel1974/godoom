@@ -59,6 +59,7 @@ func (tr *ThingRenderCache) Release() {
 	tr.fv.DeepReset()
 }
 
+// SetCompileFrame records the mesh frame in which this cache entry was compiled.
 func (tr *ThingRenderCache) SetCompileFrame(meshFrame uint64) {
 	tr.compileFrame = meshFrame
 }

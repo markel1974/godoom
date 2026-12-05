@@ -674,19 +674,12 @@ func (v *MultiElement3D) Compile(tick uint64) bool {
 	if minX <= maxX {
 		v.minX, v.minY, v.minZ = minX, minY, minZ
 		v.maxX, v.maxY, v.maxZ = maxX, maxY, maxZ
-		newW, newH := maxX-minX, maxY-minY
+		newW, newH, newD := maxX-minX, maxY-minY, maxZ-minZ
 		oldW, oldH, oldD := ent.GetSize()
-		newD := oldD
-		if minZ < -1e-4 {
-			newD = -2.0 * minZ
-		}
 		if oldW > 0 && oldH > 0 && oldD > 0 && (math.Abs(newW-oldW) > 0.5 || math.Abs(newH-oldH) > 0.5 || math.Abs(newD-oldD) > 0.5) {
-			botZ := cz - oldD*0.5
-			ent.SetSize(newW, newH, newD)
-			newCZ := botZ + newD*0.5
-			ent.MoveCenterTo(cx, cy, newCZ)
-			v.compiledCZ = newCZ
-			cz = newCZ
+			v.elements.UpdateEntityBounds(v.minX, v.minY, v.minZ, v.maxX, v.maxY, v.maxZ)
+			cx, cy, cz = ent.GetCenter()
+			v.compiledCX, v.compiledCY, v.compiledCZ = cx, cy, cz
 		}
 		ent.GetAABB().Rebuild(cx+v.minX, cy+v.minY, cz+v.minZ, cx+v.maxX, cy+v.maxY, cz+v.maxZ)
 	}

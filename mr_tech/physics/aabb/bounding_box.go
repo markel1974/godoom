@@ -419,6 +419,14 @@ func (r *BoundingBox) SetSize(w, h, d float64) {
 	r.rebuild()
 }
 
+// SetSizeCentered updates the dimensions while preserving the geometric center and derived data.
+func (r *BoundingBox) SetSizeCentered(w, h, d float64) {
+	cx, cy, cz := r.center.Get()
+	r.size.Set(w, h, d)
+	r.bottomLeft.Set(cx-w*0.5, cy-h*0.5, cz-d*0.5)
+	r.rebuild()
+}
+
 // AddSize increases the dimensions and updates derived data.
 func (r *BoundingBox) AddSize(w, h, d float64) {
 	r.size.Add(w, h, d)

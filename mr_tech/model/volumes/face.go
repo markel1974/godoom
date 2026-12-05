@@ -116,6 +116,13 @@ func (fc *Face) GetTri() *geometry.Triangle3D32 {
 	return &fc.tri
 }
 
+func (fc *Face) SetTri(a, b, c geometry.XYZ32) {
+	fc.tri.Points[0] = a
+	fc.tri.Points[1] = b
+	fc.tri.Points[2] = c
+	fc.Rebuild()
+}
+
 // Get0 returns the x, y, and z coordinates of the face's first vertex in float64.
 func (fc *Face) Get0() (float64, float64, float64) {
 	p := &fc.tri.Points[0]

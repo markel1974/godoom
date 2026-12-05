@@ -83,7 +83,7 @@ func (t *Solver) IsDynamic() bool {
 func (t *Solver) Rebuild(minX, minY, minZ float64, w, h, d float64, cx, cy, cz float64, ixx, ixy, ixz, iyy, iyz, izz float64) {
 	ent := t.entity
 	if t.IsDynamic() {
-		ent.SetSize(w, h, d)
+		ent.SetSizeCentered(w, h, d)
 		localMidX := minX + w*0.5
 		localMidY := minY + h*0.5
 		localMidZ := minZ + d*0.5

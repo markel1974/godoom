@@ -25,6 +25,7 @@ type Elements struct {
 	lerpT      float64
 	ent        *rigid_body.Entity
 	emptyFaces *volumes.Faces
+	faces      []*volumes.Face
 }
 
 // NewElements builds centered per-part entries and a real Volume + Solver for owner locomotion.
@@ -117,26 +118,65 @@ func (v *Elements) UpdateEntityBounds(minX, minY, minZ, maxX, maxY, maxZ float64
 	if minX > maxX {
 		return
 	}
-	v000 := geometry.XYZ{X: minX, Y: minY, Z: minZ}
-	v100 := geometry.XYZ{X: maxX, Y: minY, Z: minZ}
-	v110 := geometry.XYZ{X: maxX, Y: maxY, Z: minZ}
-	v010 := geometry.XYZ{X: minX, Y: maxY, Z: minZ}
-	v001 := geometry.XYZ{X: minX, Y: minY, Z: maxZ}
-	v101 := geometry.XYZ{X: maxX, Y: minY, Z: maxZ}
-	v111 := geometry.XYZ{X: maxX, Y: maxY, Z: maxZ}
-	v011 := geometry.XYZ{X: minX, Y: maxY, Z: maxZ}
 
-	v.ownerVol.ClearFaces()
-	addQuad := func(a, b, c, d geometry.XYZ) {
-		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, b, c}, nil))
-		v.ownerVol.AddFace(volumes.NewFace([3]geometry.XYZ{a, c, d}, nil))
+	if len(v.faces) == 0 {
+		v000 := geometry.XYZ{X: minX, Y: minY, Z: minZ}
+		v100 := geometry.XYZ{X: maxX, Y: minY, Z: minZ}
+		v110 := geometry.XYZ{X: maxX, Y: maxY, Z: minZ}
+		v010 := geometry.XYZ{X: minX, Y: maxY, Z: minZ}
+		v001 := geometry.XYZ{X: minX, Y: minY, Z: maxZ}
+		v101 := geometry.XYZ{X: maxX, Y: minY, Z: maxZ}
+		v111 := geometry.XYZ{X: maxX, Y: maxY, Z: maxZ}
+		v011 := geometry.XYZ{X: minX, Y: maxY, Z: maxZ}
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v010, v110}, nil))
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v110, v100}, nil))
+		//addQuad(v001, v101, v111, v011) // top
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v001, v101, v111}, nil))
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v001, v111, v011}, nil))
+		//addQuad(v000, v100, v101, v001) // front
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v100, v101}, nil))
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v101, v001}, nil))
+		//addQuad(v010, v011, v111, v110) // back
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v010, v011, v111}, nil))
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v010, v111, v110}, nil))
+		//addQuad(v000, v001, v011, v010) // left
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v001, v011}, nil))
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v000, v011, v010}, nil))
+		//addQuad(v100, v110, v111, v101) // right
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v100, v110, v111}, nil))
+		v.faces = append(v.faces, volumes.NewFace([3]geometry.XYZ{v100, v111, v101}, nil))
+		for _, f := range v.faces {
+			v.ownerVol.AddFace(f)
+		}
+		v.ownerVol.Rebuild()
+		return
 	}
-	addQuad(v000, v010, v110, v100) // bottom
-	addQuad(v001, v101, v111, v011) // top
-	addQuad(v000, v100, v101, v001) // front
-	addQuad(v010, v011, v111, v110) // back
-	addQuad(v000, v001, v011, v010) // left
-	addQuad(v100, v110, v111, v101) // right
+
+	v000 := geometry.XYZ32{X: float32(minX), Y: float32(minY), Z: float32(minZ)}
+	v100 := geometry.XYZ32{X: float32(maxX), Y: float32(minY), Z: float32(minZ)}
+	v110 := geometry.XYZ32{X: float32(maxX), Y: float32(maxY), Z: float32(minZ)}
+	v010 := geometry.XYZ32{X: float32(minX), Y: float32(maxY), Z: float32(minZ)}
+	v001 := geometry.XYZ32{X: float32(minX), Y: float32(minY), Z: float32(maxZ)}
+	v101 := geometry.XYZ32{X: float32(maxX), Y: float32(minY), Z: float32(maxZ)}
+	v111 := geometry.XYZ32{X: float32(maxX), Y: float32(maxY), Z: float32(maxZ)}
+	v011 := geometry.XYZ32{X: float32(minX), Y: float32(maxY), Z: float32(maxZ)}
+	v.faces[0].SetTri(v000, v010, v110)
+	v.faces[1].SetTri(v000, v110, v100)
+	//addQuad(v001, v101, v111, v011) // top
+	v.faces[2].SetTri(v001, v101, v111)
+	v.faces[3].SetTri(v001, v111, v011)
+	//addQuad(v000, v100, v101, v001) // front
+	v.faces[4].SetTri(v000, v100, v101)
+	v.faces[5].SetTri(v000, v101, v001)
+	//addQuad(v010, v011, v111, v110) // back
+	v.faces[6].SetTri(v010, v011, v111)
+	v.faces[7].SetTri(v010, v111, v110)
+	//addQuad(v000, v001, v011, v010) // left
+	v.faces[8].SetTri(v000, v001, v011)
+	v.faces[9].SetTri(v000, v011, v010)
+	//addQuad(v100, v110, v111, v101) // right
+	v.faces[10].SetTri(v100, v110, v111)
+	v.faces[11].SetTri(v100, v111, v101)
 	v.ownerVol.Rebuild()
-	v.ent.SetSize(maxX-minX, maxY-minY, maxZ-minZ)
+	//v.ent.SetSize(maxX-minX, maxY-minY, maxZ-minZ)
 }

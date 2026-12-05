@@ -199,6 +199,12 @@ func (e *Entity) SetSize(w, h, d float64) {
 	e.syncInertia(w, h, d)
 }
 
+// SetSizeCentered updates the bounding box dimensions while preserving its geometric center and refreshes the inertia tensor.
+func (e *Entity) SetSizeCentered(w, h, d float64) {
+	e.BoundingBox.SetSizeCentered(w, h, d)
+	e.syncInertia(w, h, d)
+}
+
 // AddSize increments the bounding box dimensions and refreshes the inertia tensor.
 func (e *Entity) AddSize(w, h, d float64) {
 	e.BoundingBox.AddSize(w, h, d)

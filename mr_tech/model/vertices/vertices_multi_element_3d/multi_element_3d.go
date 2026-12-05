@@ -102,6 +102,11 @@ func NewMultiElement3D(cfg *config.Thing, materials *materials.Materials, templa
 	v.partThings = make([]ithing.IThing, numParts)
 
 	v.ent = v.elements.GetSolver().GetEntity()
+	if cfg.Actions != nil {
+		if idle := cfg.Actions.Content[config.EnemyStateIdle]; idle != nil && len(idle.Indices) > 0 {
+			v.SetAction(idle.Indices[0])
+		}
+	}
 	v.Compile(0)
 	if v.minZ <= v.maxZ {
 		baseX := -(v.minX + v.maxX) * 0.5

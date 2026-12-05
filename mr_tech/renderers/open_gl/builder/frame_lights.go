@@ -340,7 +340,7 @@ func (f *FrameLights) tryAddShadowLight(light *lights.Light, intensity float32, 
 	ptr.dirX, ptr.dirY, ptr.dirZ = dirX, dirZ, -dirY
 	ptr.intensity = intensity
 	ptr.falloff = falloff
-	ptr.cutOff = float32(light.GetOuterCutOff())
+	ptr.cutOff = float32(light.GetCutOff())
 	ptr.outerCutOff = float32(light.GetOuterCutOff())
 	f.spotCandidatesLen++
 

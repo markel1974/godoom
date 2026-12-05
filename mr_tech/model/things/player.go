@@ -38,6 +38,7 @@ type Player struct {
 	keysMu         sync.RWMutex
 	keys           map[string]bool
 	aimResolver    func() (geometry.XYZ, bool)
+	firstPerson    bool
 	*Base
 }
 
@@ -66,6 +67,7 @@ func NewPlayer(things IThingHandler, c *config.Player, vol *volumes.Volume, debu
 		visible:        true,
 		keys:           make(map[string]bool),
 		aimResolver:    noopAimResolver,
+		firstPerson:    false,
 	}
 	return player
 }
@@ -94,6 +96,11 @@ func (pr *Player) Initialize() error {
 // IsActive determines whether the Player instance is currently active, returning true if active, otherwise false.
 func (pr *Player) IsActive() bool {
 	return true
+}
+
+// SetVisible sets whether the player is visible.
+func (pr *Player) SetVisible(visible bool) {
+	pr.visible = visible
 }
 
 // IsVisible determines whether the Player instance is currently visible.

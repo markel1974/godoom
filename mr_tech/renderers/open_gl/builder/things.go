@@ -150,10 +150,13 @@ func (w *Things) Process(things *model.Things, frustumFront *aabb.Frustum) bool 
 	}
 
 	pushPassThing := func(thing ithing.IThing) {
+		if thing.IsVisible() == false {
+			return
+		}
 		ent := thing.GetEntity()
-		entry := w.thingsRender.Retrieve(ent)
+		cacheEntry := w.thingsRender.Retrieve(ent)
 		thing.Compile(tick)
-		entry.compileFrame = w.bc.meshFrame
+		cacheEntry.SetCompileFrame(w.bc.meshFrame)
 
 		if rigidFaces := thing.GetRigidFaces(); rigidFaces != nil && rigidFaces.Len() > 0 {
 			rm, meshRebuilt := w.RetrieveMesh(rigidFaces)
@@ -161,22 +164,22 @@ func (w *Things) Process(things *model.Things, frustumFront *aabb.Frustum) bool 
 			qx, qy, qz, qw := ent.GetQRotation().Get()
 			oX, oY, oZ := float32(tPosX), float32(zBot), float32(-tPosY)
 			fqx, fqy, fqz, fqw := float32(qx), float32(qy), float32(qz), float32(qw)
-			if meshRebuilt || !entry.EqualRigid(rigidFaces, rigidFaces.GetVersion(), rigidFaces.Len(), oX, oY, oZ, fqx, fqy, fqz, fqw) {
-				entry.AssignRigid(rigidFaces, rigidFaces.GetVersion(), rigidFaces.Len(), oX, oY, oZ, fqx, fqy, fqz, fqw)
+			if meshRebuilt || !cacheEntry.EqualRigid(rigidFaces, rigidFaces.GetVersion(), rigidFaces.Len(), oX, oY, oZ, fqx, fqy, fqz, fqw) {
+				cacheEntry.AssignRigid(rigidFaces, rigidFaces.GetVersion(), rigidFaces.Len(), oX, oY, oZ, fqx, fqy, fqz, fqw)
 			}
-			w.thingsRender.AddRef(entry)
+			w.thingsRender.AddRef(cacheEntry)
 			if rm.SubMeshesLen > 0 {
 				addRigidInstance(rm, tPosX, tPosY, zBot, qx, qy, qz, qw)
 			}
 			return
 		}
 
-		if !w.BuildNonRigidCache(thing, entry) {
+		if !w.BuildNonRigidCache(thing, cacheEntry) {
 			return
 		}
-		entry.committedBaseIdx = w.bc.fv.CommitWithOffset(entry.GetFrameVertices(), w.bc.modes)
-		entry.committedFrame = w.bc.meshFrame
-		w.thingsRender.AddRef(entry)
+		base := w.bc.fv.CommitWithOffset(cacheEntry.GetFrameVertices(), w.bc.modes)
+		cacheEntry.SetCommittedFrame(base, w.bc.meshFrame)
+		w.thingsRender.AddRef(cacheEntry)
 	}
 
 	qOcclusion := func(object aabb.IObject) bool {
@@ -185,7 +188,7 @@ func (w *Things) Process(things *model.Things, frustumFront *aabb.Frustum) bool 
 			return false
 		}
 		entId := thing.GetEntity().GetId()
-		if w.bc.player == nil || w.playerId != entId {
+		if w.playerId != entId {
 			things.StageAdd(thing)
 		}
 		if w.bc.occlusion != nil && thing.GetKind() != config.ThingDoorDef {
@@ -206,9 +209,8 @@ func (w *Things) Process(things *model.Things, frustumFront *aabb.Frustum) bool 
 		return false
 	}
 
-	if w.bc.player != nil {
-		things.StageAdd(w.bc.player)
-	}
+	things.StageAdd(w.bc.player)
+
 	things.QueryStatic(qStatic)
 	if frustumFront != nil {
 		things.QueryFrustum(frustumFront, qOcclusion)

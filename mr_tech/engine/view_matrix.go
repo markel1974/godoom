@@ -56,18 +56,18 @@ type ViewMatrix struct {
 	arms            []*SpringLimb
 	armsIdx         int
 	armSniper       *SpringLimb
-	root            *SpringLimb
+	firstPerson     *SpringLimb
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with the preset camera arms.
 func NewViewMatrix() *ViewMatrix {
 	vi := &ViewMatrix{
-		front: aabb.NewFrustum(),
-		rear:  aabb.NewFrustum(),
-		root:  NewSpringLimb(DefaultFirstPersonConfig()),
+		front:       aabb.NewFrustum(),
+		rear:        aabb.NewFrustum(),
+		firstPerson: NewSpringLimb(DefaultFirstPersonConfig()),
 	}
 	vi.arms = []*SpringLimb{
-		vi.root,
+		vi.firstPerson,
 		NewSpringLimb(DefaultOverShoulderConfig()),
 		NewSpringLimb(DefaultThirdPersonConfig()),
 		NewSpringLimb(DefaultWideChaseConfig()),
@@ -251,10 +251,15 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	if dt <= 0.0 {
 		dt = 1.0 / 60.0
 	}
-	vi.root.UpdateFromPlayer(dt, player, vi.raycaster)
-	if vi.arm != vi.root {
+	vi.firstPerson.UpdateFromPlayer(dt, player, vi.raycaster)
+	if vi.arm != vi.firstPerson {
 		vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
 	}
+}
+
+// IsFirstPerson reports whether the first-person camera arm is currently active.
+func (vi *ViewMatrix) IsFirstPerson() bool {
+	return vi.arm == vi.firstPerson
 }
 
 // IsSniper reports whether the precision sniper camera arm is currently active.

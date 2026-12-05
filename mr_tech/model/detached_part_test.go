@@ -161,7 +161,7 @@ func TestDetachedLimbAutonomousSixDoFRigidBodyPhysics(t *testing.T) {
 	if !impactDelivered {
 		t.Fatalf("expected Impact on attached head part to forward damage to owning enemy")
 	}
-	if !headPart.IsPhysicsFree() || headPart.GetThing() != nil {
+	if !headPart.IsPhysicsFree() || headPart.PartRoot() != nil {
 		t.Fatalf("expected detached head part to become 6-DoF physics-free and release its owner reference")
 	}
 	if treeParts[0].(vertices.ISubPart).IsPhysicsFree() || treeParts[1].(vertices.ISubPart).IsPhysicsFree() {

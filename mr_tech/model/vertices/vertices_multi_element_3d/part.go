@@ -52,21 +52,21 @@ func (v *Part) Setup(thing ithing.IThing) error {
 }
 
 // IsMultiPart reports whether this standalone part is a multipart aggregate.
-func (v *Part) IsMultiPart() bool {
+func (v *Part) PartIsMulti() bool {
 	return false
 }
 
 // HasParent reports whether this part is associated with a parent owner.
-func (v *Part) HasParent() bool {
+func (v *Part) PartHasParent() bool {
 	return true
 }
 
-// GetThing returns the owning thing of the parent MultiElement3D.
-func (v *Part) GetThing() ithing.IThing {
+// PartRoot returns the owning thing of the parent MultiElement3D.
+func (v *Part) PartRoot() ithing.IThing {
 	if v.parent == nil {
 		return nil
 	}
-	return v.parent.GetThing()
+	return v.parent.PartRoot()
 }
 
 // IsPhysicsFree reports whether this segment has transitioned from kinematic animation to autonomous 6-DoF physics.

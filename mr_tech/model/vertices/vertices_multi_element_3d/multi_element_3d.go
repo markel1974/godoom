@@ -145,7 +145,7 @@ func (v *MultiElement3D) GetRigidFaces() *volumes.Faces {
 }
 
 // IsMultiPart reports whether the 3D element is composed of multiple parts.
-func (v *MultiElement3D) IsMultiPart() bool {
+func (v *MultiElement3D) PartIsMulti() bool {
 	return true
 }
 
@@ -197,12 +197,12 @@ func (v *MultiElement3D) GetSolver() *collisions.Solver {
 }
 
 // HasParent reports whether the MultiElement3D has a parent element.
-func (v *MultiElement3D) HasParent() bool {
+func (v *MultiElement3D) PartHasParent() bool {
 	return false
 }
 
-// GetThing returns the owning thing associated with the MultiElement3D, if any.
-func (v *MultiElement3D) GetThing() ithing.IThing {
+// PartRoot returns the owning thing associated with the MultiElement3D, if any.
+func (v *MultiElement3D) PartRoot() ithing.IThing {
 	return v.owner
 }
 

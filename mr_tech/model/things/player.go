@@ -513,9 +513,9 @@ func (pr *Player) Use() bool {
 		if !ok || pr.IsEqual(other) {
 			return useDistance, false
 		}
-		if other.HasParent() {
+		if other.PartHasParent() {
 			if !other.IsPhysicsFree() {
-				if owner := other.GetThing(); owner != nil && pr.IsEqual(owner) {
+				if owner := other.PartRoot(); owner != nil && pr.IsEqual(owner) {
 					return useDistance, false
 				}
 			}

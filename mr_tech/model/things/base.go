@@ -120,7 +120,7 @@ func (t *Base) Prepare(thing ithing.IThing, location *volumes.Volume) error {
 	if err := t.IVertices.Setup(thing); err != nil {
 		return err
 	}
-	if thing.IsMultiPart() {
+	if thing.PartIsMulti() {
 		thing.PartPrepare()
 		for px := range thing.PartLen() {
 			part := thing.PartVerticesAt(px)
@@ -355,15 +355,15 @@ func (t *Base) FireHitscan(self ithing.IThing, id string, pos geometry.XYZ, forc
 			return closestDistThing, false
 		}
 
-		if other.HasParent() {
+		if other.PartHasParent() {
 			if !other.IsPhysicsFree() {
-				if owner := other.GetThing(); owner != nil && self.IsEqual(owner) {
+				if owner := other.PartRoot(); owner != nil && self.IsEqual(owner) {
 					return closestDistThing, false
 				}
 			}
 		}
 		//if sub, sOk := other.(ithing.ISubPart); sOk && !sub.IsPhysicsFree() {
-		//	if owner := sub.GetThing(); owner != nil && self.IsEqual(owner) {
+		//	if owner := sub.PartRoot(); owner != nil && self.IsEqual(owner) {
 		//		return closestDistThing, false
 		//	}
 		//}
@@ -458,8 +458,8 @@ func resolveCollisionOwner(other aabb.IObject) (ithing.IThing, bool) {
 	if !ok {
 		return nil, false
 	}
-	if thing.HasParent() && !thing.IsPhysicsFree() {
-		if owner := thing.GetThing(); owner != nil {
+	if thing.PartHasParent() && !thing.IsPhysicsFree() {
+		if owner := thing.PartRoot(); owner != nil {
 			return owner, true
 		}
 	}

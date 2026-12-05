@@ -52,7 +52,7 @@ func NewDetachable(things IThingHandler, owner ithing.IThing, location *volumes.
 }
 
 // GetThing returns the owning thing for this detached part.
-func (t *Detachable) GetThing() ithing.IThing {
+func (t *Detachable) PartRoot() ithing.IThing {
 	return t.owner
 }
 

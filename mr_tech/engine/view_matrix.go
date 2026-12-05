@@ -214,9 +214,9 @@ func (vi *ViewMatrix) ComputeAimTarget(player *things.Player, solidRaycaster IRa
 			if !ok || player.IsEqual(other) {
 				return closestDist, false
 			}
-			if other.HasParent() {
+			if other.PartHasParent() {
 				if !other.IsPhysicsFree() {
-					if owner := other.GetThing(); owner != nil && player.IsEqual(owner) {
+					if owner := other.PartRoot(); owner != nil && player.IsEqual(owner) {
 						return closestDist, false
 					}
 				}

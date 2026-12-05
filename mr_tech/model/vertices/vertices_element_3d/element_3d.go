@@ -265,7 +265,7 @@ func (v *Element3D) PartSetup(idx int, thing ithing.IThing) {
 }
 
 // IsMultiPart reports whether the element consists of multiple parts.
-func (v *Element3D) IsMultiPart() bool {
+func (v *Element3D) PartIsMulti() bool {
 	return false
 }
 
@@ -322,12 +322,12 @@ func (v *Element3D) GetMinMax() (float64, float64, float64, float64, float64, fl
 }
 
 // HasParent reports whether the Element3D has a parent element.
-func (v *Element3D) HasParent() bool {
+func (v *Element3D) PartHasParent() bool {
 	return false
 }
 
-// GetThing returns the owning thing associated with the 3D multi-element, if any.
-func (v *Element3D) GetThing() ithing.IThing {
+// PartRoot returns the owning thing associated with the 3D multi-element, if any.
+func (v *Element3D) PartRoot() ithing.IThing {
 	return v.owner
 }
 

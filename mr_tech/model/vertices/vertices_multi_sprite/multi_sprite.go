@@ -144,7 +144,7 @@ func (v *MultiSprite) PartSetup(idx int, thing ithing.IThing) {
 }
 
 // IsMultiPart reports whether the sprite is composed of multiple attached parts.
-func (v *MultiSprite) IsMultiPart() bool {
+func (v *MultiSprite) PartIsMulti() bool {
 	return false
 }
 
@@ -159,12 +159,12 @@ func (v *MultiSprite) GetRigidFaces() *volumes.Faces {
 }
 
 // HasParent reports whether this multi-sprite is attached to a parent thing.
-func (v *MultiSprite) HasParent() bool {
+func (v *MultiSprite) PartHasParent() bool {
 	return false
 }
 
-// GetThing returns the owner thing associated with the MultiSprite.
-func (v *MultiSprite) GetThing() ithing.IThing {
+// PartRoot returns the owner thing associated with the MultiSprite.
+func (v *MultiSprite) PartRoot() ithing.IThing {
 	return v.owner
 }
 

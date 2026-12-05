@@ -102,7 +102,7 @@ func (v *Sprite) PartSetup(idx int, thing ithing.IThing) {
 }
 
 // IsMultiPart reports whether the sprite is composed of multiple parts; sprites are single-part.
-func (v *Sprite) IsMultiPart() bool {
+func (v *Sprite) PartIsMulti() bool {
 	return false
 }
 
@@ -158,12 +158,12 @@ func (v *Sprite) GetHash() uint64 {
 }
 
 // HasParent reports whether the Sprite has a parent element.
-func (v *Sprite) HasParent() bool {
+func (v *Sprite) PartHasParent() bool {
 	return false
 }
 
-// GetThing returns the owning thing associated with the Sprite, if any.
-func (v *Sprite) GetThing() ithing.IThing {
+// PartRoot returns the owning thing associated with the Sprite, if any.
+func (v *Sprite) PartRoot() ithing.IThing {
 	return v.owner
 }
 

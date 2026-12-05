@@ -142,11 +142,11 @@ func (th *Things) queryCollisionCage(lCage *collisions.Cage, maxOverlaps int, wa
 		if lThing == rThing {
 			return false
 		}
-		isAttachedPart := rThing.HasParent() && !rThing.IsPhysicsFree()
+		isAttachedPart := rThing.PartHasParent() && !rThing.IsPhysicsFree()
 		rPartCage := rThing.GetSolver().GetCage()
 		rCage := rPartCage
 		if isAttachedPart {
-			rOwner := rThing.GetThing()
+			rOwner := rThing.PartRoot()
 			if rOwner == nil || lThing == rOwner {
 				return false
 			}
@@ -452,9 +452,9 @@ func (th *Things) StagePrepare() {
 
 // StageAdd stages the given thing, or its owner when it is a non-physics-free subpart.
 func (th *Things) StageAdd(t2 ithing.IThing) {
-	if t2.HasParent() {
+	if t2.PartHasParent() {
 		if !t2.IsPhysicsFree() {
-			if owner := t2.GetThing(); owner != nil {
+			if owner := t2.PartRoot(); owner != nil {
 				th.stageOne(owner)
 			}
 			return
@@ -570,7 +570,7 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 				thing.PartSyncAttached()
 				for x := 0; x < parts; x++ {
 					p := thing.PartAt(x)
-					if p.HasParent() {
+					if p.PartHasParent() {
 						if !p.IsPhysicsFree() {
 							th.tree.UpdateObject(p)
 						}

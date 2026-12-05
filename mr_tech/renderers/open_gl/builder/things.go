@@ -150,7 +150,7 @@ func (w *Things) Process(things *model.Things, frustumFront *aabb.Frustum) bool 
 	}
 
 	pushPassThing := func(thing ithing.IThing) {
-		if thing.IsVisible() == false {
+		if thing.PartRoot().IsVisible() == false {
 			return
 		}
 		ent := thing.GetEntity()

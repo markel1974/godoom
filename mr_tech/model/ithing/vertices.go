@@ -19,9 +19,27 @@ type IVertices interface {
 
 	GetSolver() *collisions.Solver
 
-	GetThing() IThing
+	IsPhysicsFree() bool
 
-	IsMultiPart() bool
+	GetRigidFaces() *volumes.Faces
+
+	GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64)
+
+	QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool)
+
+	SetAction(idx int)
+
+	SetRagdollMode()
+
+	Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64) bool
+
+	DeformDent(impact geometry.XYZ, normal geometry.XYZ, depth, radius float64) bool
+
+	IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) (float64, geometry.XYZ, bool)
+
+	PartIsMulti() bool
+
+	PartRoot() IThing
 
 	PartPrepare()
 
@@ -43,23 +61,5 @@ type IVertices interface {
 
 	PartImpact(force, dirX, dirY, dirZ float64)
 
-	HasParent() bool
-
-	IsPhysicsFree() bool
-
-	GetRigidFaces() *volumes.Faces
-
-	GetUIFaces() (*volumes.Faces, *volumes.Faces, float64, float64)
-
-	QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool)
-
-	SetAction(idx int)
-
-	SetRagdollMode()
-
-	Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64) bool
-
-	DeformDent(impact geometry.XYZ, normal geometry.XYZ, depth, radius float64) bool
-
-	IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) (float64, geometry.XYZ, bool)
+	PartHasParent() bool
 }

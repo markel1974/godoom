@@ -46,6 +46,11 @@ func (vm *Composer) SetVolume(activeVolume *volumes.Volume) {
 	vm.volume = activeVolume
 }
 
+// SetSolver assigns the collision solver used by the composer.
+func (vm *Composer) SetSolver(solver *collisions.Solver) {
+	vm.solver = solver
+}
+
 // Deform applies an impulse to the volume around impact within radius and reports whether it changed.
 func (vm *Composer) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float64) bool {
 	if vm.volume != nil {

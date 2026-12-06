@@ -61,6 +61,7 @@ func NewSolver(dynamic bool, mass, restitution, friction float64, restCombine, f
 	return s
 }
 
+// NewSolverConcrete creates a static Solver configured with concrete-like collision material properties.
 func NewSolverConcrete() *Solver {
 	const concreteMass = 0.0
 	const concreteRestitution = 0.0

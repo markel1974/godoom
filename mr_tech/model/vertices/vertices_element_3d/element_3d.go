@@ -19,6 +19,10 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
+const maxCachedElementSlots = 4
+
+var _standingReferenceNames = []string{"stand", "idle", "legs_idle", "hover"}
+
 type frameSlot struct {
 	frameIdx int
 	seq      uint64
@@ -83,8 +87,6 @@ type Element3D struct {
 	treeRebuilds       uint64
 	lastPoseGen        uint64
 }
-
-const maxCachedElementSlots = 4
 
 // NewElement3D creates and initializes a 3D vertex entry from thing model frames, actions, tags, and materials.
 // NewElement3D panics if required frame, action, or group size configuration is invalid.
@@ -191,7 +193,7 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 		refIdx := v.findReferenceFrameIndex()
 		if refSolverVol := v.getFrameVolume(refIdx, -1); refSolverVol != nil {
 			// Restore shared solver extents to the standing/reference pose rather than leaving the last frame (often death).
-			rebuildSolverFromVolume(sharedSolver, refSolverVol)
+			RebuildSolverFromVolume(sharedSolver, refSolverVol)
 		}
 		refVol = v.getFrameVolume(0, -1)
 	}
@@ -252,6 +254,35 @@ func (v *Element3D) Setup(thing ithing.IThing) error {
 	return nil
 }
 
+// Init initializes the element with material, collision, and gravity settings.
+// Init recenters volumes, assigns a solver to each volume, and refreshes cached solver and tree state.
+func (v *Element3D) Init(salt uint64, partMass, restitution, friction, gForce float64) {
+	v.SetSalt(salt)
+	v.ensureMaterialized()
+	v.vols.Recenter()
+
+	partSolver := collisions.NewSolver(true, partMass, restitution, friction, v.restitutionCombine, v.frictionCombine, gForce)
+	for i := 0; i < v.vols.Len(); i++ {
+		if vol := v.vols.Get(i); vol != nil {
+			vol.SetSolver(partSolver)
+		}
+	}
+	RebuildSolverFromVolume(partSolver, v.volA)
+	v.comp.SetSolver(partSolver)
+	v.comp.SetVolume(v.volA)
+	v.solver = partSolver
+	v.ent = partSolver.GetEntity()
+	v.lastVolA = v.volA
+	v.lastSolverFrameA = v.frameIdxA
+	v.treeVol = nil
+	v.treeFrameIdx = -1
+	v.lastPoseGen = 0
+	v.ensureActiveTree()
+	if v.ent != nil {
+		v.ent.BumpPoseGen()
+	}
+}
+
 // PartPrepare prepares the multi-element 3D object for part-based processing.
 func (v *Element3D) PartPrepare() {
 }
@@ -264,8 +295,55 @@ func (v *Element3D) PartFinalize() {
 func (v *Element3D) PartSetup(idx int, thing ithing.IThing) {
 }
 
-// IsMultiPart reports whether the element consists of multiple parts.
+// PartIsMulti reports whether the element consists of multiple parts.
 func (v *Element3D) PartIsMulti() bool {
+	return false
+}
+
+// PartHasParent reports whether the Element3D has a parent element.
+func (v *Element3D) PartHasParent() bool {
+	return false
+}
+
+// PartRoot returns the owning thing associated with the 3D multi-element, if any.
+func (v *Element3D) PartRoot() ithing.IThing {
+	return v.owner
+}
+
+// PartSyncAttached is a no-op for a standalone segment with no child parts.
+func (v *Element3D) PartSyncAttached() {
+}
+
+// PartLen returns the number of child parts exposed by this part.
+func (v *Element3D) PartLen() int {
+	return 0
+}
+
+// PartAt returns the child part at idx, or nil because a Part has no nested parts.
+func (v *Element3D) PartAt(idx int) ithing.IThing {
+	return nil
+}
+
+// PartVerticesAt returns the vertices for the part at the specified index.
+func (v *Element3D) PartVerticesAt(idx int) ithing.IVertices {
+	return nil
+}
+
+// PartBind is a no-op for a standalone segment because it has no child joints to bind.
+func (v *Element3D) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
+}
+
+// PartRelease is a no-op for a standalone segment because release is handled by its owning model.
+func (v *Element3D) PartRelease() {
+}
+
+// PartImpact applies an impact force in the specified direction components.
+func (v *Element3D) PartImpact(force, dirX, dirY, dirZ float64) {
+	return
+}
+
+// IsPhysicsFree reports whether the multi-element is exempt from physics simulation.
+func (v *Element3D) IsPhysicsFree() bool {
 	return false
 }
 
@@ -321,132 +399,6 @@ func (v *Element3D) GetMinMax() (float64, float64, float64, float64, float64, fl
 	return v.minX, v.minY, v.minZ, v.maxX, v.maxY, v.maxZ
 }
 
-// HasParent reports whether the Element3D has a parent element.
-func (v *Element3D) PartHasParent() bool {
-	return false
-}
-
-// PartRoot returns the owning thing associated with the 3D multi-element, if any.
-func (v *Element3D) PartRoot() ithing.IThing {
-	return v.owner
-}
-
-// PartSyncAttached is a no-op for a standalone segment with no child parts.
-func (v *Element3D) PartSyncAttached() {
-}
-
-// PartLen returns the number of child parts exposed by this part.
-func (v *Element3D) PartLen() int {
-	return 0
-}
-
-// PartAt returns the child part at idx, or nil because a Part has no nested parts.
-func (v *Element3D) PartAt(idx int) ithing.IThing {
-	return nil
-}
-
-// PartVerticesAt returns the vertices for the part at the specified index.
-func (v *Element3D) PartVerticesAt(idx int) ithing.IVertices {
-	return nil
-}
-
-// PartBind is a no-op for a standalone segment because it has no child joints to bind.
-func (v *Element3D) PartBind(jc *collisions.JointConstraint, canDetach bool, breakThreshold float64) {
-}
-
-// PartRelease is a no-op for a standalone segment because release is handled by its owning model.
-func (v *Element3D) PartRelease() {
-}
-
-// IsPhysicsFree reports whether the multi-element is exempt from physics simulation.
-func (v *Element3D) IsPhysicsFree() bool {
-	return false
-}
-
-// getFrameVolume returns the active Volume for frameIdx, loading it from the template LRU pool on demand
-// without evicting keepFrame or currently active animation frames unless necessary.
-func (v *Element3D) getFrameVolume(frameIdx int, keepFrame int) *volumes.Volume {
-	if frameIdx < 0 || frameIdx >= v.numFrames {
-		return nil
-	}
-	if v.materializedAll {
-		return v.vols.Get(frameIdx)
-	}
-	for i := range v.slots {
-		if v.slots[i].frameIdx == frameIdx {
-			v.slotSeq++
-			v.slots[i].seq = v.slotSeq
-			return v.slots[i].vol
-		}
-	}
-	victim := -1
-	bestSeq := uint64(math.MaxUint64)
-	for i := range v.slots {
-		sFrame := v.slots[i].frameIdx
-		if sFrame >= 0 && (sFrame == keepFrame || sFrame == v.frameIdxA || sFrame == v.frameIdxB) {
-			continue
-		}
-		if v.slots[i].seq < bestSeq {
-			bestSeq = v.slots[i].seq
-			victim = i
-		}
-	}
-	if victim < 0 {
-		for i := range v.slots {
-			sFrame := v.slots[i].frameIdx
-			if sFrame >= 0 && sFrame == keepFrame {
-				continue
-			}
-			if v.slots[i].seq < bestSeq {
-				bestSeq = v.slots[i].seq
-				victim = i
-			}
-		}
-	}
-	if victim < 0 {
-		victim = 0
-	}
-	slot := &v.slots[victim]
-	v.template.ApplyTemplateFrameToVolume(frameIdx, slot.vol)
-	v.slotSeq++
-	slot.frameIdx = frameIdx
-	slot.seq = v.slotSeq
-	return slot.vol
-}
-
-// ensureMaterialized allocates full per-frame volumes when operations such as Deform or CenterFrames
-// require independent persistent modifications across all animation frames.
-func (v *Element3D) ensureMaterialized() {
-	if v.materializedAll {
-		return
-	}
-	vols := volumes.NewVolumes(v.numFrames)
-	for i := range v.slots {
-		sf := v.slots[i].frameIdx
-		if sf >= 0 && sf < v.numFrames && vols.Get(sf) == nil {
-			vols.Set(sf, v.slots[i].vol)
-		}
-	}
-	for i := 0; i < v.numFrames; i++ {
-		if vols.Get(i) != nil {
-			continue
-		}
-		vol := v.template.AllocateSlotVolume(i, v.sharedTree, v.solver, false)
-		v.template.ApplyTemplateFrameToVolume(i, vol)
-		vols.Set(i, vol)
-	}
-	v.vols = vols
-	v.slots = nil
-	v.materializedAll = true
-	if v.frameIdxA >= 0 && v.frameIdxA < v.numFrames {
-		v.volA = vols.Get(v.frameIdxA)
-		v.comp.SetVolume(v.volA)
-	}
-	if v.frameIdxB >= 0 && v.frameIdxB < v.numFrames {
-		v.volB = vols.Get(v.frameIdxB)
-	}
-}
-
 // GetVolume returns the volume at the specified index.
 func (v *Element3D) GetVolume(idx int) *volumes.Volume {
 	return v.getFrameVolume(idx, -1)
@@ -480,68 +432,11 @@ func (v *Element3D) QueryOverlaps(object aabb.IObject, callback func(object aabb
 	v.comp.QueryOverlaps(object, callback)
 }
 
-// ensureActiveTree rebuilds the shared AABB tree from v.volA only when the active frame
-// volume, frame index, or its geometry revision changes.
-func (v *Element3D) ensureActiveTree() {
-	if v.volA == nil {
-		return
-	}
-	faces := v.volA.GetFaces()
-	if faces == nil {
-		return
-	}
-	ver := faces.GetVersion()
-	if v.treeVol == v.volA && v.treeFrameIdx == v.frameIdxA && v.treeVolVer == ver {
-		return
-	}
-	v.volA.RebuildTree()
-	v.treeVol = v.volA
-	v.treeFrameIdx = v.frameIdxA
-	v.treeVolVer = ver
-	v.treeRebuilds++
-}
-
 // SetAction switches to the action at idx and initializes its animation frame, volume, and interpolation state.
 func (v *Element3D) SetAction(idx int) {
 	if v.setActionState(idx) {
 		v.ensureActiveTree()
 	}
-}
-
-func (v *Element3D) setActionState(idx int) bool {
-	if idx < 0 || idx >= len(v.actions) {
-		fmt.Printf("Invalid action index: %d\n", idx)
-		return false
-	}
-	if v.currentAction == idx {
-		return false
-	}
-	v.currentAction = idx
-	action := v.actions[idx]
-	v.startTick = v.tick
-	v.startFrame = action.Start
-	v.endFrame = action.End
-	v.clampAnim = action.Clamp
-	v.singleFrame = v.startFrame == v.endFrame
-	if v.startFrame >= 0 {
-		v.frameIdxA = v.startFrame
-		v.frameIdxB = v.startFrame
-		refVol := v.getFrameVolume(v.startFrame, -1)
-		v.volA = refVol
-		v.volB = refVol
-		v.lerpT = 0.0
-		v.comp.SetVolume(v.volA)
-		if !v.vols.IsRecentered() {
-			v.lastVolA = v.volA
-			v.lastSolverFrameA = v.frameIdxA
-		}
-	}
-	v.lastPoseGen = 0
-	vertices.BumpStateEpoch()
-	if v.ent != nil {
-		v.ent.BumpPoseGen()
-	}
-	return true
 }
 
 // AdvanceAnimation advances the animation state to tick, selecting frame volumes and interpolation factor.
@@ -592,33 +487,6 @@ func (v *Element3D) AdvanceAnimation(tick uint64) {
 	v.lerpT = lerpT
 }
 
-// CenterFrames recenters all frame volumes, rebuilds collision solver state, and refreshes cached tree and pose data.
-func (v *Element3D) CenterFrames(partMass, restitution, friction, gForce float64) {
-	v.ensureMaterialized()
-	v.vols.Recenter()
-
-	partSolver := collisions.NewSolver(true, partMass, restitution, friction, v.restitutionCombine, v.frictionCombine, gForce)
-	for i := 0; i < v.vols.Len(); i++ {
-		if vol := v.vols.Get(i); vol != nil {
-			vol.SetSolver(partSolver)
-		}
-	}
-	rebuildSolverFromVolume(partSolver, v.volA)
-	v.comp.solver = partSolver
-	v.comp.volume = v.volA
-	v.solver = partSolver
-	v.ent = partSolver.GetEntity()
-	v.lastVolA = v.volA
-	v.lastSolverFrameA = v.frameIdxA
-	v.treeVol = nil
-	v.treeFrameIdx = -1
-	v.lastPoseGen = 0
-	v.ensureActiveTree()
-	if v.ent != nil {
-		v.ent.BumpPoseGen()
-	}
-}
-
 // IntersectRay tests a world-space ray against the thing's mesh geometry and returns the hit distance and face normal.
 func (v *Element3D) IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) (float64, geometry.XYZ, bool) {
 	ent := v.ent
@@ -645,8 +513,6 @@ func (v *Element3D) IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) 
 	return hitDist, geometry.XYZ{X: wnx, Y: wny, Z: wnz}, true
 }
 
-var standingReferenceNames = []string{"stand", "idle", "legs_idle", "hover"}
-
 // findReferenceFrameIndex returns the first frame index matching an idle/standing pose
 // so shared collider bounds match the upright stance instead of the final animation frame.
 func (v *Element3D) findReferenceFrameIndex() int {
@@ -654,7 +520,7 @@ func (v *Element3D) findReferenceFrameIndex() int {
 		if act == nil {
 			continue
 		}
-		for _, refName := range standingReferenceNames {
+		for _, refName := range _standingReferenceNames {
 			if strings.Contains(act.Name, refName) && act.Start >= 0 && act.Start < v.numFrames {
 				if v.template != nil {
 					if v.template.GetFaceCount(act.Start) > 0 {
@@ -670,72 +536,6 @@ func (v *Element3D) findReferenceFrameIndex() int {
 		}
 	}
 	return 0
-}
-
-// rebuildSolverFromVolume updates solver collision data from volume face bounds, centroid, and inertia when non-nil.
-func rebuildSolverFromVolume(solver *collisions.Solver, vol *volumes.Volume) {
-	if vol == nil || solver == nil {
-		return
-	}
-	faces := vol.GetFaces()
-	minX, minY, minZ := faces.GetMin()
-	w, h, d := faces.GetSize()
-	cx, cy, cz := faces.GetCentroid()
-	ixx, ixy, ixz, iyy, iyz, izz := faces.GetInertia()
-	solver.Rebuild(minX, minY, minZ, w, h, d, cx, cy, cz, ixx, ixy, ixz, iyy, iyz, izz)
-}
-
-// transformVolumeFaces copies and transforms volume faces into dstFaces, optionally updating and returning bounds.
-func transformVolumeFaces(srcVol *volumes.Volume, dstFaces *volumes.Faces, rot *articulated_dynamics.TagAxis, isIdent bool, ox, oy, oz float64, minX, minY, minZ, maxX, maxY, maxZ float64, trackBounds bool) (float64, float64, float64, float64, float64, float64) {
-	if srcVol == nil || dstFaces == nil {
-		return minX, minY, minZ, maxX, maxY, maxZ
-	}
-	noOffset := ox == 0 && oy == 0 && oz == 0
-	count := srcVol.GetFaceCount()
-	dstLen := dstFaces.Len()
-	dstFaces.EnsureLen(count)
-	dstFaces.SetCount(count)
-	limit := count
-	for j := range limit {
-		src := srcVol.GetFace(j)
-		dst := dstFaces.At(j)
-		if src == nil || dst == nil {
-			continue
-		}
-		dst.SetMaterial(src.GetMaterial())
-		dst.SetU(src.GetU())
-		dst.SetV(src.GetV())
-		if isIdent && noOffset {
-			dst.CopyPoints(src)
-			dst.CopyRenderAttributes(src)
-		} else {
-			rot.TransformPointsWithMatrix32(dst.GetTri(), src.GetTri(), ox, oy, oz)
-			if isIdent {
-				dst.CopyRenderAttributes(src)
-			} else {
-				nx0, ny0, nz0, nx1, ny1, nz1, nx2, ny2, nz2 := src.GetVertexNormalsFlat()
-				rx0, ry0, rz0 := rot.RotatePoint(float64(nx0), float64(ny0), float64(nz0))
-				rx1, ry1, rz1 := rot.RotatePoint(float64(nx1), float64(ny1), float64(nz1))
-				rx2, ry2, rz2 := rot.RotatePoint(float64(nx2), float64(ny2), float64(nz2))
-				dst.SetComputedVertexNormals(rx0, ry0, rz0, rx1, ry1, rz1, rx2, ry2, rz2)
-				tx0, ty0, tz0, s0, tx1, ty1, tz1, s1, tx2, ty2, tz2, s2 := src.GetTangentsFlat()
-				rtx0, rty0, rtz0 := rot.RotatePoint(float64(tx0), float64(ty0), float64(tz0))
-				rtx1, rty1, rtz1 := rot.RotatePoint(float64(tx1), float64(ty1), float64(tz1))
-				rtx2, rty2, rtz2 := rot.RotatePoint(float64(tx2), float64(ty2), float64(tz2))
-				dst.SetTangents(rtx0, rty0, rtz0, rtx1, rty1, rtz1, rtx2, rty2, rtz2, float64(s0), float64(s1), float64(s2))
-			}
-		}
-		if trackBounds {
-			minX, minY, minZ, maxX, maxY, maxZ = dst.GetMinMax(minX, minY, minZ, maxX, maxY, maxZ)
-		}
-	}
-	for j := limit; j < dstLen; j++ {
-		if f := dstFaces.At(j); f != nil {
-			f.Zero()
-		}
-	}
-	dstFaces.BumpVersion()
-	return minX, minY, minZ, maxX, maxY, maxZ
 }
 
 // FrameCenterA returns the center coordinates of frame A.
@@ -758,7 +558,7 @@ func (v *Element3D) SyncSolverToCurrentFrame() {
 		return
 	}
 	v.comp.SetVolume(v.volA)
-	rebuildSolverFromVolume(v.comp.solver, v.volA)
+	RebuildSolverFromVolume(v.comp.GetSolver(), v.volA)
 	v.lastVolA = v.volA
 	v.lastSolverFrameA = v.frameIdxA
 }
@@ -771,13 +571,13 @@ func (v *Element3D) CompileAttached(rotA, rotB *articulated_dynamics.TagAxis, dO
 	}
 	minX, minY, minZ := math.MaxFloat64, math.MaxFloat64, math.MaxFloat64
 	maxX, maxY, maxZ := -math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64
-	minX, minY, minZ, maxX, maxY, maxZ = transformVolumeFaces(v.volA, v.facesA, rotA, rotA.IsIdentity(), 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
+	minX, minY, minZ, maxX, maxY, maxZ = TransformVolumeFaces(v.volA, v.facesA, rotA, rotA.IsIdentity(), 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
 
 	volB := v.volB
 	if volB == nil {
 		volB = v.volA
 	}
-	minX, minY, minZ, maxX, maxY, maxZ = transformVolumeFaces(volB, v.facesB, rotB, rotB.IsIdentity(), dOffX, dOffY, dOffZ, minX, minY, minZ, maxX, maxY, maxZ, true)
+	minX, minY, minZ, maxX, maxY, maxZ = TransformVolumeFaces(volB, v.facesB, rotB, rotB.IsIdentity(), dOffX, dOffY, dOffZ, minX, minY, minZ, maxX, maxY, maxZ, true)
 
 	if minX > maxX {
 		minX, minY, minZ = 0, 0, 0
@@ -806,7 +606,7 @@ func (v *Element3D) CompileDetached() {
 		}
 		minX, minY, minZ := math.MaxFloat64, math.MaxFloat64, math.MaxFloat64
 		maxX, maxY, maxZ := -math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64
-		minX, minY, minZ, maxX, maxY, maxZ = transformVolumeFaces(v.volA, v.facesA, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
+		minX, minY, minZ, maxX, maxY, maxZ = TransformVolumeFaces(v.volA, v.facesA, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
 		if minX > maxX {
 			minX, minY, minZ = 0, 0, 0
 			maxX, maxY, maxZ = 0, 0, 0
@@ -853,11 +653,11 @@ func (v *Element3D) Compile(tick uint64) bool {
 
 		minX, minY, minZ := math.MaxFloat64, math.MaxFloat64, math.MaxFloat64
 		maxX, maxY, maxZ := -math.MaxFloat64, -math.MaxFloat64, -math.MaxFloat64
-		minX, minY, minZ, maxX, maxY, maxZ = transformVolumeFaces(v.volA, v.facesA, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
+		minX, minY, minZ, maxX, maxY, maxZ = TransformVolumeFaces(v.volA, v.facesA, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
 		if v.volB != v.volA {
-			minX, minY, minZ, maxX, maxY, maxZ = transformVolumeFaces(v.volB, v.facesB, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
+			minX, minY, minZ, maxX, maxY, maxZ = TransformVolumeFaces(v.volB, v.facesB, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, true)
 		} else {
-			_, _, _, _, _, _ = transformVolumeFaces(v.volA, v.facesB, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, false)
+			_, _, _, _, _, _ = TransformVolumeFaces(v.volA, v.facesB, v.rot, isIdent, 0, 0, 0, minX, minY, minZ, maxX, maxY, maxZ, false)
 		}
 
 		if minX > maxX {
@@ -1031,7 +831,145 @@ func (v *Element3D) IntersectRayFace(locOx, locOy, locOz, locDirX, locDirY, locD
 	return closest, hitFace, hit
 }
 
-// PartImpact applies an impact force in the specified direction components.
-func (v *Element3D) PartImpact(force, dirX, dirY, dirZ float64) {
-	return
+// getFrameVolume returns the active Volume for frameIdx, loading it from the template LRU pool on demand
+// without evicting keepFrame or currently active animation frames unless necessary.
+func (v *Element3D) getFrameVolume(frameIdx int, keepFrame int) *volumes.Volume {
+	if frameIdx < 0 || frameIdx >= v.numFrames {
+		return nil
+	}
+	if v.materializedAll {
+		return v.vols.Get(frameIdx)
+	}
+	for i := range v.slots {
+		if v.slots[i].frameIdx == frameIdx {
+			v.slotSeq++
+			v.slots[i].seq = v.slotSeq
+			return v.slots[i].vol
+		}
+	}
+	victim := -1
+	bestSeq := uint64(math.MaxUint64)
+	for i := range v.slots {
+		sFrame := v.slots[i].frameIdx
+		if sFrame >= 0 && (sFrame == keepFrame || sFrame == v.frameIdxA || sFrame == v.frameIdxB) {
+			continue
+		}
+		if v.slots[i].seq < bestSeq {
+			bestSeq = v.slots[i].seq
+			victim = i
+		}
+	}
+	if victim < 0 {
+		for i := range v.slots {
+			sFrame := v.slots[i].frameIdx
+			if sFrame >= 0 && sFrame == keepFrame {
+				continue
+			}
+			if v.slots[i].seq < bestSeq {
+				bestSeq = v.slots[i].seq
+				victim = i
+			}
+		}
+	}
+	if victim < 0 {
+		victim = 0
+	}
+	slot := &v.slots[victim]
+	v.template.ApplyTemplateFrameToVolume(frameIdx, slot.vol)
+	v.slotSeq++
+	slot.frameIdx = frameIdx
+	slot.seq = v.slotSeq
+	return slot.vol
+}
+
+// ensureMaterialized allocates full per-frame volumes when operations such as Deform or CenterFrames
+// require independent persistent modifications across all animation frames.
+func (v *Element3D) ensureMaterialized() {
+	if v.materializedAll {
+		return
+	}
+	vols := volumes.NewVolumes(v.numFrames)
+	for i := range v.slots {
+		sf := v.slots[i].frameIdx
+		if sf >= 0 && sf < v.numFrames && vols.Get(sf) == nil {
+			vols.Set(sf, v.slots[i].vol)
+		}
+	}
+	for i := 0; i < v.numFrames; i++ {
+		if vols.Get(i) != nil {
+			continue
+		}
+		vol := v.template.AllocateSlotVolume(i, v.sharedTree, v.solver, false)
+		v.template.ApplyTemplateFrameToVolume(i, vol)
+		vols.Set(i, vol)
+	}
+	v.vols = vols
+	v.slots = nil
+	v.materializedAll = true
+	if v.frameIdxA >= 0 && v.frameIdxA < v.numFrames {
+		v.volA = vols.Get(v.frameIdxA)
+		v.comp.SetVolume(v.volA)
+	}
+	if v.frameIdxB >= 0 && v.frameIdxB < v.numFrames {
+		v.volB = vols.Get(v.frameIdxB)
+	}
+}
+
+// ensureActiveTree rebuilds the shared AABB tree from v.volA only when the active frame
+// volume, frame index, or its geometry revision changes.
+func (v *Element3D) ensureActiveTree() {
+	if v.volA == nil {
+		return
+	}
+	faces := v.volA.GetFaces()
+	if faces == nil {
+		return
+	}
+	ver := faces.GetVersion()
+	if v.treeVol == v.volA && v.treeFrameIdx == v.frameIdxA && v.treeVolVer == ver {
+		return
+	}
+	v.volA.RebuildTree()
+	v.treeVol = v.volA
+	v.treeFrameIdx = v.frameIdxA
+	v.treeVolVer = ver
+	v.treeRebuilds++
+}
+
+// setActionState switches to the action at idx, initializes animation frame state, and reports whether it changed.
+// setActionState returns false for invalid indexes or when the requested action is already active.
+func (v *Element3D) setActionState(idx int) bool {
+	if idx < 0 || idx >= len(v.actions) {
+		fmt.Printf("Invalid action index: %d\n", idx)
+		return false
+	}
+	if v.currentAction == idx {
+		return false
+	}
+	v.currentAction = idx
+	action := v.actions[idx]
+	v.startTick = v.tick
+	v.startFrame = action.Start
+	v.endFrame = action.End
+	v.clampAnim = action.Clamp
+	v.singleFrame = v.startFrame == v.endFrame
+	if v.startFrame >= 0 {
+		v.frameIdxA = v.startFrame
+		v.frameIdxB = v.startFrame
+		refVol := v.getFrameVolume(v.startFrame, -1)
+		v.volA = refVol
+		v.volB = refVol
+		v.lerpT = 0.0
+		v.comp.SetVolume(v.volA)
+		if !v.vols.IsRecentered() {
+			v.lastVolA = v.volA
+			v.lastSolverFrameA = v.frameIdxA
+		}
+	}
+	v.lastPoseGen = 0
+	vertices.BumpStateEpoch()
+	if v.ent != nil {
+		v.ent.BumpPoseGen()
+	}
+	return true
 }

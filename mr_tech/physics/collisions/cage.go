@@ -198,7 +198,7 @@ func NewCage(id uint64) *Cage {
 // Setup binds solver, its object, and its entity to the collision cage.
 func (s *Cage) Setup(solver *Solver) error {
 	s.solver = solver
-	s.object = solver.GetObject()
+	s.object = s.solver.GetObject()
 	s.entity = s.solver.GetEntity()
 	return nil
 }

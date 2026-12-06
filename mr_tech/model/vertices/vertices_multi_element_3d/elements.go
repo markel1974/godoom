@@ -60,12 +60,11 @@ func NewElements(cfg *config.Thing, materials *materials.Materials, templates *v
 		c.Element3D = part
 		c.MultiElement3D = nil
 		entry := vertices_element_3d.NewElement3D(c, materials, templates)
-		entry.SetSalt(salt)
 		partMass := cfg.Mass / float64(numParts)
 		if cfg.Mass > 0 && partMass < 1.0 {
 			partMass = 1.0
 		}
-		entry.CenterFrames(partMass, restitution, friction, gForce)
+		entry.Init(salt, partMass, restitution, friction, gForce)
 		v.entries[i] = entry
 		if entry.GetVolumesLen() == 0 || entry.GetVolume(0) == nil {
 			panic(fmt.Sprintf("empty volumes found in vertices_3d"))

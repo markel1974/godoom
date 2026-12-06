@@ -39,7 +39,9 @@ type Volume struct {
 	dirty      bool
 }
 
-func newVolumeWithFaces(dynamic bool, modelId int, id string, tag string, faces *Faces, solver *collisions.Solver) *Volume {
+// NewVolume creates a volume with the provided identity, geometry, and collision solver.
+// NewVolume initializes its bounds from the solver entity and marks it ready for synchronization.
+func NewVolume(dynamic bool, modelId int, id string, tag string, faces *Faces, solver *collisions.Solver) *Volume {
 	v := &Volume{
 		dynamic:    dynamic,
 		modelId:    modelId,
@@ -56,32 +58,29 @@ func newVolumeWithFaces(dynamic bool, modelId int, id string, tag string, faces 
 	return v
 }
 
-// newVolume creates and returns a pointer to a new Volume instance with the provided parameters initialized.
-// The Volume instance is configured with properties such as dynamic state, model ID, identifier, tag, and associated AABB tree.
-// It initializes collision handling via the provided solver and sets default values for various internal properties.
-func newVolume(dynamic bool, modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver) *Volume {
-	return newVolumeWithFaces(dynamic, modelId, id, tag, NewFaces(tree, false), solver)
-}
-
 // NewVolumeDynamic creates a dynamic Volume with the given identifiers, tag, and physics settings.
 func NewVolumeDynamic(modelId int, id string, tag string, mass, restitution, friction float64, restCombine, frictionCombine int, gForce float64) *Volume {
-	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
 	solver := collisions.NewSolver(true, mass, restitution, friction, restCombine, frictionCombine, gForce)
-	v := newVolume(true, modelId, id, tag, tree, solver)
+
+	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
+	faces := NewFaces(tree, false)
+	v := NewVolume(true, modelId, id, tag, faces, solver)
 	v.SetAllowTessellate(false)
 	return v
 }
 
 // NewVolumeDynamicShared creates a dynamic volume instance without attaching a collision solver. It disables tessellation.
 func NewVolumeDynamicShared(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver) *Volume {
-	v := newVolume(true, modelId, id, tag, tree, solver)
+	faces := NewFaces(tree, false)
+	v := NewVolume(true, modelId, id, tag, faces, solver)
 	v.SetAllowTessellate(false)
 	return v
 }
 
 // NewVolumeDynamicSharedSized creates a dynamic volume backed by a pre-sized Faces container without duplicating capacity.
 func NewVolumeDynamicSharedSized(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver, faceCap int) *Volume {
-	v := newVolumeWithFaces(true, modelId, id, tag, NewFacesSized(tree, faceCap, false), solver)
+	faces := NewFacesSized(tree, faceCap, false)
+	v := NewVolume(true, modelId, id, tag, faces, solver)
 	v.SetAllowTessellate(false)
 	return v
 }
@@ -92,9 +91,11 @@ func NewVolumeConcrete(modelId int, id string, tag string) *Volume {
 	const concreteRestitution = 0.0
 	const concreteFriction = 0.2
 	const concreteGForce = 9.8
-	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
 	solver := collisions.NewSolver(false, concreteMass, concreteRestitution, concreteFriction, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), concreteGForce)
-	v := newVolume(false, modelId, id, tag, tree, solver)
+
+	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
+	faces := NewFaces(tree, false)
+	v := NewVolume(false, modelId, id, tag, faces, solver)
 	return v
 }
 

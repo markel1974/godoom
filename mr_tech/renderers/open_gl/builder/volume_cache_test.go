@@ -1102,7 +1102,7 @@ func (c *shadowUploadTrackCtx) resetUploadLogs() {
 }
 
 func (c *shadowUploadTrackCtx) BufferData(target uint32, size int, data unsafe.Pointer, usage uint32) {
-	if target == api.ARRAY_BUFFER && data == nil {
+	if target == api.ARRAY_BUFFER && data != nil {
 		c.orphanCalls++
 	}
 	c.shadowTestCtx.BufferData(target, size, data, usage)
@@ -1207,22 +1207,22 @@ func TestComputeShadowsSkipsRedundantInstUploadAndOrphansOnMove(t *testing.T) {
 	if bv.GetShadowTiles().Get(atlas.ShadowTileFlash).CanReuse() {
 		t.Fatalf("expected Flash tile dirty after aim update")
 	}
-	if rCtx.subDataCalls != 0 {
-		t.Fatalf("expected 0 BufferSubData calls when rigid shadow instances did not change, got %d", rCtx.subDataCalls)
+	if rCtx.subDataCalls != 0 || rCtx.orphanCalls != 0 {
+		t.Fatalf("expected 0 array BufferData/BufferSubData calls when rigid shadow instances did not change, got upload=%d subdata=%d", rCtx.orphanCalls, rCtx.subDataCalls)
 	}
 	if bv.bShadow.instPool.ActiveVBO() != flashOnlyVBO {
 		t.Fatalf("expected shadowInstPool to preserve VBO %d across unchanged instance upload, got %d", flashOnlyVBO, bv.bShadow.instPool.ActiveVBO())
 	}
 	d.RenderWithTiles(bv.GetDrawCommandsOpaque(), bv.GetShadowTiles())
 
-	// Move crateA: ComputeShadows must orphan, advance ring VBO, and upload once.
+	// Move crateA: ComputeShadows must advance ring VBO and upload once via BufferData.
 	en.GetThings().GetThing("crate_a").GetEntity().MoveCenterTo(165, -20, 0)
 	bv.Compute(640, 480, vi, en)
 	rCtx.resetUploadLogs()
 	d.Prepare()
 	bv.ComputeShadows(en, d)
-	if rCtx.subDataCalls != 1 || rCtx.orphanCalls == 0 {
-		t.Fatalf("expected 1 orphaned BufferSubData upload when crate_a moved, got orphan=%d subdata=%d", rCtx.orphanCalls, rCtx.subDataCalls)
+	if rCtx.orphanCalls != 1 || rCtx.subDataCalls != 0 {
+		t.Fatalf("expected 1 BufferData upload (0 BufferSubData) when crate_a moved, got upload=%d subdata=%d", rCtx.orphanCalls, rCtx.subDataCalls)
 	}
 	if bv.bShadow.instPool.ActiveVBO() == flashOnlyVBO {
 		t.Fatalf("expected shadowInstPool ring to advance VBO after instance mutation, stayed on %d", flashOnlyVBO)

@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="GoProfileHistory">
-    <profile entry="$USER_HOME$/GoLandProfiles/godoom-cpu-2026-10-05-133442-758.pprof">
-      <GoProfileMapEntry>
-        <option name="buildAnchorMillis" value="1791200049201" />
-        <option name="file" value="godoom-cpu-2026-10-05-133442-758.pprof" />
-        <option name="ours" value="true" />
-        <option name="profileType" value="CPU" />
-      </GoProfileMapEntry>
-    </profile>
     <profile entry="$USER_HOME$/GoLandProfiles/godoom-allocs-2026-10-05-142112-449.pprof">
       <GoProfileMapEntry>
         <option name="buildAnchorMillis" value="1791202863509" />
@@ -157,6 +149,14 @@
       <GoProfileMapEntry>
         <option name="buildAnchorMillis" value="1796375858926" />
         <option name="file" value="godoom-cpu-2026-12-04-101800-978.pprof" />
+        <option name="ours" value="true" />
+        <option name="profileType" value="CPU" />
+      </GoProfileMapEntry>
+    </profile>
+    <profile entry="$USER_HOME$/GoLandProfiles/godoom-cpu-2026-12-05-094720-883.pprof">
+      <GoProfileMapEntry>
+        <option name="buildAnchorMillis" value="1796460397971" />
+        <option name="file" value="godoom-cpu-2026-12-05-094720-883.pprof" />
         <option name="ours" value="true" />
         <option name="profileType" value="CPU" />
       </GoProfileMapEntry>

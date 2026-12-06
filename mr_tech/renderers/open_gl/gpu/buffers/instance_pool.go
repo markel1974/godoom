@@ -13,16 +13,17 @@ const instancePoolBuffers = 4
 // InstancePool accumulates per-instance 4x4 transform matrices for the active frame
 // and uploads them into a ring-buffered GPU VBO, skipping redundant uploads when unchanged.
 type InstancePool struct {
-	ctx        api.IContext
-	data       []float32
-	uploaded   []float32
-	ptr        unsafe.Pointer
-	count      int32
-	lastVBO    uint32
-	lastFloats int
-	vbo        [instancePoolBuffers]uint32
-	vboCap     [instancePoolBuffers]int
-	frameIdx   int
+	ctx           api.IContext
+	data          []float32
+	dataBytes     []byte
+	uploaded      []float32
+	uploadedBytes []byte
+	ptr           unsafe.Pointer
+	count         int32
+	lastVBO       uint32
+	lastFloats    int
+	vbo           [instancePoolBuffers]uint32
+	frameIdx      int
 }
 
 // NewInstancePool allocates an InstancePool with initial instance matrix capacity.
@@ -32,11 +33,15 @@ func NewInstancePool(ctx api.IContext, initInstances int) *InstancePool {
 	}
 	floats := initInstances * InstanceMatrixFloats
 	data := make([]float32, floats)
+	uploaded := make([]float32, floats)
+	ptr := unsafe.Pointer(&data[0])
 	return &InstancePool{
-		ctx:      ctx,
-		data:     data,
-		uploaded: make([]float32, floats),
-		ptr:      unsafe.Pointer(&data[0]),
+		ctx:           ctx,
+		data:          data,
+		dataBytes:     unsafe.Slice((*byte)(ptr), floats*4),
+		uploaded:      uploaded,
+		uploadedBytes: unsafe.Slice((*byte)(unsafe.Pointer(&uploaded[0])), floats*4),
+		ptr:           ptr,
 	}
 }
 
@@ -57,6 +62,7 @@ func (p *InstancePool) Reserve(numInstances int) (baseByteOffset int32, baseFloa
 		copy(grown, p.data[:int(p.count)*InstanceMatrixFloats])
 		p.data = grown
 		p.ptr = unsafe.Pointer(&p.data[0])
+		p.dataBytes = unsafe.Slice((*byte)(p.ptr), newLen*4)
 	}
 	baseByteOffset = p.count * (InstanceMatrixFloats * 4)
 	baseFloat = int(p.count) * InstanceMatrixFloats
@@ -140,9 +146,7 @@ func (p *InstancePool) Upload() uint32 {
 	floatsNeeded := int(p.count) * InstanceMatrixFloats
 	bytesNeeded := floatsNeeded * 4
 	if p.lastVBO != 0 && p.lastFloats == floatsNeeded && len(p.uploaded) >= floatsNeeded {
-		cur := unsafe.Slice((*byte)(p.ptr), bytesNeeded)
-		prev := unsafe.Slice((*byte)(unsafe.Pointer(&p.uploaded[0])), bytesNeeded)
-		if bytes.Equal(cur, prev) {
+		if bytes.Equal(p.dataBytes[:bytesNeeded], p.uploadedBytes[:bytesNeeded]) {
 			return p.lastVBO
 		}
 	}
@@ -154,21 +158,15 @@ func (p *InstancePool) Upload() uint32 {
 		p.ctx.GenBuffers(1, &p.vbo[idx])
 	}
 	p.ctx.BindBuffer(api.ARRAY_BUFFER, p.vbo[idx])
-	if bytesNeeded > p.vboCap[idx] {
-		newCap := max(bytesNeeded*2, 64*InstanceMatrixFloats*4)
-		p.ctx.BufferData(api.ARRAY_BUFFER, newCap, nil, api.DYNAMIC_DRAW)
-		p.vboCap[idx] = newCap
-	} else {
-		// Orphan existing storage so glBufferSubData never stalls on in-flight GPU draws.
-		p.ctx.BufferData(api.ARRAY_BUFFER, p.vboCap[idx], nil, api.DYNAMIC_DRAW)
-	}
-	p.ctx.BufferSubData(api.ARRAY_BUFFER, 0, bytesNeeded, p.ptr)
+	// Single-call orphan + upload avoids a redundant glBufferData(nil) + glBufferSubData pair.
+	p.ctx.BufferData(api.ARRAY_BUFFER, bytesNeeded, p.ptr, api.DYNAMIC_DRAW)
 	p.ctx.BindBuffer(api.ARRAY_BUFFER, 0)
 
 	if len(p.uploaded) < len(p.data) {
 		p.uploaded = make([]float32, len(p.data))
+		p.uploadedBytes = unsafe.Slice((*byte)(unsafe.Pointer(&p.uploaded[0])), len(p.uploaded)*4)
 	}
-	copy(p.uploaded[:floatsNeeded], p.data[:floatsNeeded])
+	copy(p.uploadedBytes[:bytesNeeded], p.dataBytes[:bytesNeeded])
 	p.lastFloats = floatsNeeded
 	p.lastVBO = p.vbo[idx]
 	return p.vbo[idx]

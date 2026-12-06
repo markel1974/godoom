@@ -90,8 +90,8 @@ func TestInstancePoolOrphaningRingAndUnchangedSkip(t *testing.T) {
 	if vbo1 == 0 || pool.ActiveVBO() != vbo1 {
 		t.Fatalf("expected non-zero initial VBO, got vbo=%d active=%d", vbo1, pool.ActiveVBO())
 	}
-	if len(ctx.dataCalls) != 1 || ctx.dataCalls[0].hasPtr || len(ctx.subDataCalls) != 1 {
-		t.Fatalf("expected 1 BufferData(nil) + 1 BufferSubData on initial upload, got data=%+v sub=%+v", ctx.dataCalls, ctx.subDataCalls)
+	if len(ctx.dataCalls) != 1 || !ctx.dataCalls[0].hasPtr || len(ctx.subDataCalls) != 0 {
+		t.Fatalf("expected 1 BufferData(ptr) + 0 BufferSubData on initial upload, got data=%+v sub=%+v", ctx.dataCalls, ctx.subDataCalls)
 	}
 
 	// Frame 2: identical instance matrices skip GPU upload completely and keep vbo1.
@@ -112,7 +112,7 @@ func TestInstancePoolOrphaningRingAndUnchangedSkip(t *testing.T) {
 		t.Fatalf("expected 0 allocs on steady-state InstancePool.Upload, got %.2f", allocs)
 	}
 
-	// Changing transforms rotates cleanly across all 4 ring VBOs and orphans before BufferSubData.
+	// Changing transforms rotates cleanly across all 4 ring VBOs with single-call BufferData.
 	seenVBOs := map[uint32]bool{vbo1: true}
 	var prevVBO uint32
 	for step := 1; step <= 5; step++ {
@@ -123,8 +123,8 @@ func TestInstancePoolOrphaningRingAndUnchangedSkip(t *testing.T) {
 			t.Fatalf("step %d returned zero VBO", step)
 		}
 		seenVBOs[vbo] = true
-		if len(ctx.dataCalls) != 1 || ctx.dataCalls[0].hasPtr || len(ctx.subDataCalls) != 1 {
-			t.Fatalf("step %d expected orphan BufferData(nil) + BufferSubData, got data=%+v sub=%+v", step, ctx.dataCalls, ctx.subDataCalls)
+		if len(ctx.dataCalls) != 1 || !ctx.dataCalls[0].hasPtr || len(ctx.subDataCalls) != 0 {
+			t.Fatalf("step %d expected 1 BufferData(ptr) + 0 BufferSubData, got data=%+v sub=%+v", step, ctx.dataCalls, ctx.subDataCalls)
 		}
 		if step <= 3 && vbo == prevVBO {
 			t.Fatalf("step %d reused previous VBO %d instead of advancing 4-slot ring", step, vbo)

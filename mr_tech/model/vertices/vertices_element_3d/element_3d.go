@@ -148,7 +148,7 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 		v.tagMap = model.BuildTagMap()
 		v.vols = volumes.NewVolumes(1)
 		v.materializedAll = true
-		volume := volumes.NewVolumeDynamicSharedSized(0, "", "thing", sharedTree, sharedSolver, maxFaces)
+		volume := volumes.NewVolumeDynamicSized(0, "", "thing", sharedTree, sharedSolver, maxFaces, false)
 		for _, tri := range cfgFrame.Triangles {
 			points := [3]geometry.XYZ{tri.Vertices[0].Pos, tri.Vertices[1].Pos, tri.Vertices[2].Pos}
 			var material *textures.Material
@@ -196,8 +196,8 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 		refVol = v.getFrameVolume(0, -1)
 	}
 
-	facesA := volumes.NewFacesSized(nil, maxFaces, true)
-	facesB := volumes.NewFacesSized(nil, maxFaces, true)
+	facesA := volumes.NewFaces(nil, maxFaces, true)
+	facesB := volumes.NewFaces(nil, maxFaces, true)
 	facesA.SetAllowTessellate(false)
 	facesB.SetAllowTessellate(false)
 

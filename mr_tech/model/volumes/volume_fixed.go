@@ -16,9 +16,9 @@ type VolumeFixed struct {
 }
 
 // NewVolumeFixed creates a fixed volume wrapper with the given identifiers and physics settings.
-func NewVolumeFixed(modelId int, id string, tag string, mass, restitution, friction float64, restCombine, frictionCombine int, gForce float64) *VolumeFixed {
+func NewVolumeFixed(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver, tessellate bool) *VolumeFixed {
 	return &VolumeFixed{
-		vol: NewVolumeDynamic(modelId, id, tag, mass, restitution, friction, restCombine, frictionCombine, gForce),
+		vol: NewVolumeDynamic(modelId, id, tag, tree, solver, tessellate),
 	}
 }
 

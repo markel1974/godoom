@@ -8,7 +8,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/articulated_dynamics"
 	"github.com/markel1974/godoom/mr_tech/physics/collisions"
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
 var globalVolumeDirtyEpoch atomic.Uint64
@@ -19,7 +18,7 @@ func GlobalDirtyEpoch() uint64 {
 }
 
 const (
-	treeInitSize = 1
+	TreeInitSize = 1
 )
 
 // Volume represents a spatial model element that groups geometry, lighting, physics, and sector data.
@@ -58,46 +57,32 @@ func NewVolume(dynamic bool, modelId int, id string, tag string, faces *Faces, s
 	return v
 }
 
-// NewVolumeDynamic creates a dynamic Volume with the given identifiers, tag, and physics settings.
-func NewVolumeDynamic(modelId int, id string, tag string, mass, restitution, friction float64, restCombine, frictionCombine int, gForce float64) *Volume {
-	solver := collisions.NewSolver(true, mass, restitution, friction, restCombine, frictionCombine, gForce)
-
-	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
-	faces := NewFaces(tree, false)
-	v := NewVolume(true, modelId, id, tag, faces, solver)
-	v.SetAllowTessellate(false)
-	return v
-}
-
-// NewVolumeDynamicShared creates a dynamic volume instance without attaching a collision solver. It disables tessellation.
-func NewVolumeDynamicShared(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver) *Volume {
-	faces := NewFaces(tree, false)
-	v := NewVolume(true, modelId, id, tag, faces, solver)
-	v.SetAllowTessellate(false)
-	return v
-}
-
-// NewVolumeDynamicSharedSized creates a dynamic volume backed by a pre-sized Faces container without duplicating capacity.
-func NewVolumeDynamicSharedSized(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver, faceCap int) *Volume {
-	faces := NewFacesSized(tree, faceCap, false)
-	v := NewVolume(true, modelId, id, tag, faces, solver)
-	v.SetAllowTessellate(false)
-	return v
-}
-
-// NewVolumeConcrete creates a static Volume with concrete material physics defaults and the given identifiers and tag.
-func NewVolumeConcrete(modelId int, id string, tag string) *Volume {
-	const concreteMass = 0.0
-	const concreteRestitution = 0.0
-	const concreteFriction = 0.2
-	const concreteGForce = 9.8
-	solver := collisions.NewSolver(false, concreteMass, concreteRestitution, concreteFriction, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), concreteGForce)
-
-	tree := aabb.NewTree(uint32(treeInitSize), 0.0)
-	faces := NewFaces(tree, false)
+// NewVolumeConcrete creates a non-dynamic volume with face storage, collision solver, and tessellation setting.
+func NewVolumeConcrete(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver, tessellate bool) *Volume {
+	faces := NewFaces(tree, int(tree.Capacity()), false)
 	v := NewVolume(false, modelId, id, tag, faces, solver)
+	v.SetAllowTessellate(tessellate)
 	return v
 }
+
+// NewVolumeDynamic creates a dynamic volume using the given face tree, solver, identifiers, tag, and tessellation setting.
+func NewVolumeDynamic(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver, tessellate bool) *Volume {
+	faces := NewFaces(tree, int(tree.Capacity()), false)
+	v := NewVolume(true, modelId, id, tag, faces, solver)
+	v.SetAllowTessellate(tessellate)
+	return v
+}
+
+// NewVolumeDynamicSized creates a dynamic volume using the shared face tree and initial face capacity.
+// It configures the volume with the provided solver, identifiers, tag, and tessellation setting.
+func NewVolumeDynamicSized(modelId int, id string, tag string, tree *aabb.Tree, solver *collisions.Solver, faceCap int, tessellate bool) *Volume {
+	faces := NewFaces(tree, faceCap, false)
+	v := NewVolume(true, modelId, id, tag, faces, solver)
+	v.SetAllowTessellate(tessellate)
+	return v
+}
+
+//TODO RIMUVORE il solver deve essere creato con object aabb.IObject
 
 // Setup initializes the volume's collision solver and returns any setup error.
 func (v *Volume) Setup(object aabb.IObject) error {

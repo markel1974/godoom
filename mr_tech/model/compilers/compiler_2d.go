@@ -11,6 +11,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/sectors"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
@@ -353,7 +354,9 @@ func (r *Compiler2d) upgrade3d(sectors2d []*sectors.Sector) []*volumes.Volume {
 
 	for _, sector := range sectors2d {
 		id := fmt.Sprintf("%s_3d", sector.GetId())
-		vol3d := volumes.NewVolumeConcrete(sector.GetModelId(), id, sector.GetTag())
+		tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+		solver := collisions.NewSolverConcrete()
+		vol3d := volumes.NewVolumeConcrete(sector.GetModelId(), id, sector.GetTag(), tree, solver, true)
 		if err := vol3d.Setup(vol3d); err != nil {
 			fmt.Printf("error initializing volume %s: %s", id, err.Error())
 			continue
@@ -580,7 +583,9 @@ func (r *Compiler2d) upgrade3dSegmentsUncovered(segments []*sectors.SegmentUncov
 			continue
 		}
 		id := fmt.Sprintf("%s_wall_extra_%d", su.GetCsId(), su.GetModelId())
-		vol3d := volumes.NewVolumeConcrete(su.GetModelId(), id, su.GetCsTag())
+		tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+		solver := collisions.NewSolverConcrete()
+		vol3d := volumes.NewVolumeConcrete(su.GetModelId(), id, su.GetCsTag(), tree, solver, true)
 		if err := vol3d.Setup(vol3d); err != nil {
 			fmt.Printf("error initializing volume %s: %s", id, err.Error())
 			continue

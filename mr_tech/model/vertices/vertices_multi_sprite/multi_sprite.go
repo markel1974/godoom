@@ -74,8 +74,12 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 	}
 	// Pre-size a single shared AABB tree for 2-face views so switches allocate zero nodes.
 	const multiSpriteInitTreeNodes = 8
+
+	tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+	solver := collisions.NewSolver(true, v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	v.ownerVol = volumes.NewVolumeFixed(0, v.cfg.Id+"_owner", "thing", tree, solver, false)
+
 	sharedTree := aabb.NewTree(multiSpriteInitTreeNodes, 0.0)
-	v.ownerVol = volumes.NewVolumeFixed(0, v.cfg.Id+"_owner", "thing", v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
 	sharedSolver := v.ownerVol.GetSolver()
 	for viewIdx, view := range v.cfg.MultiSprite.Views {
 		if view == nil {
@@ -86,7 +90,7 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 		}
 		baseId := fmt.Sprintf("%s_multisprite_anim_%d", v.cfg.Id, viewIdx)
 		thingId := fmt.Sprintf("thing_%s_%d", v.cfg.Id, viewIdx)
-		volume := volumes.NewVolumeDynamicShared(viewIdx, baseId, thingId, sharedTree, sharedSolver)
+		volume := volumes.NewVolumeDynamic(viewIdx, baseId, thingId, sharedTree, sharedSolver, false)
 		mat := v.materials.GetMaterial(view)
 		faces, err := v.createFaces(mat)
 		if err != nil {

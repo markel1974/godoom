@@ -28,11 +28,15 @@ type Elements struct {
 
 // NewElements builds centered per-part entries and a real Volume + Solver for owner locomotion.
 func NewElements(cfg *config.Thing, materials *materials.Materials, templates *vertices_element_3d.Templates) *Elements {
-	ownerVol := volumes.NewVolumeFixed(0, cfg.Id+"_owner", "thing", cfg.Mass, cfg.Restitution, cfg.Friction, cfg.RestitutionCombine, cfg.FrictionCombine, cfg.GForce)
+	tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+	solver := collisions.NewSolver(true, cfg.Mass, cfg.Restitution, cfg.Friction, cfg.RestitutionCombine, cfg.FrictionCombine, cfg.GForce)
+	ownerVol := volumes.NewVolumeFixed(0, cfg.Id+"_owner", "thing", tree, solver, false)
+
+	emptyTree := aabb.NewTree(0, 0.0)
 	v := &Elements{
 		ownerVol:   ownerVol,
 		solver:     ownerVol.GetSolver(),
-		emptyFaces: volumes.NewFaces(aabb.NewTree(0, 0.0), false),
+		emptyFaces: volumes.NewFaces(emptyTree, int(emptyTree.Capacity()), false),
 	}
 
 	numParts := len(cfg.MultiElement3D.Parts)

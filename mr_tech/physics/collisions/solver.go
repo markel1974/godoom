@@ -60,6 +60,15 @@ func NewSolver(dynamic bool, mass, restitution, friction float64, restCombine, f
 	return s
 }
 
+func NewSolverConcrete() *Solver {
+	const concreteMass = 0.0
+	const concreteRestitution = 0.0
+	const concreteFriction = 0.2
+	const concreteGForce = 9.8
+	solver := NewSolver(false, concreteMass, concreteRestitution, concreteFriction, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), concreteGForce)
+	return solver
+}
+
 // Setup initializes the solver with the given object and stores its entity.
 func (t *Solver) Setup(object aabb.IObject) error {
 	if object == nil {

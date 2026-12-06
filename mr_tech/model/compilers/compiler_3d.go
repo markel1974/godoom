@@ -9,6 +9,7 @@ import (
 	materials2 "github.com/markel1974/godoom/mr_tech/model/materials"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 )
 
 // Compiler3d is a type responsible for compiling 3D volumes and their associated materials and lighting configurations.
@@ -44,7 +45,9 @@ func (r *Compiler3d) compile3d() []*volumes.Volume {
 	facesTree := aabb.NewTree(1024, 0.001)
 	for _, cv := range vols {
 		// cv.Id and cv.Tag come from the BSP parser
-		volume := volumes.NewVolumeConcrete(modelSectorId, cv.Id, cv.Tag)
+		tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+		solver := collisions.NewSolverConcrete()
+		volume := volumes.NewVolumeConcrete(modelSectorId, cv.Id, cv.Tag, tree, solver, true)
 		if err := volume.Setup(volume); err != nil {
 			fmt.Printf("error initializing volume %s: %s", cv.Id, err.Error())
 			continue

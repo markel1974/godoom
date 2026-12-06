@@ -52,10 +52,14 @@ func NewSprite(cfg *config.Thing, materials *materials.Materials) *Sprite {
 	halfY := w * 0.5
 	halfD := d * 0.5
 
-	v.thVolume = volumes.NewVolumeFixed(0, "sprite", "thing", v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	thTree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+	thSolver := collisions.NewSolver(true, v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	v.thVolume = volumes.NewVolumeFixed(0, "sprite", "thing", thTree, thSolver, false)
 	v.thVolume.UpdateEntityBounds(-halfX, -halfY, -halfD, halfX, halfY, halfD)
 
-	v.uiVolume = volumes.NewVolumeDynamic(0, "material", "thing", v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	uiTree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+	uiSolver := collisions.NewSolver(true, v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	v.uiVolume = volumes.NewVolumeDynamic(0, "material", "thing", uiTree, uiSolver, false)
 	v.uiVolume.ClearFaces()
 
 	t0 := [3]geometry.XYZ{{X: -halfX, Y: 0.0, Z: halfD}, {X: -halfX, Y: 0.0, Z: -halfD}, {X: halfX, Y: 0.0, Z: -halfD}}

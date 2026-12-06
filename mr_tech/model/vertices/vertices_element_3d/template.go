@@ -164,7 +164,7 @@ func NewTemplate(model *config.Model3DEntry, mats *materials.Materials) *Templat
 	}
 
 	// Build geometry & summary once per frame using a single scratch Faces container.
-	scratchFaces := volumes.NewFacesSized(nil, maxFaces, false)
+	scratchFaces := volumes.NewFaces(nil, maxFaces, false)
 	scratchFaces.SetAllowTessellate(false)
 	for range maxFaces {
 		scratchFaces.Add(volumes.NewFaceEmpty(nil, [3]float64{}, [3]float64{}))
@@ -284,7 +284,7 @@ func (tpl *Template) GetFaceCount(idx int) int {
 
 // AllocateSlotVolume creates and returns a new dynamic volume with optional tessellation using the template's face data.
 func (tpl *Template) AllocateSlotVolume(frameIdx int, sharedTree *aabb.Tree, sharedSolver *collisions.Solver, allowTessellate bool) *volumes.Volume {
-	vol := volumes.NewVolumeDynamicSharedSized(frameIdx, "", "thing", sharedTree, sharedSolver, tpl.maxFaces)
+	vol := volumes.NewVolumeDynamicSized(frameIdx, "", "thing", sharedTree, sharedSolver, tpl.maxFaces, false)
 	vol.SetAllowTessellate(allowTessellate)
 	for j := 0; j < tpl.maxFaces; j++ {
 		var mat *textures.Material

@@ -23,14 +23,14 @@ func NewVolumeFixed(modelId int, id string, tag string, tree *aabb.Tree, solver 
 }
 
 // Setup initializes the underlying volume with the given object and returns any setup error.
-func (v *VolumeFixed) Setup(object aabb.IObject) error {
-	return v.vol.Setup(object)
-}
+//func (v *VolumeFixed) Setup(object aabb.IObject) error {
+//	return v.vol.Setup(object)
+//}
 
 // GetSolver returns the collision solver used by this fixed volume.
-func (v *VolumeFixed) GetSolver() *collisions.Solver {
-	return v.vol.GetSolver()
-}
+//func (v *VolumeFixed) GetSolver() *collisions.Solver {
+//	return v.vol.GetSolver()
+//}
 
 // QueryOverlaps calls callback for each object whose AABB overlaps the given object's AABB.
 func (v *VolumeFixed) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {

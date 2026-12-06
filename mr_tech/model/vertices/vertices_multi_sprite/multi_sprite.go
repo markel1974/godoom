@@ -75,12 +75,12 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 	// Pre-size a single shared AABB tree for 2-face views so switches allocate zero nodes.
 	const multiSpriteInitTreeNodes = 8
 
-	tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
-	solver := collisions.NewSolver(true, v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
-	v.ownerVol = volumes.NewVolumeFixed(0, v.cfg.Id+"_owner", "thing", tree, solver, false)
+	ownerTree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
+	ownerSolver := collisions.NewSolver(true, v.cfg.Mass, v.cfg.Restitution, v.cfg.Friction, v.cfg.RestitutionCombine, v.cfg.FrictionCombine, v.cfg.GForce)
+	v.ownerVol = volumes.NewVolumeFixed(0, v.cfg.Id+"_owner", "thing", ownerTree, ownerSolver, false)
 
 	sharedTree := aabb.NewTree(multiSpriteInitTreeNodes, 0.0)
-	sharedSolver := v.ownerVol.GetSolver()
+	sharedSolver := ownerSolver
 	for viewIdx, view := range v.cfg.MultiSprite.Views {
 		if view == nil {
 			panic(fmt.Sprintf("view is nil for viewIdx %d", viewIdx))
@@ -104,7 +104,7 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 	}
 
 	v.comp = NewComposer(v.volumes[0])
-	v.solver = v.ownerVol.GetSolver()
+	v.solver = ownerSolver
 	v.ent = v.solver.GetEntity()
 	v.ensureActiveTree()
 	v.updateBounds()
@@ -123,10 +123,10 @@ func NewMultiSprite(cfg *config.Thing, materials *materials.Materials) *MultiSpr
 // Setup initializes the multi-sprite owner, fixed physics volume, solver, entity, and bounds.
 func (v *MultiSprite) Setup(thing ithing.IThing) error {
 	v.owner = thing
-	if err := v.ownerVol.Setup(v.owner); err != nil {
+	if err := v.solver.Setup(v.owner); err != nil {
 		return err
 	}
-	v.solver = v.ownerVol.GetSolver()
+	//v.solver = v.ownerVol.GetSolver()
 	v.ent = v.solver.GetEntity()
 	if v.renderMode == vertices.RenderModeBillboard {
 		v.ent.LockUpright()

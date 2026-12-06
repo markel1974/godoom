@@ -82,16 +82,6 @@ func NewVolumeDynamicSized(modelId int, id string, tag string, tree *aabb.Tree, 
 	return v
 }
 
-//TODO RIMUVORE il solver deve essere creato con object aabb.IObject
-
-// Setup initializes the volume's collision solver and returns any setup error.
-func (v *Volume) Setup(object aabb.IObject) error {
-	if err := v.solver.Setup(object); err != nil {
-		return err
-	}
-	return nil
-}
-
 // Rebuild updates all faces, refreshes the face tree and bounding entity, marks the volume dirty, and returns true.
 func (v *Volume) Rebuild() bool {
 	v.faces.Rebuild()

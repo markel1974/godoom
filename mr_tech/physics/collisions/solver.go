@@ -57,6 +57,7 @@ func NewSolver(dynamic bool, mass, restitution, friction float64, restCombine, f
 	if dynamic {
 		s.cage = NewCageSequence()
 	}
+	s.object = s.entity
 	return s
 }
 

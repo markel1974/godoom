@@ -51,9 +51,6 @@ func (s *Volumes) Setup() error {
 		if volume == nil {
 			continue
 		}
-		if err := volume.Setup(volume); err != nil {
-			return err
-		}
 		if volume.Rebuild() {
 			if s.streamer == nil {
 				s.tree.InsertObject(volume)

@@ -357,7 +357,7 @@ func (r *Compiler2d) upgrade3d(sectors2d []*sectors.Sector) []*volumes.Volume {
 		tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
 		solver := collisions.NewSolverConcrete()
 		vol3d := volumes.NewVolumeConcrete(sector.GetModelId(), id, sector.GetTag(), tree, solver, true)
-		if err := vol3d.Setup(vol3d); err != nil {
+		if err := solver.Setup(vol3d); err != nil {
 			fmt.Printf("error initializing volume %s: %s", id, err.Error())
 			continue
 		}
@@ -586,7 +586,7 @@ func (r *Compiler2d) upgrade3dSegmentsUncovered(segments []*sectors.SegmentUncov
 		tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
 		solver := collisions.NewSolverConcrete()
 		vol3d := volumes.NewVolumeConcrete(su.GetModelId(), id, su.GetCsTag(), tree, solver, true)
-		if err := vol3d.Setup(vol3d); err != nil {
+		if err := solver.Setup(vol3d); err != nil {
 			fmt.Printf("error initializing volume %s: %s", id, err.Error())
 			continue
 		}

@@ -35,7 +35,7 @@ func NewElements(cfg *config.Thing, materials *materials.Materials, templates *v
 	emptyTree := aabb.NewTree(0, 0.0)
 	v := &Elements{
 		ownerVol:   ownerVol,
-		solver:     ownerVol.GetSolver(),
+		solver:     solver,
 		emptyFaces: volumes.NewFaces(emptyTree, int(emptyTree.Capacity()), false),
 	}
 
@@ -77,7 +77,7 @@ func NewElements(cfg *config.Thing, materials *materials.Materials, templates *v
 
 // Setup binds the owner locomotion Volume solver to thing.
 func (v *Elements) Setup(thing ithing.IThing) error {
-	return v.ownerVol.Setup(thing)
+	return v.solver.Setup(thing)
 }
 
 // QueryOverlaps queries face overlaps against the owner's local-space bounding Volume.

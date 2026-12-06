@@ -74,7 +74,7 @@ func NewSprite(cfg *config.Thing, materials *materials.Materials) *Sprite {
 	v.uiVolume.AddFace(f1)
 	v.uiVolume.RebuildGeometry()
 
-	v.solver = v.thVolume.GetSolver()
+	v.solver = thSolver
 	v.ent = v.solver.GetEntity()
 	v.cfg = nil
 
@@ -84,10 +84,9 @@ func NewSprite(cfg *config.Thing, materials *materials.Materials) *Sprite {
 // Setup initializes the sprite physics volume and entity state.
 func (v *Sprite) Setup(thing ithing.IThing) error {
 	v.owner = thing
-	if err := v.thVolume.Setup(v.owner); err != nil {
+	if err := v.solver.Setup(v.owner); err != nil {
 		return err
 	}
-	v.solver = v.thVolume.GetSolver()
 	v.ent = v.solver.GetEntity()
 	v.ent.LockUpright()
 	return nil

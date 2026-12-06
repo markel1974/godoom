@@ -48,7 +48,7 @@ func (r *Compiler3d) compile3d() []*volumes.Volume {
 		tree := aabb.NewTree(uint32(volumes.TreeInitSize), 0.0)
 		solver := collisions.NewSolverConcrete()
 		volume := volumes.NewVolumeConcrete(modelSectorId, cv.Id, cv.Tag, tree, solver, true)
-		if err := volume.Setup(volume); err != nil {
+		if err := solver.Setup(volume); err != nil {
 			fmt.Printf("error initializing volume %s: %s", cv.Id, err.Error())
 			continue
 		}

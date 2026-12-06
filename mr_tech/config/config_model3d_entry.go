@@ -62,11 +62,12 @@ func NewModel3DEntryFrame(triangles []Model3DEntryTriangle) Model3DEntryFrame {
 
 // Model3DEntry represents a structure holding animation frames, action definitions, and corresponding action intervals.
 type Model3DEntry struct {
-	Frames            []Model3DEntryFrame
-	ActionClamp       []string
-	ActionDefinitions []string
-	ActionIntervals   [][2]int
-	GroupSize         int
+	Frames             []Model3DEntryFrame
+	ActionClamp        []string
+	ActionDefinitions  []string
+	ActionIntervals    [][2]int
+	GroupSize          int
+	StandingReferences []string
 }
 
 // NewModel3DEntry creates a new Model3DEntry instance with the specified number of frames and initializes it using the provided frame names.
@@ -74,11 +75,14 @@ func NewModel3DEntry(numFrames int, frameNames []string, actionClamp []string) *
 	m := &Model3DEntry{
 		Frames: make([]Model3DEntryFrame, numFrames),
 	}
-	for i := 0; i < numFrames; i++ {
+	for i := range numFrames {
 		m.Frames[i].Tags = make(map[string]Model3DTag)
 	}
 	m.ActionClamp = actionClamp
 	m.GroupSize = 6
+	// StandingReference lists action name fragments used to identify an idle or upright reference frame.
+	m.StandingReferences = []string{"stand", "idle", "legs_idle", "hover"}
+
 	m.compute(frameNames)
 	return m
 }

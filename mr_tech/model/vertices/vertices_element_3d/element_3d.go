@@ -19,16 +19,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
-const maxCachedElementSlots = 4
-
-var _standingReferenceNames = []string{"stand", "idle", "legs_idle", "hover"}
-
-type frameSlot struct {
-	frameIdx int
-	seq      uint64
-	vol      *volumes.Volume
-}
-
 // Element3D stores runtime state for a 3D vertex-based entity with animation, volumes, and physics data.
 type Element3D struct {
 	solver             *collisions.Solver
@@ -37,15 +27,10 @@ type Element3D struct {
 	restitutionCombine int
 	frictionCombine    int
 	materials          *materials.Materials
-	templates          *Templates
 	comp               *Composer
 	vols               *volumes.Volumes
-	template           *Template
 	sharedTree         *aabb.Tree
-	slots              []frameSlot
-	slotSeq            uint64
 	numFrames          int
-	materializedAll    bool
 	startFrame         int
 	endFrame           int
 	startTick          uint64
@@ -86,6 +71,8 @@ type Element3D struct {
 	treeVolVer         uint64
 	treeRebuilds       uint64
 	lastPoseGen        uint64
+	slots              *Slots
+	tessellate         bool
 }
 
 // NewElement3D creates and initializes a 3D vertex entry from thing model frames, actions, tags, and materials.
@@ -134,7 +121,6 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 		restitutionCombine: cfg.RestitutionCombine,
 		frictionCombine:    cfg.FrictionCombine,
 		materials:          materials,
-		templates:          templates,
 		sharedTree:         sharedTree,
 		numFrames:          numFrames,
 		lastSolverFrameA:   -1,
@@ -142,6 +128,8 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 		lastRotFrameB:      -1,
 		treeFrameIdx:       -1,
 		actions:            actions,
+		slots:              NewSlots(),
+		tessellate:         false,
 	}
 
 	var refVol *volumes.Volume
@@ -149,8 +137,7 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 		cfgFrame := model.Frames[0]
 		v.tagMap = model.BuildTagMap()
 		v.vols = volumes.NewVolumes(1)
-		v.materializedAll = true
-		volume := volumes.NewVolumeDynamicSized(0, "", "thing", sharedTree, sharedSolver, maxFaces, false)
+		volume := volumes.NewVolumeDynamicSized(0, "", "thing", sharedTree, sharedSolver, maxFaces, v.tessellate)
 		for _, tri := range cfgFrame.Triangles {
 			points := [3]geometry.XYZ{tri.Vertices[0].Pos, tri.Vertices[1].Pos, tri.Vertices[2].Pos}
 			var material *textures.Material
@@ -176,21 +163,12 @@ func NewElement3D(cfg *config.Thing, materials *materials.Materials, templates *
 		v.vols.SetAllowTessellate(true)
 		refVol = volume
 	} else {
-		v.template = v.templates.GetTemplate(model, v.materials)
-		v.tagMap = v.template.GetTagMap()
+		template := templates.GetTemplate(model, v.materials)
+		v.tagMap = template.GetTagMap()
 		v.vols = volumes.NewVolumes(0)
-		v.materializedAll = false
+		v.slots.Setup(template, sharedTree, sharedSolver, numFrames)
 
-		slotCount := min(numFrames, maxCachedElementSlots)
-		v.slots = make([]frameSlot, slotCount)
-		for i := range slotCount {
-			v.slots[i] = frameSlot{
-				frameIdx: -1,
-				vol:      v.template.AllocateSlotVolume(-1, sharedTree, sharedSolver, false),
-			}
-		}
-
-		refIdx := v.findReferenceFrameIndex()
+		refIdx := v.findReferenceFrameIndex(model.StandingReferences)
 		if refSolverVol := v.getFrameVolume(refIdx, -1); refSolverVol != nil {
 			// Restore shared solver extents to the standing/reference pose rather than leaving the last frame (often death).
 			RebuildSolverFromVolume(sharedSolver, refSolverVol)
@@ -515,18 +493,18 @@ func (v *Element3D) IntersectRay(oX, oY, oZ, dirX, dirY, dirZ, maxDist float64) 
 
 // findReferenceFrameIndex returns the first frame index matching an idle/standing pose
 // so shared collider bounds match the upright stance instead of the final animation frame.
-func (v *Element3D) findReferenceFrameIndex() int {
+func (v *Element3D) findReferenceFrameIndex(standingReferences []string) int {
 	for _, act := range v.actions {
 		if act == nil {
 			continue
 		}
-		for _, refName := range _standingReferenceNames {
+		for _, refName := range standingReferences {
 			if strings.Contains(act.Name, refName) && act.Start >= 0 && act.Start < v.numFrames {
-				if v.template != nil {
-					if v.template.GetFaceCount(act.Start) > 0 {
+				if v.slots.HasTemplate() {
+					if v.slots.GetFaceCount(act.Start) > 0 {
 						return act.Start
 					}
-					if v.materializedAll {
+					if v.slots.Materialized() {
 						if vol := v.vols.Get(act.Start); vol != nil && vol.GetFaceCount() > 0 {
 							return act.Start
 						}
@@ -535,6 +513,7 @@ func (v *Element3D) findReferenceFrameIndex() int {
 			}
 		}
 	}
+	fmt.Println("No reference frame found")
 	return 0
 }
 
@@ -837,81 +816,25 @@ func (v *Element3D) getFrameVolume(frameIdx int, keepFrame int) *volumes.Volume 
 	if frameIdx < 0 || frameIdx >= v.numFrames {
 		return nil
 	}
-	if v.materializedAll {
+	if v.slots.Materialized() {
 		return v.vols.Get(frameIdx)
 	}
-	for i := range v.slots {
-		if v.slots[i].frameIdx == frameIdx {
-			v.slotSeq++
-			v.slots[i].seq = v.slotSeq
-			return v.slots[i].vol
-		}
-	}
-	victim := -1
-	bestSeq := uint64(math.MaxUint64)
-	for i := range v.slots {
-		sFrame := v.slots[i].frameIdx
-		if sFrame >= 0 && (sFrame == keepFrame || sFrame == v.frameIdxA || sFrame == v.frameIdxB) {
-			continue
-		}
-		if v.slots[i].seq < bestSeq {
-			bestSeq = v.slots[i].seq
-			victim = i
-		}
-	}
-	if victim < 0 {
-		for i := range v.slots {
-			sFrame := v.slots[i].frameIdx
-			if sFrame >= 0 && sFrame == keepFrame {
-				continue
-			}
-			if v.slots[i].seq < bestSeq {
-				bestSeq = v.slots[i].seq
-				victim = i
-			}
-		}
-	}
-	if victim < 0 {
-		victim = 0
-	}
-	slot := &v.slots[victim]
-	v.template.ApplyTemplateFrameToVolume(frameIdx, slot.vol)
-	v.slotSeq++
-	slot.frameIdx = frameIdx
-	slot.seq = v.slotSeq
-	return slot.vol
+	return v.slots.GetFrameVolume(frameIdx, keepFrame, v.frameIdxA, v.frameIdxB)
 }
 
 // ensureMaterialized allocates full per-frame volumes when operations such as Deform or CenterFrames
 // require independent persistent modifications across all animation frames.
 func (v *Element3D) ensureMaterialized() {
-	if v.materializedAll {
+	if v.slots.Materialized() {
 		return
 	}
-	vols := volumes.NewVolumes(v.numFrames)
-	for i := range v.slots {
-		sf := v.slots[i].frameIdx
-		if sf >= 0 && sf < v.numFrames && vols.Get(sf) == nil {
-			vols.Set(sf, v.slots[i].vol)
-		}
-	}
-	for i := 0; i < v.numFrames; i++ {
-		if vols.Get(i) != nil {
-			continue
-		}
-		vol := v.template.AllocateSlotVolume(i, v.sharedTree, v.solver, false)
-		v.template.ApplyTemplateFrameToVolume(i, vol)
-		vols.Set(i, vol)
-	}
-	v.vols = vols
-	v.slots = nil
-	v.materializedAll = true
+	v.vols = v.slots.EnsureMaterialized(v.sharedTree, v.solver, v.tessellate)
 	if v.frameIdxA >= 0 && v.frameIdxA < v.numFrames {
-		v.volA = vols.Get(v.frameIdxA)
+		v.volA = v.vols.Get(v.frameIdxA)
 		v.comp.SetVolume(v.volA)
 	}
 	if v.frameIdxB >= 0 && v.frameIdxB < v.numFrames {
-		v.volB = vols.Get(v.frameIdxB)
+		v.volB = v.vols.Get(v.frameIdxB)
 	}
 }
 

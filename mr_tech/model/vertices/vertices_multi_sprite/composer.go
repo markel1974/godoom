@@ -2,7 +2,6 @@ package vertices_multi_sprite
 
 import (
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
-	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 )
 
 // Composer represents an entity composed of multiple sprites linked to a physics entity and volume system.
@@ -15,11 +14,6 @@ func NewComposer(volume *volumes.Volume) *Composer {
 	return &Composer{
 		volume: volume,
 	}
-}
-
-// QueryOverlaps checks for overlaps between the entity's volume and the given object, invoking the callback for each match.
-func (vm *Composer) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
-	vm.volume.QueryOverlaps(object, callback)
 }
 
 // GetFaces retrieves the collection of faces associated with the entity's current volume.

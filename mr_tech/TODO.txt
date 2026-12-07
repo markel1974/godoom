@@ -41,6 +41,20 @@ R.3  Pre-esistenti, da triare: go build ./... errori glfw in mr_tech/renderers/o
      rendering pipeline initialization beyond test mocks.
      flashlight_shadow_test.go: deprecated (uses removed ResolveOrigin/ResolveAim APIs);
      needs rewrite against live Flashlight.Resolve/UpdateWithHand API.
+     
+     R.3a [NEW] Builder: 11 test fallenti post-nil-guard (commit d103fecb):
+       - TestPlayerBobbingAndLandingBounceActiveThroughCoordinator (physics/falling)
+       - TestShadowsEarlyReuseInvalidatesOnMoveDeformAndAnimatedTick (shadow cache reuse)
+       - TestShadowsStaticVolumeAssign (shadow static assignment)
+       - TestShadowsRoomTileReusedAcrossIdleBobbingAndTexelSnap (shadow tile reuse)
+       - TestBuilderVolumeStaticCacheAnimInvalidationAndThingCache (volume cache invalidation)
+       - TestBuilderVolumeRigidInstancingAndTransparentSorting (rigid instancing)
+       - TestBuilderVolumeStaticAtlasCoalescesVolumesAndDetachesDirty (static atlas)
+       - TestBuilderVolumeStreamingUsesChunkedStaticAtlas (streaming atlas)
+       - TestPerLightShadowFrustumCullingIncludesOffCameraCastersAndCachesTiles (per-light shadows)
+       - TestComputeShadowsSkipsRedundantInstUploadAndOrphansOnMove (shadow upload optimization)
+       - TestOffCameraResolveMeshDetachesStaticAtlasInvalidatesReuse (off-camera mesh resolve)
+     These tests likely require full OpenGL context or deeper pipeline initialization.
 R.4  Test articulated_dynamics (mr_tech/physics/articulated_dynamics): coperture mancanti.
 R.5  Mantenere: zero allocazioni per frame negli hot path engine; determinismo Gauss-Seidel per
      isola (dt fisso identico a ogni substep, in ordine); test Engine.Compute() senza argomenti

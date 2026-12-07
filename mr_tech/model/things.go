@@ -19,6 +19,52 @@ import (
 // solverJitter defines a small epsilon used to stabilize solver event calculations.
 const solverJitter = 1e-6
 
+// StaticClampFacade is a facade that hides the Cage implementation from external callers.
+// It encapsulates the clamp operations using only the necessary solver and AABB information.
+type StaticClampFacade struct {
+	vol    *Volumes
+	cage   *collisions.Cage
+	solver *collisions.Solver
+}
+
+// NewStaticClampFacade creates a new facade for static clamping operations.
+func NewStaticClampFacade(vol *Volumes, cage *collisions.Cage) *StaticClampFacade {
+	return &StaticClampFacade{
+		vol:    vol,
+		cage:   cage,
+		solver: cage.GetSolver(),
+	}
+}
+
+// Clamp projects any entity moved or pushed during the step strictly outside solid world faces.
+// It runs up to maxPasses static-clamp passes; each pass rebuilds the swept broad-phase cage
+// (StaticFacesBeginClamp) from the current entity state, applies the cached static-face clamps,
+// and restores the cage state (StaticFacesEndClamp). The loop stops early when a pass moves nothing.
+// This facade hides the *collisions.Cage from the Volumes layer: Volumes only ever sees the
+// solver and AABB, never the cage itself (the cage is a collision-solver concept).
+func (f *StaticClampFacade) Clamp() {
+	const maxPasses = 3
+	for range maxPasses {
+		moved := false
+		origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, lAABB := f.cage.StaticFacesBeginClamp()
+
+		if !f.cage.StaticFacesHasCache(lAABB) {
+			f.vol.QueryCollisionCage(f.cage, 10)
+		}
+		if f.solver.ClampCachedStaticFaces(lAABB) {
+			moved = true
+		}
+		if f.solver.StaticFaceFlushClamp(lAABB) {
+			moved = true
+		}
+		f.cage.StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
+		if !moved {
+			break
+		}
+	}
+	f.cage.StaticFacesCommitClamp()
+}
+
 // Things manages game entities, their spatial state, collision coordination, and staged lifecycle updates.
 type Things struct {
 	config            []*config.Thing
@@ -71,7 +117,7 @@ func NewThings(maxOverlaps int, solverIterations int, cfg []*config.Thing, vols 
 		event:             ithing.NewThingEvent(0, solverJitter),
 		statics:           make([]ithing.IThing, 0, 16),
 	}
-	e.coordinator = collisions.NewCoordinator(solverIterations, defaultLen, e.querySolverContacts, vols.ClampStaticCage)
+	e.coordinator = collisions.NewCoordinator(solverIterations, defaultLen, e.querySolverContacts, e.ClampStaticCage)
 	e.pendingLen.Store(0)
 	return e
 }
@@ -119,6 +165,13 @@ func (th *Things) GetVolumes() things.IVolumesHandler {
 // Len returns the number of staged things.
 func (th *Things) Len() int {
 	return th.coordinator.StagedLen()
+}
+
+// ClampStaticCage projects any entity moved or pushed during the step strictly outside solid world faces.
+// This is a convenience wrapper that creates a facade internally.
+func (th *Things) ClampStaticCage(cage *collisions.Cage) {
+	facade := NewStaticClampFacade(th.volumes, cage)
+	facade.Clamp()
 }
 
 // QueryCollisionCage checks for collisions within lCage, limiting overlap processing to maxOverlaps.
@@ -481,17 +534,15 @@ func (th *Things) stageOne(t2 ithing.IThing) {
 // StageCommit stages active/open doors and any door overlapping the player even when outside the view frustum.
 func (th *Things) StageCommit() {
 	const doorMargin = 4.0
-	hasPlayer := th.player != nil
-	var pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ float64
-	if hasPlayer {
-		pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ = th.player.GetAABB().GetMinMax()
-		pMinX -= doorMargin
-		pMinY -= doorMargin
-		pMinZ -= doorMargin
-		pMaxX += doorMargin
-		pMaxY += doorMargin
-		pMaxZ += doorMargin
-	}
+
+	pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ := th.player.GetAABB().GetMinMax()
+	pMinX -= doorMargin
+	pMinY -= doorMargin
+	pMinZ -= doorMargin
+	pMaxX += doorMargin
+	pMaxY += doorMargin
+	pMaxZ += doorMargin
+
 	for _, door := range th.doors {
 		if !door.IsActive() {
 			continue
@@ -500,18 +551,16 @@ func (th *Things) StageCommit() {
 			th.StageAdd(door)
 			continue
 		}
-		if hasPlayer {
-			dMinX, dMinY, dMinZ, dMaxX, dMaxY, dMaxZ := door.GetAABB().GetMinMax()
-			if dMaxX >= pMinX && dMinX <= pMaxX && dMaxY >= pMinY && dMinY <= pMaxY && dMaxZ >= pMinZ && dMinZ <= pMaxZ {
-				th.StageAdd(door)
-			}
+		dMinX, dMinY, dMinZ, dMaxX, dMaxY, dMaxZ := door.GetAABB().GetMinMax()
+		if dMaxX >= pMinX && dMinX <= pMaxX && dMaxY >= pMinY && dMinY <= pMaxY && dMaxZ >= pMinZ && dMinZ <= pMaxZ {
+			th.StageAdd(door)
 		}
 	}
 }
 
 // applySafeStepUp applies a safe upward step to the cage's solver, clamped against static volumes.
 func (th *Things) applySafeStepUp(cage *collisions.Cage, stepZ float64) {
-	cage.GetSolver().ApplySafeStepUp(stepZ, th.volumes.ClampStaticCage)
+	cage.GetSolver().ApplySafeStepUp(stepZ, th.ClampStaticCage)
 }
 
 // Compute processes pending changes, dispatches thinking events at the given coordinates, steps physics, and updates objects.
@@ -542,7 +591,7 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 	// Flush and stage any throwable or newly released ragdoll/detached parts from Thinking on tick 0.
 	if th.hasPending {
 		pLen := int(th.pendingLen.Load())
-		for x := 0; x < pLen; x++ {
+		for x := range pLen {
 			item := th.pending[x]
 			th.addThing(item)
 			th.StageAdd(item)
@@ -562,13 +611,13 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 	th.flushPendingRemovals()
 
 	if runningLen := th.coordinator.RunningLen(); runningLen > 0 {
-		for rIdx := 0; rIdx < runningLen; rIdx++ {
+		for rIdx := range runningLen {
 			s := th.coordinator.RunningAt(rIdx)
 			obj := s.GetCage().GetObject()
 			thing := obj.(ithing.IThing)
 			if parts := thing.PartLen(); parts > 0 {
 				thing.PartSyncAttached()
-				for x := 0; x < parts; x++ {
+				for x := range parts {
 					p := thing.PartAt(x)
 					if p.PartHasParent() {
 						if !p.IsPhysicsFree() {
@@ -602,7 +651,7 @@ func (th *Things) addThing(thing ithing.IThing) {
 	}
 	if parts > 0 {
 		thing.Compile(0)
-		for x := 0; x < parts; x++ {
+		for x := range parts {
 			p := thing.PartAt(x)
 			th.entities[p.GetEntity().GetId()] = p
 			th.tree.InsertObject(p)
@@ -645,4 +694,18 @@ func (th *Things) removeThing(thing ithing.IThing) {
 // ClearConfig releases the initial configuration slice once setup has constructed runtime things.
 func (th *Things) ClearConfig() {
 	th.cfg = nil
+}
+
+// populateStaticFaceCache queries solid world faces overlapping a temporarily padded clamp AABB into cage's static cache.
+func (th *Things) populateStaticFaceCache(cage *collisions.Cage, lAABB *aabb.AABB) {
+	oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.StaticFacesBeginPaddedQuery(lAABB)
+	th.volumes.tree.QueryOverlaps(cage, func(object aabb.IObject) bool {
+		vol := object.(*volumes.Volume)
+		vol.QueryOverlaps(cage, func(otherEnt aabb.IObject) bool {
+			cage.StaticFacesAddCached(otherEnt.(*volumes.Face))
+			return false
+		})
+		return false
+	})
+	cage.StaticFacesEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
 }

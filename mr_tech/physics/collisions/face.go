@@ -173,7 +173,8 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 			py := cY + tauPlane*dY
 			pz := cZ + tauPlane*dZ
 			qpx, qpy, qpz, featPlane := FeaturesClosestPointOnTriangle((v0x-px)*invRX, (v0y-py)*invRY, (v0z-pz)*invRZ, (v1x-px)*invRX, (v1y-py)*invRY, (v1z-pz)*invRZ, (v2x-px)*invRX, (v2y-py)*invRY, (v2z-pz)*invRZ)
-			if planeSq := qpx*qpx + qpy*qpy + qpz*qpz; planeSq < 1.0-1e-9 {
+			planeSq := qpx*qpx + qpy*qpy + qpz*qpz
+			if planeSq < 1.0-1e-9 {
 				resolvedPlane = true
 				qxW, qyW, qzW, hasPt = px+qpx*eRadX, py+qpy*eRadY, pz+qpz*eRadZ, true
 				if planeSq > 1e-12 && !FeaturesIsInactiveTriangle(featPlane, activeMask) {
@@ -181,7 +182,7 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 					checkGraze = true
 				}
 			} else if tunneledWall {
-				return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
+				// Fall through to segment test for tunneled walls
 			}
 		}
 		if !resolvedPlane {
@@ -189,7 +190,13 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 				return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
 			}
 			sx, sy, sz, sqx, sqy, sqz, segSq, startSq, pierced, segFeat := FeaturesClosestSegmentToTriangle(dX*invRX, dY*invRY, dZ*invRZ, (v0x-cX)*invRX, (v0y-cY)*invRY, (v0z-cZ)*invRZ, (v1x-cX)*invRX, (v1y-cY)*invRY, (v1z-cZ)*invRZ, (v2x-cX)*invRX, (v2y-cY)*invRY, (v2z-cZ)*invRZ)
-			if segSq >= 1.0-1e-9 || (startSq < 1.0-1e-9 && !(crossedPlane && pierced)) {
+			// A tunneled wall that fell through the plane path is only a real contact if the
+			// entity START already overlaps the triangle (startSq < 1) or the sweep pierces it.
+			// Otherwise the segment merely grazes near the triangle mid-sweep while the entity is
+			// genuinely passing by (e.g. an overhead lintel the player moves out from under in Z):
+			// reject it so it is not resurrected as a phantom contact.
+			tunneledPhantom := tunneledWall && !pierced && startSq >= 1.0-1e-9
+			if segSq >= 1.0-1e-9 || tunneledPhantom || (startSq < 1.0-1e-9 && !(crossedPlane && (pierced || tunneledWall))) {
 				return false, false, false, 0, 0, 0, 0, 0, 0, 0, false
 			}
 			qxW, qyW, qzW, hasPt = cX+sqx*eRadX, cY+sqy*eRadY, cZ+sqz*eRadZ, true

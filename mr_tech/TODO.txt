@@ -7,14 +7,24 @@ LEGENDA: [x] completato · [~] in corso/parziale · [ ] da fare · (R) regressio
 ────────────────────────────────────────────────────────────────────────────────
 1. TESTING & CONFORMANCE  [P]
 ────────────────────────────────────────────────────────────────────────────────
-R.1  high_speed_tunnel_test.go — wedge concave: corpo ad alta velocità ((-3500,-1000,0), maxStep=18, 3 step)
-     perfora la parete inferiore del wedge (dist piano +2.479 → -36.374 in 3 step).
-     Il caso esiste identico dal commit originale a5706fcb; i commenti delle facce
-     dichiarano normali (-0.197,+0.980,0)/(+0.610,-0.792,0) ma i triangoli reali hanno
-     nz≈0 e normali XY calcolati (~-0.007,+0.034)/(+0.013,-0.017) → mismatch geometria/commenti.
-     Indagini aperte: trace step-by-step ok (/tmp/wedge_debug.go), bisect su
-     clampQueue/StaticFacesCommitClamp/NeedsStaticClamp e sull'ordering della prepare-phase.
-     Nota: stash/bisect non praticabile — i test già usano le nuove firme (NewFace 3-arg).
+R.1  [DONE] high_speed_tunnel_test.go — wedge concave tunneling.
+     CAUSA RADICE: tutte le facce del wedge venivano rifiutate sia dal percorso piano
+     (face.go:184 REJECT su tunneledWall) sia dal percorso segmento; il design originale
+     scarta a priori ogni parete tunneled con planeSq >= 1.0. I commenti delle facce
+     (normali dichiarati vs reali) erano invece CORRETTI: non c'era mismatch geometria.
+     FIX (face.go, EvalKeepUprightFace):
+       - Percorso piano: `else if tunneledWall` ora fa fall-through al test segmento
+         invece di `return false`, così una parete realmente tunneled (wedge) raggiunge
+         il test segmento robusto.
+       - Guard `tunneledPhantom := tunneledWall && !pierced && startSq >= 1.0-1e-9`:
+         una parete tunneled che è passata nel percorso piano è un contatto reale solo se
+         la START dell'entità già sovrappone il triangolo (startSq < 1) o lo sweep lo
+         perfora (pierced); altrimenti è un fantasma (es. lintel sopraelevato in Z che il
+         player attraversa in Z) e viene rifiutato.
+     Esito: wedge startSq=0.989 (contatto reale) preservato; lintel startSq=1.35
+     (fantasma) rifiutato. TestKeepUprightOutOfZSlabNotResurrectedByTunnel e
+     TestHighSpeedWallTunneling PASS; nessuna nuova regressione nelle suite collisions/model.
+     Nota: il meccanismo StaticFacesSetClampAnchor è stato RIMOSSO (sperimento fallito).
 R.2  Test rotti fuori da mr_tech/model (non compilano):
      - mr_tech/generators/common/door_lift_test.go:70
      - mr_tech/renderers/open_gl/builder/volume_cache_test.go:279
@@ -117,7 +127,7 @@ H.4  Pulire scratch /tmp: debug_head.go, check_atrest.go, trace_head.go, check_b
 ORDINE CONSIGLIATO
 ────────────────────────────────────────────────────────────────────────────────
  1. H.1  commit snapshot (proteggere il lavoro corrente)
- 2. R.1  wedge tunneling (unica regressione fisica vera)
+ 2. [DONE] R.1  wedge tunneling (unica regressione fisica vera)
  3. R.2/R.3 test fuori model + triage race/glfw
  4. V.1→V.4 scala SI e veicoli (V.1 prima, base di tutto)
  5. M.1–M.4 rifiniture model/textures

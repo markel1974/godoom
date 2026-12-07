@@ -121,7 +121,11 @@ func (cp *ContactPoints) Finalize(candidatesCount int) {
 	}
 	cp.count = candidatesCount
 	if deepestIdx > 0 {
-		cp.ptr[0], cp.ptr[deepestIdx] = cp.ptr[deepestIdx], cp.ptr[0]
+		deepPtr := cp.ptr[deepestIdx]
+		for i := deepestIdx; i > 0; i-- {
+			cp.ptr[i] = cp.ptr[i-1]
+		}
+		cp.ptr[0] = deepPtr
 	}
 }
 

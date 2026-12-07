@@ -329,6 +329,11 @@ func (s *Face) EvalKeepUprightFace(ent *rigid_body.Entity, bucket BucketType, so
 	}
 	if dot < -0.5 {
 		if !rFace.IsSingleSided() {
+			// Overshoot past a double-sided wall: the horizontal pushout points away from
+			// the face, so push back along the face normal with full depth instead.
+			if crossedPlane {
+				return true, true, onBoundary, nX, nY, nZ, penetration, qxW, qyW, qzW, true
+			}
 			return true, true, onBoundary, hx, hy, 0.0, horizPen, qxW, qyW, qzW, true
 		}
 		if !crossedPlane {

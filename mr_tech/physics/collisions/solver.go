@@ -667,6 +667,9 @@ func (t *Solver) resolveSlotPartner(slot *Entry) *rigid_body.Entity {
 	}
 	rFace := slot.GetRemoteFace()
 	rParent := rFace.GetParentSolver()
+	if rParent == nil {
+		return nil
+	}
 	return rParent.GetEntity()
 }
 

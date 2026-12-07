@@ -23,14 +23,18 @@ const noEntityId = ^uint64(0)
 
 // Bucket holds collision data for a specific bucket, using double-buffered Entry pointer pools for zero-copy warm starting.
 type Bucket struct {
-	bucket           BucketType
-	currPool         []*Entry
-	prevPool         []*Entry
-	containerCounter int
-	prevCount        int
-	inelasticCount   int
-	dynamicCount     int
-	cache            BucketCache
+	bucket             BucketType
+	currPool           []*Entry
+	prevPool           []*Entry
+	containerCounter   int
+	prevCount          int
+	inelasticCount     int
+	dynamicCount       int
+	warmCandidateValid bool
+	warmCandidateId    uint64
+	warmCandidateCount int
+	warmCandidateList  [16]int
+	cache              BucketCache
 }
 
 // NewBucket creates a new Bucket for a given BucketType, preallocating its double-buffered Entry pools.
@@ -54,6 +58,8 @@ func (b *Bucket) Rebuild() {
 	b.containerCounter = 0
 	b.inelasticCount = 0
 	b.dynamicCount = 0
+	b.warmCandidateValid = false
+	b.warmCandidateCount = 0
 	b.cache.Reset()
 }
 
@@ -528,16 +534,14 @@ func (b *Bucket) matchWarmStart(entry *Entry) {
 	bestDistSq := warmRadius * warmRadius
 	var bestPrev *Entry
 
-	for i := 0; i < b.prevCount; i++ {
+	candidates, ok := b.warmCandidates(targetId)
+	if !ok {
+		return
+	}
+
+	for _, i := range candidates {
 		w := b.prevPool[i]
 		if w.warmConsumed || w.acc.GetNormal() <= 0.0 {
-			continue
-		}
-		var wId uint64
-		if w.rCage != nil {
-			wId = w.rCage.GetEntity().GetId()
-		}
-		if wId != targetId {
 			continue
 		}
 		nDot := entry.nX*w.nX + entry.nY*w.nY + entry.nZ*w.nZ
@@ -555,6 +559,7 @@ func (b *Bucket) matchWarmStart(entry *Entry) {
 			bestPrev = w
 		}
 	}
+
 	if bestPrev != nil {
 		bestPrev.warmConsumed = true
 		// Ignore impulses from bouncing contacts or initial single-frame crash transients;
@@ -574,4 +579,43 @@ func (b *Bucket) matchWarmStart(entry *Entry) {
 			accTz*warmStartFactor,
 		)
 	}
+}
+
+// warmCandidates returns pool indexes of previous entries matching targetId, using a single-entry
+// cache keyed on targetId so consecutive same-target lookups avoid rescanning prevPool. It falls
+// back to a full scan and populates the cache when the cached entry does not match targetId.
+func (b *Bucket) warmCandidates(targetId uint64) ([]int, bool) {
+	if b.warmCandidateValid && b.warmCandidateId == targetId {
+		return b.warmCandidateList[:b.warmCandidateCount], true
+	}
+	count := 0
+	for i := 0; i < b.prevCount; i++ {
+		w := b.prevPool[i]
+		if w.warmConsumed || w.acc.GetNormal() <= 0.0 {
+			continue
+		}
+		wId := w.GetWarmTargetId()
+		if wId == noEntityId {
+			if w.rCage != nil {
+				wId = w.rCage.GetEntity().GetId()
+				w.SetWarmTargetId(wId)
+			} else {
+				w.SetWarmTargetId(0)
+			}
+		}
+		if wId != targetId {
+			continue
+		}
+		if count < len(b.warmCandidateList) {
+			b.warmCandidateList[count] = i
+		}
+		count++
+	}
+	if count > 0 {
+		b.warmCandidateId = targetId
+		b.warmCandidateCount = min(count, len(b.warmCandidateList))
+		b.warmCandidateValid = true
+		return b.warmCandidateList[:b.warmCandidateCount], true
+	}
+	return nil, false
 }

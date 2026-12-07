@@ -14,7 +14,8 @@ type solverParentFace struct {
 	parent *Solver
 }
 
-func (f *solverParentFace) GetParent() *Solver { return f.parent }
+func (f *solverParentFace) GetParent() *Solver       { return f.parent }
+func (f *solverParentFace) GetParentSolver() *Solver { return f.parent }
 
 func noopCollision(aabb.IObject, float64) {}
 

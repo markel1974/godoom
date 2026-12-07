@@ -164,4 +164,5 @@ type jointFloorFace struct {
 	parent *Solver
 }
 
-func (f *jointFloorFace) GetParent() *Solver { return f.parent }
+func (f *jointFloorFace) GetParent() *Solver       { return f.parent }
+func (f *jointFloorFace) GetParentSolver() *Solver { return f.parent }

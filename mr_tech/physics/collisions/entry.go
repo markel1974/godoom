@@ -27,6 +27,7 @@ type Entry struct {
 	acc              rigid_body.Accumulator
 	warmConsumed     bool
 	warmEligible     bool
+	warmId           uint64
 	isCorner         bool
 	origNX           float64
 	origNY           float64
@@ -112,6 +113,17 @@ func (s *Entry) Rebuild(bucket BucketType, lCage *Cage, rCage *Cage, rFace IFace
 	s.origNX, s.origNY, s.origNZ = 0, 0, 0
 	s.origAX, s.origAY, s.origAZ = 0, 0, 0
 	s.penetrableCached = 0
+	s.warmId = noEntityId
+}
+
+// GetWarmTargetId returns the cached target entity id used by warm-start matching, or noEntityId when unset.
+func (s *Entry) GetWarmTargetId() uint64 {
+	return s.warmId
+}
+
+// SetWarmTargetId caches the target entity id for warm-start matching.
+func (s *Entry) SetWarmTargetId(id uint64) {
+	s.warmId = id
 }
 
 // SetCornerOrigin records whether this entry came from a wall corner refinement and stores the unrefined triangle plane.

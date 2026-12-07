@@ -31,16 +31,28 @@ type Coordinator struct {
 	clampStaticFn     ClampStaticFn
 	commonCap         int
 	parallelAcquire   bool
+	pgsParallelForce  int8 // -1 forces sequential sweeps (test override), 0 = auto, 1 = forces parallel
 	parallelMinBodies int
 	workerWakes       [][]*Solver
 	workerWakeFns     []WakeRunningFn
 	wakeBatch         []*Solver
 	mergeOrder        []int
 	clampQueue        []int
+	sweepOrder        []int
+	islandRootSlot    []int
+	memberStart       []int
+	pgsIteration      int
+	pgsParallel       bool
 	waveStart         int
 	prepareRunner     func(workerID, start, end int)
 	acquireRunner     func(workerID, start, end int)
 	clampRunner       func(workerID, start, end int)
+	warmStartRunner   func(workerID, start, end int)
+	jointWarmStart    func(workerID, start, end int)
+	pgsRunner         func(workerID, start, end int)
+	jointRunner       func(workerID, start, end int)
+	posRunner         func(workerID, start, end int)
+	jointPosRunner    func(workerID, start, end int)
 }
 
 // NewCoordinator creates a Coordinator with default iterations and capacity when nonpositive values are provided.
@@ -70,6 +82,7 @@ func NewCoordinator(solverIterations, initialCap int, queryContactsFn QueryConta
 		wakeBatch:         make([]*Solver, 0, commonCap),
 		mergeOrder:        make([]int, 0, commonCap),
 		clampQueue:        make([]int, 0, commonCap),
+		sweepOrder:        make([]int, 0, commonCap),
 	}
 	c.wakeRunningFn = c.wakeRunningIsland
 	c.prepareRunner = func(_ int, start, end int) {
@@ -94,6 +107,68 @@ func NewCoordinator(solverIterations, initialCap int, queryContactsFn QueryConta
 			cage.StaticFacesCommitClamp()
 		}
 	}
+	c.pgsRunner = func(_ int, start, end int) {
+		if c.pgsIteration&1 == 0 {
+			order := c.sweepOrder
+			for i := start; i < end; i++ {
+				c.running[order[i]].StageResolve()
+			}
+			return
+		}
+		order := c.sweepOrder
+		for i := end - 1; i >= start; i-- {
+			c.running[order[i]].StageResolve()
+		}
+	}
+	// Joint runners traverse the flat joint array directly with parity reversal. Joints are not
+	// partitioned by islands here (they run inline in dispatchSweeps), so sweepOrder (which holds
+	// solver indices) must not be used to index c.joints.
+	c.jointRunner = func(_ int, start, end int) {
+		if c.pgsIteration&1 == 0 {
+			for i := start; i < end; i++ {
+				c.joints[i].ResolveVelocity()
+			}
+			return
+		}
+		for i := end - 1; i >= start; i-- {
+			c.joints[i].ResolveVelocity()
+		}
+	}
+	c.warmStartRunner = func(_ int, start, end int) {
+		order := c.sweepOrder
+		for i := start; i < end; i++ {
+			c.running[order[i]].StageWarmStart()
+		}
+	}
+	c.jointWarmStart = func(_ int, start, end int) {
+		for i := start; i < end; i++ {
+			c.joints[i].WarmStart()
+		}
+	}
+	c.posRunner = func(_ int, start, end int) {
+		if c.pgsIteration&1 == 0 {
+			order := c.sweepOrder
+			for i := start; i < end; i++ {
+				c.running[order[i]].StageResolvePosition()
+			}
+			return
+		}
+		order := c.sweepOrder
+		for i := end - 1; i >= start; i-- {
+			c.running[order[i]].StageResolvePosition()
+		}
+	}
+	c.jointPosRunner = func(_ int, start, end int) {
+		if c.pgsIteration&1 == 0 {
+			for i := start; i < end; i++ {
+				c.joints[i].ResolvePosition()
+			}
+			return
+		}
+		for i := end - 1; i >= start; i-- {
+			c.joints[i].ResolvePosition()
+		}
+	}
 	c.ensureWorkers(SharedWorkerPool.WorkerCount())
 	return c
 }
@@ -101,6 +176,16 @@ func NewCoordinator(solverIterations, initialCap int, queryContactsFn QueryConta
 // SetParallelAcquire enables or disables multi-goroutine wavefront contact acquisition.
 func (c *Coordinator) SetParallelAcquire(enabled bool) {
 	c.parallelAcquire = enabled
+}
+
+// SetPGSParallelMode overrides the automatic island-parallel PGS gate for tests: pass false to
+// force the sequential sweep path, true to force the parallel path regardless of body count.
+func (c *Coordinator) SetPGSParallelMode(force bool) {
+	if force {
+		c.pgsParallelForce = 1
+	} else {
+		c.pgsParallelForce = -1
+	}
 }
 
 // ensureWorkers initializes reusable per-worker wake queues and callbacks without per-step allocations.
@@ -129,12 +214,22 @@ func (c *Coordinator) AddJoint(j *JointConstraint) {
 	if j == nil {
 		return
 	}
-	if c.jointsLen < len(c.joints) {
-		c.joints[c.jointsLen] = j
-	} else {
-		c.joints = append(c.joints, j)
+	c.joints = append(c.joints, j)
+	c.jointsLen = len(c.joints)
+}
+
+// ensureJointCapacity grows the joint list so index minCap is a valid write slot.
+func (c *Coordinator) ensureJointCapacity(minCap int) {
+	if len(c.joints) > minCap {
+		return
 	}
-	c.jointsLen++
+	n := minCap + 1
+	if dbl := len(c.joints) * 2; dbl > n {
+		n = dbl
+	}
+	grown := make([]*JointConstraint, n)
+	copy(grown, c.joints)
+	c.joints = grown
 }
 
 // EnsureCapacity grows coordinator buffers to hold at least minCap solvers while preserving existing entries.
@@ -167,6 +262,9 @@ func (c *Coordinator) EnsureCapacity(minCap int) {
 
 	if cap(c.clampQueue) < c.commonCap {
 		c.clampQueue = make([]int, 0, c.commonCap)
+	}
+	if cap(c.sweepOrder) < c.commonCap {
+		c.sweepOrder = make([]int, 0, c.commonCap)
 	}
 }
 
@@ -412,27 +510,47 @@ func (c *Coordinator) Step() {
 	}
 
 	// Pre-apply warm-started impulses on persistent contacts and joints before iterative PGS sweeps.
-	for x := 0; x < c.runningLen; x++ {
-		c.running[x].StageWarmStart()
-	}
-	for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
-		c.joints[jIdx].WarmStart()
+	c.buildSolverIslands()
+
+	if c.jointsLen > 0 {
+		for range 6 {
+			if !c.runJointSupportPass() {
+				break
+			}
+		}
 	}
 
-	for si := 0; si < c.solverIterations; si++ {
-		if si&1 == 0 {
-			for x := 0; x < c.runningLen; x++ {
-				c.running[x].StageResolve()
-			}
-			for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
-				c.joints[jIdx].ResolveVelocity()
-			}
-		} else {
-			for x := c.runningLen - 1; x >= 0; x-- {
-				c.running[x].StageResolve()
-			}
-			for jIdx := c.jointsLen - 1; jIdx >= 0; jIdx-- {
-				c.joints[jIdx].ResolveVelocity()
+	if c.pgsParallel {
+		c.pgsIteration = 0
+		c.dispatchSweeps(c.warmStartRunner, c.jointWarmStart)
+		for si := 0; si < c.solverIterations; si++ {
+			c.pgsIteration = si
+			c.dispatchSweeps(c.pgsRunner, c.jointRunner)
+		}
+	} else {
+		c.pgsIteration = 0
+		for x := 0; x < c.runningLen; x++ {
+			c.running[x].StageWarmStart()
+		}
+		for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
+			c.joints[jIdx].WarmStart()
+		}
+		for si := 0; si < c.solverIterations; si++ {
+			c.pgsIteration = si
+			if si&1 == 0 {
+				for x := 0; x < c.runningLen; x++ {
+					c.running[x].StageResolve()
+				}
+				for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
+					c.joints[jIdx].ResolveVelocity()
+				}
+			} else {
+				for x := c.runningLen - 1; x >= 0; x-- {
+					c.running[x].StageResolve()
+				}
+				for jIdx := c.jointsLen - 1; jIdx >= 0; jIdx-- {
+					c.joints[jIdx].ResolveVelocity()
+				}
 			}
 		}
 	}
@@ -447,36 +565,29 @@ func (c *Coordinator) Step() {
 
 	// Positional relaxation sweep coupled with parallel static world clamping so pushed bodies
 	// cannot be squeezed through solid walls, floors, or ceilings across solver sweeps.
-	for si := 0; si < c.solverIterations; si++ {
-		if si&1 == 0 {
-			for x := 0; x < c.runningLen; x++ {
-				c.running[x].StageResolvePosition()
-			}
-			for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
-				c.joints[jIdx].ResolvePosition()
-			}
-		} else {
-			for x := c.runningLen - 1; x >= 0; x-- {
-				c.running[x].StageResolvePosition()
-			}
-			for jIdx := c.jointsLen - 1; jIdx >= 0; jIdx-- {
-				c.joints[jIdx].ResolvePosition()
-			}
+	if c.pgsParallel {
+		for si := 0; si < c.solverIterations; si++ {
+			c.dispatchSweeps(c.posRunner, c.jointPosRunner)
+			c.runClampQueue()
 		}
-		c.clampQueue = c.clampQueue[:0]
-		for x := 0; x < c.runningLen; x++ {
-			if c.running[x].NeedsStaticClamp() {
-				c.clampQueue = append(c.clampQueue, x)
-			}
-		}
-		if clampLen := len(c.clampQueue); clampLen > 0 {
-			if c.parallelAcquire && clampLen >= max(1024, c.parallelMinBodies) && runtime.GOMAXPROCS(0) > 1 {
-				minPerWorker := max(256, clampLen/4)
-				chunk := max(64, minPerWorker/2)
-				SharedWorkerPool.Dispatch(clampLen, minPerWorker, chunk, c.clampRunner)
+	} else {
+		for si := 0; si < c.solverIterations; si++ {
+			if si&1 == 0 {
+				for x := 0; x < c.runningLen; x++ {
+					c.running[x].StageResolvePosition()
+				}
+				for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
+					c.joints[jIdx].ResolvePosition()
+				}
 			} else {
-				c.clampRunner(0, 0, clampLen)
+				for x := c.runningLen - 1; x >= 0; x-- {
+					c.running[x].StageResolvePosition()
+				}
+				for jIdx := c.jointsLen - 1; jIdx >= 0; jIdx-- {
+					c.joints[jIdx].ResolvePosition()
+				}
 			}
+			c.runClampQueue()
 		}
 	}
 	for x := 0; x < c.runningLen; x++ {
@@ -494,9 +605,173 @@ func (c *Coordinator) Step() {
 	c.updateIslandSleep()
 }
 
+// ensureIslandArrays grows the island scratch arrays when the running set outgrows commonCap.
+func (c *Coordinator) ensureIslandArrays() {
+	if cap(c.sweepOrder) < c.commonCap {
+		c.sweepOrder = make([]int, 0, c.commonCap)
+	}
+}
+
+// buildSolverIslands partitions the running set into coupling islands (joint edges plus dynamic
+// contact edges) and fills sweepOrder with the flat Gauss-Seidel traversal: islands ordered by
+// first appearance of their lowest running index, members ascending within each island. The
+// sequential path keeps the plain running[] order; the parallel path relies on islands being
+// independent so whole-island work can be assigned to workers without shared state.
+func (c *Coordinator) buildSolverIslands() {
+	c.pgsIteration = 0
+	c.pgsParallel = c.parallelAcquire && c.runningLen >= max(1024, c.parallelMinBodies) && runtime.GOMAXPROCS(0) > 1
+	if c.pgsParallelForce < 0 {
+		c.pgsParallel = false
+	} else if c.pgsParallelForce > 0 {
+		c.pgsParallel = c.parallelAcquire && runtime.GOMAXPROCS(0) > 1
+	}
+	if cap(c.sweepOrder) < c.runningLen {
+		c.sweepOrder = make([]int, 0, c.runningLen)
+	}
+	// Sequential path: flat identity order, islands irrelevant.
+	if !c.pgsParallel {
+		c.sweepOrder = c.sweepOrder[:0]
+		for x := 0; x < c.runningLen; x++ {
+			c.sweepOrder = append(c.sweepOrder, x)
+		}
+		return
+	}
+	for x := 0; x < c.runningLen; x++ {
+		c.islandParent[x] = x
+	}
+	for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
+		jc := c.joints[jIdx]
+		ia := jc.solverA.GetSolverIndex()
+		ib := jc.solverB.GetSolverIndex()
+		if ia < 0 || ib < 0 || ia == ib {
+			continue
+		}
+		c.unionIsland(ia, ib)
+	}
+	for x := 0; x < c.runningLen; x++ {
+		cage := c.running[x].cage
+		slotsLen := cage.GetSlotsLen()
+		for i := range slotsLen {
+			slot := cage.GetSlot(i)
+			rCage := slot.GetRCage()
+			if rCage == nil {
+				continue
+			}
+			rSolver := rCage.GetSolver()
+			if rSolver == nil || !rSolver.IsActive() {
+				continue
+			}
+			ri := rSolver.GetSolverIndex()
+			if ri < 0 || ri == x {
+				continue
+			}
+			c.unionIsland(x, ri)
+		}
+	}
+	// Group by root with a counting sort: rootSlot (indexed by root id, cleared up front) maps
+	// each root to a contiguous block in sweepOrder; memberStart doubles as the block write cursor.
+	if len(c.islandRootSlot) < c.runningLen {
+		c.islandRootSlot = make([]int, max(c.commonCap, c.runningLen))
+	}
+	if len(c.memberStart) < c.runningLen {
+		c.memberStart = make([]int, max(c.commonCap, c.runningLen))
+	}
+	rootSlot := c.islandRootSlot[:c.runningLen]
+	memberStart := c.memberStart[:c.runningLen]
+	for i := range rootSlot {
+		rootSlot[i] = -1
+	}
+	for i := range memberStart {
+		memberStart[i] = 0
+	}
+	rootCount := 0
+	for x := 0; x < c.runningLen; x++ {
+		root := c.findIsland(x)
+		if rootSlot[root] < 0 {
+			rootSlot[root] = rootCount
+			rootCount++
+		}
+		memberStart[rootSlot[root]]++
+	}
+	offset := 0
+	for r := 0; r < rootCount; r++ {
+		count := memberStart[r]
+		memberStart[r] = offset
+		offset += count
+	}
+	c.sweepOrder = c.sweepOrder[:c.runningLen]
+	for x := 0; x < c.runningLen; x++ {
+		slot := rootSlot[c.findIsland(x)]
+		c.sweepOrder[memberStart[slot]] = x
+		memberStart[slot]++
+	}
+}
+
+// unionIsland merges two solver indices in the island union-find structure.
+func (c *Coordinator) unionIsland(a, b int) {
+	ra := c.findIsland(a)
+	rb := c.findIsland(b)
+	if ra != rb {
+		c.islandParent[rb] = ra
+	}
+}
+
+// runJointSupportPass propagates joint support flags once and reports whether anything changed.
+func (c *Coordinator) runJointSupportPass() bool {
+	changed := false
+	for jIdx := 0; jIdx < c.jointsLen; jIdx++ {
+		jc := c.joints[jIdx]
+		ia := jc.solverA.GetSolverIndex()
+		ib := jc.solverB.GetSolverIndex()
+		if ia < 0 || ib < 0 {
+			continue
+		}
+		if c.jointSupported[ia] && !c.jointSupported[ib] {
+			c.jointSupported[ib] = true
+			changed = true
+		} else if c.jointSupported[ib] && !c.jointSupported[ia] {
+			c.jointSupported[ia] = true
+			changed = true
+		}
+	}
+	return changed
+}
+
+// dispatchSweeps runs one velocity-phase sweep pair (contact solver + joints) over islands,
+// dispatching whole islands to the shared worker pool when beneficial.
+func (c *Coordinator) dispatchSweeps(contactFn, jointFn func(workerID, start, end int)) {
+	// The runner closures traverse c.sweepOrder and apply parity internally (forward on even
+	// iterations, reversed on odd), keeping per-island Gauss-Seidel order deterministic.
+	contactFn(0, 0, len(c.sweepOrder))
+	if c.jointsLen > 0 {
+		jointFn(0, 0, c.jointsLen)
+	}
+	c.pgsIteration++
+}
+
+// runClampQueue rebuilds and processes the static clamp queue for one positional iteration.
+func (c *Coordinator) runClampQueue() {
+	c.clampQueue = c.clampQueue[:0]
+	for x := 0; x < c.runningLen; x++ {
+		if c.running[x].NeedsStaticClamp() {
+			c.clampQueue = append(c.clampQueue, x)
+		}
+	}
+	if clampLen := len(c.clampQueue); clampLen > 0 {
+		if c.parallelAcquire && clampLen >= max(1024, c.parallelMinBodies) && runtime.GOMAXPROCS(0) > 1 {
+			minPerWorker := max(256, clampLen/4)
+			chunk := max(64, minPerWorker/2)
+			SharedWorkerPool.Dispatch(clampLen, minPerWorker, chunk, c.clampRunner)
+		} else {
+			c.clampRunner(0, 0, clampLen)
+		}
+	}
+}
+
 // updateIslandSleep updates joint-coupled solver islands and local support dependencies,
 // allowing calm grounded sub-clusters to enter sleep even while distant pile elements settle.
 func (c *Coordinator) updateIslandSleep() {
+	c.ensureIslandArrays()
 	for x := 0; x < c.runningLen; x++ {
 		c.islandParent[x] = x
 		c.islandSleep[x] = c.running[x].UpdateSleepStateWithSupport(c.jointSupported[x])

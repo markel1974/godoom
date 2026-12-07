@@ -1,9 +1,11 @@
 package api
 
+import "time"
+
 type IRender interface {
 	RenderPrepare() error
 
-	RenderAdvance()
+	RenderAdvance(delta time.Duration)
 
 	RenderStart(fbW, fbH, winW, winH int)
 

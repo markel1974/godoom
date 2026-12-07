@@ -19,10 +19,8 @@ import (
 	"github.com/markel1974/godoom/mr_tech/generators/wad"
 	"github.com/markel1974/godoom/mr_tech/generators/wolfstein"
 	"github.com/markel1974/godoom/mr_tech/model"
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
-	"github.com/markel1974/godoom/mr_tech/textures"
 	"github.com/markel1974/godoom/mr_tech/version"
 )
 
@@ -214,8 +212,11 @@ func main() {
 		return
 	}
 
-	textures.SetFps(uint64(fps))
-	rigid_body.SetFps(uint64(fps))
+	// Align the physics and animation time bases with the engine's fixed
+	// timestep (NOT the render frame rate): rigid_body entity dt and the
+	// textures tick ratio must follow the simulation clock so the world
+	// advances at a deterministic rate regardless of -fps.
+	engine.AlignSimulationTimebases()
 
 	cfg, err := buildLevelConfig(app, gen, level)
 	if err != nil {

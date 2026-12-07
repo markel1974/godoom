@@ -3,10 +3,12 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"time"
 
 	"github.com/markel1974/godoom/mr_tech/config"
+	"github.com/markel1974/godoom/mr_tech/engine"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/desktop/executor"
 
@@ -50,7 +52,7 @@ type Window struct {
 	//prevInp, currInp, tempInp *WindowInput
 
 	renderPrepareFn          func() error
-	renderAdvanceFn          func()
+	renderAdvanceFn          func(time.Duration)
 	renderStartFn            func(int, int, int, int)
 	playerMouseMoveFn        func(float64, float64)
 	playerMovesFn            func(float64, bool, bool, bool, bool)
@@ -499,14 +501,12 @@ func (w *Window) doPrepare() error {
 func (w *Window) doRun() {
 	if err := w.doPrepare(); err != nil {
 		panic(err)
-		return
 	}
 
 	if err := w.th.CallErr(func() error {
 		return w.renderPrepareFn()
 	}); err != nil {
 		panic(err)
-		return
 	}
 	fbW, fbH := w.fbW, w.fbH
 	var winW, winH int
@@ -515,27 +515,77 @@ func (w *Window) doRun() {
 	maxDelta := 250 * time.Millisecond
 
 	lastTime := time.Now()
-	var accumulator time.Duration
+
+	// Temporary timing instrumentation (GODOOM_TIMING=1): per-second stats on
+	// stderr about dispatched frames, wall delta handed to the engine, time
+	// spent inside the render-thread Call (physics + render + swap), and the
+	// engine's fixed-substep counters.
+	timing := os.Getenv("GODOOM_TIMING") == "1"
+	var (
+		tDispatch  int
+		tFrames    int
+		tDeltaSum  time.Duration
+		tCallSum   time.Duration
+		tReport    = time.Now()
+		tLastSub   int64
+		tLastSim   int64
+		tLastClamp int64
+		tLastDrop  int64
+	)
 
 	mouseConnected := true
-	for !w.Closed() {
+	// Check window-closed status at most once per ~4 frames to avoid a
+	// synchronous th.Call per loop iteration (each Call is a channel handshake
+	// that costs ~0.1ms, and the loop may run thousands of times per second
+	// when the rate limiter is removed).
+	closedCheckCounter := 0
+	closedRequested := false
+	for !closedRequested {
+		// Re-check closed status every 4 iterations (~60Hz loop -> every 66ms).
+		// The first iteration always checks so an immediately-closed window exits
+		// at once.
+		if closedCheckCounter == 0 {
+			closedRequested = w.Closed()
+			if closedRequested {
+				break
+			}
+		}
+		closedCheckCounter = (closedCheckCounter + 1) & 3
+
 		now := time.Now()
 		delta := now.Sub(lastTime)
-		lastTime = now
 		if delta < 0 {
 			delta = 0
 		}
 		if delta > maxDelta {
 			delta = maxDelta
 		}
-		accumulator += delta
-		if accumulator < targetCycleDuration {
-			time.Sleep(targetCycleDuration - accumulator)
+		// Frame pacing: sleep until the next frame boundary if we're running
+		// faster than the target FPS. The old limiter was capped at ~57fps not
+		// by the sleep itself but by the synchronous w.Closed() th.Call that ran
+		// on EVERY iteration (each Call is a channel handshake costing ~0.1ms,
+		// and with the sleep removed the loop ran thousands of times per second).
+		// That check is now throttled to once per 4 iterations above, so a
+		// short sleep here is cheap and keeps CPU usage near zero while idle.
+		if delta < targetCycleDuration {
+			time.Sleep(targetCycleDuration - delta)
 			continue
 		}
+		lastTime = now
 
-		cycles := int(accumulator / targetCycleDuration)
-		accumulator -= time.Duration(cycles) * targetCycleDuration
+		if timing {
+			tDispatch++
+			tDeltaSum += delta
+		}
+
+		// Pass the real elapsed wall time to the engine. The engine owns the
+		// fixed-timestep accumulator and runs the appropriate number of fixed
+		// physics substeps (clamped by MaxSubSteps) so the simulation is
+		// decoupled from the render frame rate. No separate accumulator here:
+		// the engine's internal accumulator is the single source of truth, which
+		// avoids a double-accumulator bug where leftover time from the loop and
+		// from the engine compound and cause an ever-increasing substep count.
+		frameDelta := delta
 
 		w.input.Update()
 
@@ -627,6 +677,7 @@ func (w *Window) doRun() {
 
 		w.playerMovesFn(impulse, up, down, left, right)
 
+		callStart := time.Now()
 		w.th.Call(func() {
 			glfw.PollEvents()
 			w.begin()
@@ -634,13 +685,36 @@ func (w *Window) doRun() {
 				winW, winH = w.GetFramebufferSize()
 				refreshCounter = 0
 			}
-			for range cycles {
-				w.renderAdvanceFn()
-			}
+			w.renderAdvanceFn(frameDelta)
 			w.renderStartFn(fbW, fbH, winW, winH)
 			w.window.SwapBuffers()
 			refreshCounter++
 		})
+		if timing {
+			tFrames++
+			tCallSum += time.Since(callStart)
+			if now.Sub(tReport) >= time.Second {
+				wall := now.Sub(tReport)
+				sub, sim, _, clamped, dropped := engine.DebugTimestepCounters()
+				dSub := sub - tLastSub
+				dSim := sim - tLastSim
+				dClamp := clamped - tLastClamp
+				dDrop := dropped - tLastDrop
+				tLastSub, tLastSim = sub, sim
+				tLastClamp, tLastDrop = clamped, dropped
+				avgDelta := 0.0
+				avgCall := 0.0
+				if tFrames > 0 {
+					avgDelta = float64(tDeltaSum.Microseconds()) / float64(tFrames) / 1000.0
+					avgCall = float64(tCallSum.Microseconds()) / float64(tFrames) / 1000.0
+				}
+				fmt.Fprintf(os.Stderr, "[timing] wall=%dms dispatch=%d frames=%d avgDelta=%.1fms call=%.1fms substeps=%d simRatio=%.2f clamped=%d droppedNs=%d\n",
+					wall.Milliseconds(), tDispatch, tFrames, avgDelta, avgCall,
+					dSub, float64(dSim)/float64(wall.Nanoseconds()), dClamp, dDrop)
+				tReport = now
+				tDispatch, tFrames, tDeltaSum, tCallSum = 0, 0, 0, 0
+			}
+		}
 	}
 }
 

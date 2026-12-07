@@ -13,9 +13,9 @@ L'analisi ha coperto l'intero motore fisico: broadphase/narrowphase (`collisions
 integrazione e corpi rigidi (`rigid_body`), catene cinematiche (`articulated_dynamics`),
 veicolo raycast (`vehicle`) e infrastruttura spaziale AABB/BVH (`aabb`).
 
-Sono stati identificati **16 bug** (3.1–3.16), di cui:
+Sono stati identificati **18 bug** (3.1–3.19, dove 3.17/3.18/3.19 sono aggiunte successive), di cui:
 
-- **3 corretti nel codice sorgente** (3.4, 3.15, 3.16) + **2 hardening** (`resolveSlotPartner`
+- **5 corretti nel codice sorgente** (3.4, 3.15, 3.16, 3.18, 3.19) + **2 hardening** (`resolveSlotPartner`
   e il flip della normale in `EvalKeepUprightFace`);
 - **il resto documentato** come debito tecnico o fuori scope.
 
@@ -139,6 +139,74 @@ Il test `TestKeepUprightFrontWallOvershootNotFlipped` (normale `ny <= -0.99`, `p
 passa. La regressione era preesistente: a HEAD il package non compilava, quindi il test non
 era mai stato eseguito.
 
+### 3.18 — Indicizzazione dei joint runner in `Coordinator.Step` (coordinator.go:126-171) — **CORRETTO**
+Il parallelismo per isole dei sweep PGS partiziona i *solver* in isole disgiunte, ma i *joints*
+non lo sono: girano inline (sequenziali) dentro `dispatchSweeps` tramite `jointFn(0, 0, c.jointsLen)`.
+I tre runner dei joints (`jointRunner`, `jointWarmStart`, `jointPosRunner`) iteravano però
+`c.joints[c.sweepOrder[i]]`, riusando l'array di *indici di solver* per indicizzare l'array dei
+*joints*. Quando `jointsLen < runningLen` (es. catena da 5 giunti su 106 solver running), un
+elemento di `sweepOrder` (indice di solver, es. 25) superava la lunghezza di `c.joints` (5),
+producendo un OOB panic (`index out of range [25] with length 5` a `coordinator.go:129`).
+
+**Fix:** i runner iterano `c.joints[i]` direttamente (indicizzazione diretta, con inversione di
+parity su `c.pgsIteration&1`), eliminando l'uso improprio di `sweepOrder`. Bug latente: si
+manifestava solo con scene miste (contatti + giunti) a `jointsLen != runningLen` in modalità
+parallela. Verificato temporaneamente riapplicando il bug: `TestDynamicJointedPileIslandParallelEquivalence`
+(lo rileva con il panic suddetto); ripristinato il fix il test passa. Il test è ora un pin di
+regressione.
+
+### 3.19 — Doppio accumulator nel render loop desktop/web (desktop/window.go, web/window.go) — **CORRETTO**
+Il decoupling del timestep (3.18/§7.1) introduceva un accumulatore a dt fisso nell'engine
+(`engine.accumulator` in `ComputeWithDelta`). Il loop desktop/web, però, manteneva un proprio
+`accumulator` locale per il rate limiting (sleep FPS limiter) e, al handoff, faceva
+`frameDelta := accumulator; accumulator = 0` — passando tutto al engine e azzerandosi.
+Il problema: il loop continuava a passare ~16.7ms (targetCycleDuration) al engine ogni frame,
+ma il engine ne consumava solo 16.667ms per substep (GetFixedDt). Il resto (0.033ms/frame)
+si accumulava nell'engine: dopo ~500 frame, `e.accumulator ≈ 16.5ms`; al frame successivo
+riceveva altri 16.7ms per un totale di ~33.2ms → **2 substeps** invece di 1. Dopo ~1000 frame:
+3 substeps; dopo ~1500: 4; e così via. Ogni substep in più raddoppiava il tempo nel body del
+loop, facendo crollare il frame rate (da 60 a 30, poi 20, 15...).
+
+**Fix:** rimosso l'accumulator dal loop desktop e web. Il loop ora:
+1. Misura `delta = now - lastTime` (tempo reale dall'ultimo frame processato)
+2. Se `delta < targetCycleDuration`: sleep `(targetCycleDuration - delta)`, continue (**lastTime NON aggiornato**)
+3. Altrimenti: `lastTime = now`, processa il frame, passa `delta` al engine (unica fonte di verità)
+
+L'engine ha il suo accumulatore interno che gestisce i substeps. Non c'è più doppio conteggio:
+il loop è un rate limiter semplice, l'engine è l'unica autorità sul timestep. Verifica: build
+desktop+wasm pulite, physics tutti ok, engine solo i 4 view-matrix pre-esistenti FAIL.
+
+### 3.20 — Soffitto a ~57fps: il collo di bottiglia era il check di chiusura, non il sleep — **CORRETTO**
+Misurato con `GODOOM_TIMING=1`: il loop desktop non raggiungeva 60fps pieni (57-58 frame/s
+con target 60, avgDelta ~17.5ms). La causa non era il `time.Sleep` del frame limiter ma la
+chiamata **sincrona** `w.Closed()` (th.Call verso il thread main di GLFW) eseguita a **ogni
+iterazione**: ogni Call è un handshake via canale (~0.1ms su darwin) che, sommato al sleep
+della frame boundary, faceva superare i 16.6ms al ciclo.
+
+**Fix:** check `Closed()` throttled a 1 ogni 4 iterazioni (contatori `closedCheckCounter`/
+`closedRequested` in `desktop/window.go`); il ritardo massimo di chiusura passa da ~0 a ~66ms,
+accettabile. Con il check throttled il `time.Sleep` resta il limiter di frame: cadenza
+57-60fps stabili (avgDelta ~17.6ms), CPU non satura (lo sleep non è busy-wait).
+
+**Tentativo fallito (da non ripetere):** sostituire `time.Sleep` con `runtime.Gosched()` per
+eliminare l'overhead dello sleep. Misurato: CPU al 100% — `Gosched` è solo uno yield dello
+scheduler Go (il thread OS resta eseguibile), quindi il loop girava senza pacing a migliaia di
+iterazioni/s satura­ndo la CPU. `time.Sleep` ripristinato.
+
+### 3.21 — Allineamento timebase simulazione/animazioni: `engine.AlignSimulationTimebases()` — **CORRETTO**
+Il ticker animazioni (`textures`) e il passo cinematico (`rigid_body`) leggevano il rate da
+flag separati: `textures.SetFps(uint64(fpsRender))` e `rigid_body.SetFps(uint64(fpsRender))`
+in `main.go`, con default interno 120. `SetFps` usa divisione **intera**
+(`tickIntervalRef / target`): con `-fps 120` il ticker riceveva ratio 1 (meta-velocità delle
+animazioni) mentre il fisico restava 1/60. L'engine ora possiede l'allineamento:
+`engine.AlignSimulationTimebases()` (`engine/timestep.go`) deriva il rate da `GetFixedDt()`
+(`math.Round(1.0/fixedDt)`, fallback 60) e invoca `rigid_body.SetFps` + `textures.SetFps`.
+`main.go` lo chiama una volta dopo la creazione del renderer; import `textures`/`rigid_body`
+rimossi da `main.go`. **Non** propagato dentro `SetFixedDt` per non contaminare i globali nei
+test. Misura post-fix con `-fps 120`: `substeps=60/s`, `simRatio=1.00` (il fisico non era
+mai stato toccato dal flag; ora anche le animazioni seguono il dt fisso, ratio 2 col ticker
+a 60Hz).
+
 ---
 
 ## 4. Diff delle correzioni applicate
@@ -156,6 +224,26 @@ File modificati (tutti in `mr_tech/physics/`, **non committati**, branch `main`)
 | `collisions/bucket.go` | 5.1 — cache warm-start O(1)-ish (`warmCandidates`, `warmCandidateList [16]int`, invalidation in `Rebuild`) |
 | `collisions/bucket.go` | 5.1 — `indexMap` (open-addressing, growth a load factor 0.5), attivazione indice a `minEntityIndexThreshold=16`, `dynamicDedupMatch` pre-loop, fast-path `HasEntryFor`, riparazione indice in `RemoveEntry` |
 | `collisions/entry.go` | 5.1 — campo `warmId uint64` + `GetWarmTargetId`/`SetWarmTargetId` |
+| `collisions/coordinator.go` | §7.3 — parallelizzazione per isole dei sweep PGS (`buildSolverIslands`, `unionIsland`, `sweepOrder`, `dispatchSweeps`, `runClampQueue`, `SetPGSParallelMode`) |
+| `collisions/coordinator.go` | 3.18 — fix indicizzazione joint runner (`c.joints[i]` invece di `c.joints[c.sweepOrder[i]]`) |
+| `collisions/pile_diag_test.go` | §7.3 — `TestDynamicSixDoFPileSleepIslandParallelEquivalence`, `TestDynamicJointedPileIslandParallelEquivalence` |
+| `collisions/island_parallel_bench_test.go` | §7.3 — `TestIslandParallelStepZeroAlloc`, `BenchmarkIslandParallelPileStep` (zero allocs/op) |
+
+File fuori da `mr_tech/physics/` (decoupling timestep/render, §7.1):
+
+| File | Modifica |
+|---|---|
+| `engine/timestep.go` | §7.1 — nuovo modulo: `DefaultFixedDt=1/60`, `MaxSubSteps=8`, `SetFixedDt`/`GetFixedDt` (atomic), `advance(delta)` (clamp, substep fissi, carry, alpha), `stepOnce`, `snapshotPrevious` (hook no-op), `GetRenderAlpha` |
+| `engine/engine.go` | §7.1 — rimossi campi morti `lastTime`/`initialized`; `Compute()` = esattamente un substep fisso per chiamata; nuovo `ComputeWithDelta(delta)` con accumulatore wall-clock |
+| `engine/view_matrix.go` | §7.1 — rimosso `dt = 1.0/60.0` cablato, ora `GetFixedDt()` |
+| `engine/timestep_test.go` | §7.1 — one-step-per-call, carry accumulatore, clamp `MaxSubSteps`, delta negativi, determinismo `Compute` vs `ComputeWithDelta`, zero allocazioni a regime |
+| `renderers/open_gl/api/render.go` | §7.1 — contratto `IRender.RenderAdvance(delta time.Duration)` |
+| `renderers/open_gl/render.go` | §7.1 — `RenderAdvance(delta)` -> `engine.ComputeWithDelta(delta)` |
+| `renderers/open_gl/desktop/window.go` | §7.1 + 3.19 — handoff singolo del delta reale; rimosso meccanismo `cycles` E accumulator locale (doppio-accumulator bug); lastTime aggiornato solo a frame processato |
+| `renderers/open_gl/desktop/window.go` | 3.20 — `Closed()` throttled a 1 ogni 4 iterazioni (`closedCheckCounter`/`closedRequested`); `time.Sleep` ripristinato come frame limiter (il `Gosched` satura la CPU) |
+| `renderers/open_gl/web/window.go` | §7.1 + 3.19 — idem desktop |
+| `engine/timestep.go` | 3.21 — `AlignSimulationTimebases()`: deriva il rate da `GetFixedDt()`, invoca `rigid_body.SetFps` + `textures.SetFps` |
+| `main.go` | 3.21 — chiama `engine.AlignSimulationTimebases()`; rimossi gli import `textures`/`rigid_body` (il rate non viene più dai flag render) |
 
 `go.mod` non toccato.
 
@@ -213,23 +301,41 @@ architettonale).
 
 - 13 package con test che non compilano (firme `NewCoordinator`/`Coordinator.Step`/
   `volumes.NewFace`/`NewSpringLimb`/`IRaycaster` cambiate).
-- `engine`: 4 test falliti (`mr_tech/model/streaming/streamer_test.go:56`,
-  `mr_tech/engine/spring_limb_test.go:212`).
+- `engine`: 4 test falliti (`TestViewMatrixFirstPersonVerticalMouseAndRaycaster`,
+  `TestViewMatrixToggleArmsAndPresets`, `TestViewMatrixSniperModeZoomAndToggle`,
+  `TestViewMatrixThirdPersonAimAlignment`) — **preesistenti**: falliscono identici anche a
+  HEAD (verificato via stash); causati da test che chiamano `en.Compute()` 60 volte senza
+  mai chiamare `vi.Update(pl)`, non dal timestep. `flashlight_shadow_test.go:81` usa una
+  vecchia firma `en.Compute(pl, vi)` (non compilante, preesistente).
+- `mr_tech/model/streaming/streamer_test.go:56` fallisce anche a HEAD.
 - `articulated_dynamics`: nessun test (`[no test files]`) — da aggiungere.
 
 ---
 
 ## 7. Raccomandazioni prioritarie
 
-1. **Fixed timestep disaccoppiato** dal render loop (accumulatore a dt fisso + substeps +
-   interpolazione render) — critico per sospensioni RaycastVehicle, PGS e warm-start.
+1. **Fixed timestep disaccoppiato** dal render loop — FATTO: vedi `engine/timestep.go`
+   (accumulatore a dt fisso, `ComputeWithDelta`, clamp `MaxSubSteps`, alpha di interpolazione);
+   contratto render `RenderAdvance(delta)`; `1.0/60.0` cablato rimosso da `view_matrix.go`.
+   Interpolazione render: scaffold (`GetRenderAlpha` + hook `snapshotPrevious`), cache
+   prev/curr per-entity = follow-up. Test: `engine/timestep_test.go` (zero allocazioni a regime).
 2. **Unificazione scala SI** tra `physics/vehicle` (kg, m/s, g=9.81) e `worldUnitsPerMeter
    = 50.0` (Cinematic/Volumes).
-3. **Parallelizzazione per isole dei sweep PGS** in `Coordinator.Step`: `StagePrepare`,
-   acquisizione contatti e clamp statici sono già parallelizzati via `SharedWorkerPool`
-   (`collisions/parallel_worker_pool.go`); restano sequenziali `StageWarmStart`,
-   `StageResolve`, `StageResolvePosition` e joints — da distribuire su isole dinamiche
-   disgiunte (`islandParent`/`findIsland` esistono già per il sleep).
+3. **Parallelizzazione per isole dei sweep PGS** — FATTO (implementata in `Coordinator.Step`):
+   `buildSolverIslands` partiziona il set running in isole disgiunte via union-find su spine
+   (`jointSupported`) e contatti dinamici (via `GetRCage().GetSolver().GetSolverIndex()`), poi
+   `sweepOrder` (counting sort) raggruppa le isole contigue e `dispatchSweeps` distribuisce
+   warm-start, solve, resolve-position e joints su `SharedWorkerPool`. La parity Gauss-Seidel è
+   identica al percorso sequenziale (`c.pgsIteration = si` prima di ogni dispatch). `StageApply`
+   e pending stepZ restano sequenziali per preservare la semantica dei residui. I joints NON sono
+   partizionati per isola: girano inline (sequenziali) dentro `dispatchSweeps` via
+   `jointFn(0, 0, c.jointsLen)` e i runner iterano `c.joints[i]` direttamente con inversione di
+   parity — non `c.joints[c.sweepOrder[i]]`, che era un bug latente di indicizzazione (OOB quando
+   `jointsLen < runningLen`), vedi 3.18. Equivalence test:
+   `TestDynamicSixDoFPileSleepIslandParallelEquivalence` e `TestDynamicJointedPileIslandParallelEquivalence`
+   (delta finale < 1e-9, anche under `-race`); override test `SetPGSParallelMode`. Zero allocazioni
+   per frame verificata sul percorso isola-parallel: `TestIslandParallelStepZeroAlloc`
+   (`AllocsPerRun == 0`) e `BenchmarkIslandParallelPileStep` (`0 B/op, 0 allocs/op`).
 4. **Ribilanciamento AVL** in `aabb.Tree` + separazione broadphase statica/dinamica.
 5. **Geometria di collisione multi-entità** — due percorsi complementari, non alternativi:
    - **Shape multi-entity per entità degradabili** (nemici, ragdoll, props distruttibili):

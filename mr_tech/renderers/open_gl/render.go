@@ -2,6 +2,7 @@ package open_gl
 
 import (
 	"math"
+	"time"
 
 	"github.com/markel1974/godoom/mr_tech/engine"
 	"github.com/markel1974/godoom/mr_tech/model"
@@ -185,9 +186,14 @@ func (w *RenderOpenGL) RenderPrepare() error {
 	return nil
 }
 
-// RenderAdvance triggers the execution of the engine's computation pipeline with the current player and view matrix state.
-func (w *RenderOpenGL) RenderAdvance() {
-	w.engine.Compute()
+// RenderAdvance advances the engine's fixed-timestep accumulator by the given
+// real-time delta, running the appropriate number of fixed physics substeps.
+// The engine owns the accumulator, so the render loop no longer needs to count
+// cycles: it simply hands over the elapsed wall time and the engine decides how
+// many fixed steps to run (clamped by MaxSubSteps). This decouples the physics
+// timestep from the render frame rate.
+func (w *RenderOpenGL) RenderAdvance(delta time.Duration) {
+	w.engine.ComputeWithDelta(delta)
 }
 
 // RenderStart initializes and executes the rendering process for the current frame with specified framebuffer dimensions.

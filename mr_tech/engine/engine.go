@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"time"
+
 	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model"
@@ -18,6 +20,13 @@ type Engine struct {
 	lightmaps   []*config.Lightmap
 	envMaps     map[string][6][]byte
 	vi          *ViewMatrix
+
+	// Fixed-timestep accumulator state (see timestep.go). The physics pipeline
+	// advances in discrete GetFixedDt() substeps driven by real wall time, so
+	// the simulation is decoupled from the render frame rate. alpha is the
+	// interpolation fraction for the renderer.
+	accumulator time.Duration
+	alpha       float64
 }
 
 // NewEngine creates and initializes a new Engine instance with the specified width, height, and maximum queue size.
@@ -81,16 +90,24 @@ func (e *Engine) Fire(id string) bool {
 	return e.player.Fire(id)
 }
 
-// Compute updates the game state by synchronizing the player, processing AI, applying physics, and updating the view matrix.
+// Compute updates the game state by advancing the simulation exactly one fixed
+// physics substep. It is the no-arg entry point used by tests and any caller
+// that drives the engine manually at a fixed cadence: one Compute() == one
+// deterministic step, exactly as before the fixed-timestep refactor. The render
+// loop instead uses ComputeWithDelta, which owns a wall-clock accumulator.
 func (e *Engine) Compute() {
-	// AI & External Forces: Wake up things BEFORE physics calculation
-	pX, pY, pZ := e.player.GetEntity().GetCenter()
-	// Dynamic Streaming
-	e.volumes.UpdateStreaming(pX, pY, pZ)
-	// Dynamic Solver
-	e.things.Compute(pX, pY, pZ)
-	// Update Textures
-	textures.Tick()
+	e.snapshotPrevious()
+	e.stepOnce(GetFixedDt())
+}
+
+// ComputeWithDelta advances the game state by an explicit real-time delta,
+// running the appropriate number of fixed physics substeps via the internal
+// accumulator. Use this from a render loop that measures its own frame delta:
+// the engine decides how many fixed steps to run (clamped by MaxSubSteps) so
+// the simulation is decoupled from the render frame rate. It also updates the
+// render interpolation alpha exposed by GetRenderAlpha().
+func (e *Engine) ComputeWithDelta(delta time.Duration) {
+	e.advance(delta)
 }
 
 // GetViewMatrix returns the engine's current view matrix used for rendering.

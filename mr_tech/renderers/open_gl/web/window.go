@@ -5,6 +5,7 @@ package web
 import (
 	"strconv"
 	"syscall/js"
+	"time"
 
 	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
@@ -104,7 +105,7 @@ type Window struct {
 	scrollX               float64
 	scrollY               float64
 	renderPrepareFn       func() error
-	renderAdvanceFn       func()
+	renderAdvanceFn       func(time.Duration)
 	renderStartFn         func(int, int, int, int)
 	playerMouseMoveFn     func(float64, float64)
 	playerMovesFn         func(float64, bool, bool, bool, bool)
@@ -369,7 +370,6 @@ func (w *Window) Start() {
 	targetFrameDuration := 1000.0 / float64(w.cfg.Fps) // ms
 
 	var lastTime float64
-	var accumulator float64
 
 	var renderFrame js.Func
 	renderFrame = js.FuncOf(func(this js.Value, args []js.Value) interface{} {
@@ -378,15 +378,20 @@ func (w *Window) Start() {
 			lastTime = now
 		}
 		delta := now - lastTime
-		lastTime = now
 		if delta < 0 {
 			delta = 0
 		}
 		if delta > 250.0 {
 			delta = 250.0
 		}
-		accumulator += delta
-		if accumulator < targetFrameDuration {
+		// Rate limit: skip this rAF callback if the real elapsed time since the
+		// last processed frame is below the target frame duration. The engine's
+		// own fixed-timestep accumulator (inside ComputeWithDelta) handles the
+		// actual number of physics substeps; the loop simply ensures we do not
+		// spin faster than the target FPS. Note: lastTime is NOT updated here
+		// so that the delta accumulates across skipped callbacks until a full
+		// target frame duration has elapsed.
+		if delta < targetFrameDuration {
 			// browser equivalent of time.Sleep + continue
 			if !w.Closed() {
 				reqAnimFrame.Invoke(renderFrame)
@@ -395,8 +400,16 @@ func (w *Window) Start() {
 			}
 			return nil
 		}
-		cycles := int(accumulator / targetFrameDuration)
-		accumulator -= float64(cycles) * targetFrameDuration
+		// Update lastTime only when a frame is actually processed, so the
+		// delta handed to the engine covers exactly the time since the last
+		// processed frame.
+		lastTime = now
+		// Pass the real elapsed wall time to the engine. The engine owns the
+		// fixed-timestep accumulator and runs the appropriate number of fixed
+		// physics substeps (clamped by MaxSubSteps). No separate accumulator
+		// here: the engine's internal accumulator is the single source of truth,
+		// avoiding a double-accumulator bug where leftover time compounds.
+		frameDelta := time.Duration(delta) * time.Millisecond
 		w.Begin()
 		w.mouseX += tracker.Get("x").Float()
 		w.mouseY += tracker.Get("y").Float()
@@ -478,9 +491,7 @@ func (w *Window) Start() {
 
 		w.UpdateInputAndSwap()
 
-		for i := 0; i < cycles; i++ {
-			w.renderAdvanceFn()
-		}
+		w.renderAdvanceFn(frameDelta)
 
 		w.renderStartFn(w.width, w.height, canvasWidth, canvasHeight)
 

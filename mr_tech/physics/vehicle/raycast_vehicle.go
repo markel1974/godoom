@@ -1,7 +1,6 @@
 package vehicle
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
@@ -49,9 +48,6 @@ type RaycastVehicle struct {
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
-
-	// Debug counter to limit diagnostic output
-	debugFrame int
 }
 
 const (
@@ -129,12 +125,6 @@ func (v *RaycastVehicle) WheelsLen() int {
 // GetEntity returns the chassis rigid-body entity.
 func (v *RaycastVehicle) GetEntity() *rigid_body.Entity {
 	return v.entity
-}
-
-// IncrementDebugFrame increments and returns the debug frame counter.
-func (v *RaycastVehicle) IncrementDebugFrame() int {
-	v.debugFrame++
-	return v.debugFrame
 }
 
 // SetThrottle sets the accelerator pedal input in range [0..1].
@@ -269,12 +259,6 @@ func (v *RaycastVehicle) Update(dt float64) {
 		mx := cx + w.HardpointX*a0x + w.HardpointY*a1x + w.HardpointZ*a2x
 		my := cy + w.HardpointX*a0y + w.HardpointY*a1y + w.HardpointZ*a2y
 		mz := cz + w.HardpointX*a0z + w.HardpointY*a1z + w.HardpointZ*a2z
-
-		// Debug print for first vehicle only
-		if v.debugFrame <= 1 {
-			fmt.Printf("DBG vehicle: chassis=(%.2f,%.2f,%.2f) wheel[%d] mount=(%.2f,%.2f,%.2f) hardpoint=(%.2f,%.2f,%.2f)\n",
-				cx, cy, cz, i, mx, my, mz, w.HardpointX, w.HardpointY, w.HardpointZ)
-		}
 
 		// Raycast down along chassis negative Z axis
 		rayDirX := -a2x

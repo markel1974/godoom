@@ -1,7 +1,6 @@
 package things
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/config"
@@ -33,6 +32,17 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	// Create RaycastVehicle with default chassis entity (now that Prepare has created it).
 	solver := veh.GetSolver()
 	chassis := solver.GetEntity()
+
+	// Set chassis dimensions for the medikit vehicle (~23x23x12 units).
+	// This is required because sprite things don't get their entity size set automatically.
+	chassisW := 23.0
+	chassisH := 23.0
+	chassisD := 12.0
+	solver.Rebuild(-chassisW*0.5, -chassisH*0.5, -chassisD*0.5,
+		chassisW, chassisH, chassisD,
+		cfg.Position.X, cfg.Position.Y, cfg.Position.Z,
+		1000.0, 0, 0, 1000.0, 0, 500.0)
+
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
 
 	// Scale wheel positions relative to the chassis entity size.
@@ -52,10 +62,8 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	const maxDropDist = 500.0
 	cx, cy, cz := cfg.Position.X, cfg.Position.Y, cfg.Position.Z
 	hitDist, _, _, _, hit := things.GetVolumes().QueryRaySolid(cx, cy, cz, 0, 0, -1, maxDropDist)
-	fmt.Printf("VEHICLE SPAWN: id=%s pos=(%.2f,%.2f,%.2f) hit=%v hitDist=%.2f\n", cfg.Id, cx, cy, cz, hit, hitDist)
 	if hit {
 		targetZ := cz - hitDist + wheelRadius
-		fmt.Printf("VEHICLE SPAWN: dropping from Z=%.2f to Z=%.2f (drop=%.2f)\n", cz, targetZ, cz-targetZ)
 		chassis.BoundingBox.MoveCenterTo(cx, cy, targetZ)
 	}
 
@@ -111,7 +119,6 @@ func (v *Vehicle) Enter(driver ithing.IThing) bool {
 		ent.GetEntity().SetKinematic(true)
 	}
 
-	fmt.Printf("Vehicle %s: entered by %s\n", v.GetId(), driver.GetId())
 	return true
 }
 
@@ -130,7 +137,6 @@ func (v *Vehicle) Exit() bool {
 		ent.GetEntity().SetKinematic(false)
 	}
 
-	fmt.Printf("Vehicle %s: exited by %s\n", v.GetId(), driver.GetId())
 	return true
 }
 
@@ -142,13 +148,6 @@ func (v *Vehicle) Compute(dt float64) {
 
 	// Update RaycastVehicle physics (applies forces to chassis).
 	v.raycastVehicle.Update(dt)
-
-	// Debug print for suspension state (first few frames only).
-	if v.raycastVehicle.IncrementDebugFrame() <= 3 {
-		w := v.raycastVehicle.GetWheel(0)
-		fmt.Printf("DEBUG wheel[0]: hit=%v suspLen=%.2f restLen=%.2f suspForce=%.2f\n",
-			w.InContact, w.SuspensionLength, w.SuspensionRestLength, w.SuspensionForce)
-	}
 }
 
 // raycastFn implements the raycast callback for the RaycastVehicle using volumes.

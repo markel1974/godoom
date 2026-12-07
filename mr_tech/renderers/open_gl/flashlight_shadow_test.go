@@ -104,7 +104,7 @@ func TestQuakeFlashlightSwayAndShadowAlignment(t *testing.T) {
 			rawX, rawY, sens := float32(swayX), float32(swayY), float32(swaySens)
 			flashX, flashY := resolveFlashOrigin(en.GetVolumes(), &invView, rawX, rawY)
 			flM := metrics.NewFlashlight(pl.GetFlash())
-			flM.UpdateWithAim(mapM.GetViewPtr(), flashX, flashY, rawX, rawY, sens)
+			flM.UpdateWithHand(mapM, mapM, flashX, flashY, rawX, rawY, sens)
 
 			// Verify spotlight center direction uses configured sway offset and matches shadow camera axis.
 			dirX, dirY, dirZ := flM.ResolveAim(flashX, flashY, sens)

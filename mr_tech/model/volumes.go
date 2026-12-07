@@ -123,46 +123,6 @@ func (s *Volumes) QueryCollisionCage(cage *collisions.Cage, maxOverlaps int) {
 	cage.Commit(nil)
 }
 
-// populateStaticFaceCache queries solid world faces overlapping a temporarily padded clamp AABB into cage's static cache.
-func (s *Volumes) populateStaticFaceCache(cage *collisions.Cage, lAABB *aabb.AABB) {
-	oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.StaticFacesBeginPaddedQuery(lAABB)
-	s.tree.QueryOverlaps(cage, func(object aabb.IObject) bool {
-		vol := object.(*volumes.Volume)
-		vol.QueryOverlaps(cage, func(otherEnt aabb.IObject) bool {
-			cage.StaticFacesAddCached(otherEnt.(*volumes.Face))
-			return false
-		})
-		return false
-	})
-	cage.StaticFacesEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
-}
-
-// ClampStaticCage projects any entity moved or pushed during the step strictly outside solid world faces.
-func (s *Volumes) ClampStaticCage(cage *collisions.Cage) {
-	solver := cage.GetSolver()
-	const maxPasses = 3
-
-	for pass := 0; pass < maxPasses; pass++ {
-		moved := false
-		origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, lAABB := cage.StaticFacesBeginClamp()
-
-		if !cage.StaticFacesHasCache(lAABB) {
-			s.populateStaticFaceCache(cage, lAABB)
-		}
-		if solver.ClampCachedStaticFaces(lAABB) {
-			moved = true
-		}
-		if solver.StaticFaceFlushClamp(lAABB) {
-			moved = true
-		}
-		cage.StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
-		if !moved {
-			break
-		}
-	}
-	cage.StaticFacesCommitClamp()
-}
-
 // QueryFrustum performs a spatial query using a frustum, invoking the callback for each intersected object in the tree.
 func (s *Volumes) QueryFrustum(frustum *aabb.Frustum, callback func(object aabb.IObject) bool) {
 	s.tree.QueryFrustum(frustum, callback)

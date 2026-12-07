@@ -132,9 +132,9 @@ func buildJointedPileBenchScene(forceParallel bool, coordCap int) (*Coordinator,
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
 		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-		solver.ClampCachedStaticFaces(lAABB)
-		solver.StaticFaceFlushClamp(lAABB)
-		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		solver.StaticFaceClampCached(lAABB)
+		solver.StaticFaceClampFlush(lAABB)
+		cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.StaticFacesCommitClamp()
 	}
 

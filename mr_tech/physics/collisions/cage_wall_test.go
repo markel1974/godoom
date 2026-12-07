@@ -190,8 +190,8 @@ func TestKeepUprightFlatWallDiagonalSeamNoSnag(t *testing.T) {
 	origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, lAABB := cageClamp.StaticFacesBeginClamp()
 	objClamp.solver.StaticFaceClamp(lAABB, t1)
 	objClamp.solver.StaticFaceClamp(lAABB, t2)
-	objClamp.solver.StaticFaceFlushClamp(lAABB)
-	cageClamp.StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
+	objClamp.solver.StaticFaceClampFlush(lAABB)
+	cageClamp.StaticFacesClampEnd(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
 	cx, cy, _ := objClamp.ent.GetCenter()
 	if math.Abs(cx-115.0) > 1e-9 || math.Abs(cy-180.0) > 0.01 {
 		t.Fatalf("expected static clamp to push purely along -Y near (115, 180), got (%v, %v)", cx, cy)
@@ -294,11 +294,11 @@ func TestSingleSidedBackfacingWallIgnoredAtConcaveCorner(t *testing.T) {
 	seam2.singleSided = true
 	objSeam.ent.AddTo(3154.435-3159.966, 3251.452-3171.839, 0.0)
 	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, box := cageSeam.StaticFacesBeginClamp()
-	if objSeam.solver.StaticFaceClamp(box, seam1) || objSeam.solver.StaticFaceClamp(box, seam2) || objSeam.solver.StaticFaceFlushClamp(box) {
+	if objSeam.solver.StaticFaceClamp(box, seam1) || objSeam.solver.StaticFaceClamp(box, seam2) || objSeam.solver.StaticFaceClampFlush(box) {
 		px, py, _ := objSeam.ent.GetCenter()
 		t.Fatalf("expected exiting backfacing concave facet not to pull inward, got (%.3f,%.3f)", px, py)
 	}
-	cageSeam.StaticFacesEndClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
+	cageSeam.StaticFacesClampEnd(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
 }
 
 func TestEvaluateStaticFaceAllocs(t *testing.T) {
@@ -514,8 +514,8 @@ func TestKeepUprightHighSpeedSweptWallsAndZeroAllocs(t *testing.T) {
 	oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ, lAABB := cageUp.StaticFacesBeginClamp()
 	objUp.solver.StaticFaceClamp(lAABB, wall1)
 	objUp.solver.StaticFaceClamp(lAABB, wall2)
-	objUp.solver.StaticFaceFlushClamp(lAABB)
-	cageUp.StaticFacesEndClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
+	objUp.solver.StaticFaceClampFlush(lAABB)
+	cageUp.StaticFacesClampEnd(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
 	if px, _, _ := objUp.ent.GetCenter(); px > 80.5 {
 		t.Fatalf("expected static clamp to stop upward launch at x<=80.5, got x=%v", px)
 	}
@@ -528,8 +528,8 @@ func TestKeepUprightHighSpeedSweptWallsAndZeroAllocs(t *testing.T) {
 		cageLintel.Commit(nil)
 		ocx, ocy, ocz, odx, ody, odz, otx, oty, otz, box := cageUp.StaticFacesBeginClamp()
 		objUp.solver.StaticFaceClamp(box, wall1)
-		objUp.solver.StaticFaceFlushClamp(box)
-		cageUp.StaticFacesEndClamp(ocx, ocy, ocz, odx, ody, odz, otx, oty, otz)
+		objUp.solver.StaticFaceClampFlush(box)
+		cageUp.StaticFacesClampEnd(ocx, ocy, ocz, odx, ody, odz, otx, oty, otz)
 	})
 	if allocs > 0 {
 		t.Fatalf("expected 0 heap allocations in swept wall Commit/ClampStaticFace hot paths, got %v", allocs)
@@ -551,8 +551,8 @@ func TestKeepUprightPressedCornerGrazingClamps(t *testing.T) {
 	oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2, box58 := cage58.StaticFacesBeginClamp()
 	m1 := obj58.solver.StaticFaceClamp(box58, f2a)
 	m2 := obj58.solver.StaticFaceClamp(box58, f2b)
-	mf := obj58.solver.StaticFaceFlushClamp(box58)
-	cage58.StaticFacesEndClamp(oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2)
+	mf := obj58.solver.StaticFaceClampFlush(box58)
+	cage58.StaticFacesClampEnd(oCX2, oCY2, oCZ2, oDX2, oDY2, oDZ2, oTX2, oTY2, oTZ2)
 	if !m1 && !m2 && !mf {
 		t.Fatalf("expected pressed-corner crossing across (3161.29,3178.34) to clamp")
 	}
@@ -706,7 +706,7 @@ func TestKeepUprightDynamicColliderSwitching(t *testing.T) {
 	if clx, cly, clz := cage.GetRad(); clx <= 28.0 || cly <= 28.0 || math.Abs(clz-30.0) > 1e-6 {
 		t.Fatalf("mid-tick disable: expected StaticFacesBeginClamp to refresh rotated OBB half-extents (~28.28,~28.28,30), got (%v,%v,%v)", clx, cly, clz)
 	}
-	cage.StaticFacesEndClamp(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
+	cage.StaticFacesClampEnd(oCX, oCY, oCZ, oDX, oDY, oDZ, oTX, oTY, oTZ)
 	cage.StaticFacesCommitClamp()
 
 	// Next tick with KeepUpright=false: uses rotated OBB extents and multi-point OBBManifold.

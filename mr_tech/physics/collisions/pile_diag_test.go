@@ -115,9 +115,9 @@ func runPileSimulation(t *testing.T, fps uint64, nBoxes int, cols int, wallHalf 
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
 		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-		solver.ClampCachedStaticFaces(lAABB)
-		solver.StaticFaceFlushClamp(lAABB)
-		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		solver.StaticFaceClampCached(lAABB)
+		solver.StaticFaceClampFlush(lAABB)
+		cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.StaticFacesCommitClamp()
 	}
 
@@ -289,9 +289,9 @@ func TestDynamicSixDoFPileSleepIslandParallelEquivalence(t *testing.T) {
 		clampFn := func(cage *Cage) {
 			solver := cage.GetSolver()
 			ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-			solver.ClampCachedStaticFaces(lAABB)
-			solver.StaticFaceFlushClamp(lAABB)
-			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+			solver.StaticFaceClampCached(lAABB)
+			solver.StaticFaceClampFlush(lAABB)
+			cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			cage.StaticFacesCommitClamp()
 		}
 
@@ -485,9 +485,9 @@ func TestDynamicJointedPileIslandParallelEquivalence(t *testing.T) {
 		clampFn := func(cage *Cage) {
 			solver := cage.GetSolver()
 			ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-			solver.ClampCachedStaticFaces(lAABB)
-			solver.StaticFaceFlushClamp(lAABB)
-			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+			solver.StaticFaceClampCached(lAABB)
+			solver.StaticFaceClampFlush(lAABB)
+			cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			cage.StaticFacesCommitClamp()
 		}
 

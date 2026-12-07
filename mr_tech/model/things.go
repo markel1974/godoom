@@ -638,20 +638,6 @@ func (th *Things) ClearConfig() {
 	th.cfg = nil
 }
 
-// populateStaticFaceCache queries solid world faces overlapping a temporarily padded clamp AABB into cage's static cache.
-func (th *Things) populateStaticFaceCache(cage *collisions.Cage, lAABB *aabb.AABB) {
-	oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ := cage.StaticFacesBeginPaddedQuery(lAABB)
-	th.volumes.tree.QueryOverlaps(cage, func(object aabb.IObject) bool {
-		vol := object.(*volumes.Volume)
-		vol.QueryOverlaps(cage, func(otherEnt aabb.IObject) bool {
-			cage.StaticFacesAddCached(otherEnt.(*volumes.Face))
-			return false
-		})
-		return false
-	})
-	cage.StaticFacesEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
-}
-
 // doorCommit stages active doors that are cycling or within a small margin around the player's bounds.
 func (th *Things) doorCommit() {
 	if len(th.doors) == 0 {

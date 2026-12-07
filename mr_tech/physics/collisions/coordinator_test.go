@@ -47,8 +47,8 @@ func TestCoordinatorIslandSleepAndWakeCascade(t *testing.T) {
 		solver := cage.GetSolver()
 		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
 		solver.StaticFaceClamp(lAABB, floor)
-		solver.StaticFaceFlushClamp(lAABB)
-		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		solver.StaticFaceClampFlush(lAABB)
+		cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 	}
 
 	queryStacked := func(cage *Cage, wake WakeRunningFn) {
@@ -214,13 +214,13 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 				cage.StaticFacesAddCached(wall)
 				cage.StaticFacesEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
 			}
-			if solver.ClampCachedStaticFaces(lAABB) {
+			if solver.StaticFaceClampCached(lAABB) {
 				moved = true
 			}
-			if solver.StaticFaceFlushClamp(lAABB) {
+			if solver.StaticFaceClampFlush(lAABB) {
 				moved = true
 			}
-			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+			cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			if !moved {
 				break
 			}
@@ -267,13 +267,13 @@ func TestCoordinatorStaticFaceCacheReusesBroadphaseAndZeroAllocs(t *testing.T) {
 				cage.StaticFacesAddCached(wall)
 				cage.StaticFacesEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
 			}
-			if solver.ClampCachedStaticFaces(lAABB) {
+			if solver.StaticFaceClampCached(lAABB) {
 				moved = true
 			}
-			if solver.StaticFaceFlushClamp(lAABB) {
+			if solver.StaticFaceClampFlush(lAABB) {
 				moved = true
 			}
-			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+			cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			if !moved {
 				break
 			}
@@ -355,13 +355,13 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 		for pass := 0; pass < 3; pass++ {
 			moved := false
 			ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-			if solver.ClampCachedStaticFaces(lAABB) {
+			if solver.StaticFaceClampCached(lAABB) {
 				moved = true
 			}
-			if solver.StaticFaceFlushClamp(lAABB) {
+			if solver.StaticFaceClampFlush(lAABB) {
 				moved = true
 			}
-			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+			cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			if !moved {
 				break
 			}
@@ -525,9 +525,9 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 		convexClamp := func(cage *Cage) {
 			solver := cage.GetSolver()
 			ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-			solver.ClampCachedStaticFaces(lAABB)
-			solver.StaticFaceFlushClamp(lAABB)
-			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+			solver.StaticFaceClampCached(lAABB)
+			solver.StaticFaceClampFlush(lAABB)
+			cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			cage.StaticFacesCommitClamp()
 		}
 		for _, initX := range []float64{0.0, 0.2, 2.0} {
@@ -552,9 +552,9 @@ func TestPrecariousBalanceSettling(t *testing.T) {
 		cCorner := func(cage *Cage) {
 			solver := cage.GetSolver()
 			ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-			solver.ClampCachedStaticFaces(lAABB)
-			solver.StaticFaceFlushClamp(lAABB)
-			cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+			solver.StaticFaceClampCached(lAABB)
+			solver.StaticFaceClampFlush(lAABB)
+			cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			cage.StaticFacesCommitClamp()
 		}
 		solver, _ := makeSixDoFBox(-2.0, 15.0, 6, 6, 30, 0.2, 0, 0.35, 0, 0)

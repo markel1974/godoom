@@ -11,6 +11,15 @@ import (
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
+// clampStaticCageWrapper creates a ClampStaticFn that uses StaticClampFacade with the given volumes.
+// This wrapper allows tests to use the facade pattern without exposing the Cage to Volumes.
+func clampStaticCageWrapper(vols *Volumes) collisions.ClampStaticFn {
+	return func(cage *collisions.Cage) {
+		facade := NewStaticClampFacade(vols, cage)
+		facade.Clamp()
+	}
+}
+
 func runHighSpeedStep(t *testing.T, vols *Volumes, cx, cy, cz, w, h, d, vx, vy, vz float64, keepUpright bool, maxOverlaps int, steps int) (float64, float64, float64) {
 	t.Helper()
 	solver := collisions.NewSolver(true, 80.0, 0.0, 0.2, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), 490.0)
@@ -32,7 +41,7 @@ func runHighSpeedStep(t *testing.T, vols *Volumes, cx, cy, cz, w, h, d, vx, vy, 
 	queryContacts := func(cage *collisions.Cage, _ collisions.WakeRunningFn) {
 		vols.QueryCollisionCage(cage, maxOverlaps)
 	}
-	coord := collisions.NewCoordinator(10, 16, queryContacts, vols.ClampStaticCage)
+	coord := collisions.NewCoordinator(10, 16, queryContacts, clampStaticCageWrapper(vols))
 	for s := 0; s < steps; s++ {
 		coord.Reset()
 		coord.Stage(solver)
@@ -216,7 +225,7 @@ func TestHighSpeedWallTunneling(t *testing.T) {
 		queryContacts := func(cage *collisions.Cage, _ collisions.WakeRunningFn) {
 			volsFlat.QueryCollisionCage(cage, 512)
 		}
-		coord := collisions.NewCoordinator(10, 16, queryContacts, volsFlat.ClampStaticCage)
+		coord := collisions.NewCoordinator(10, 16, queryContacts, clampStaticCageWrapper(volsFlat))
 		for step := 0; step < 10; step++ {
 			cx, cy, cz := ent.GetCenter()
 			ent.AddForceAtPoint(500000.0, 120000.0, 0.0, cx, cy+12.0, cz+3.0)

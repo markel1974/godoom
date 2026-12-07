@@ -74,8 +74,8 @@ func TestKinematicStepUpSymmetryBothOrders(t *testing.T) {
 				solver := cage.GetSolver()
 				ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
 				solver.StaticFaceClamp(lAABB, floor)
-				solver.StaticFaceFlushClamp(lAABB)
-				cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+				solver.StaticFaceClampFlush(lAABB)
+				cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 			}
 
 			queryFn := func(cage *Cage, wake WakeRunningFn) {

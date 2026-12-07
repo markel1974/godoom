@@ -848,7 +848,7 @@ func (s *Cage) StaticFacesRestoreClampState(cx, cy, cz float64, hasFloor bool) {
 }
 
 // StaticFacesBeginClamp prepares a temporary swept broad-phase cage from the last valid clamped center to the current entity center,
-// returning saved frame center, displacement, and target values for restoration in StaticFacesEndClamp.
+// returning saved frame center, displacement, and target values for restoration in StaticFacesClampEnd.
 func (s *Cage) StaticFacesBeginClamp() (origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ float64, lAABB *aabb.AABB) {
 	origCX, origCY, origCZ = s.cX, s.cY, s.cZ
 	origDX, origDY, origDZ = s.dX, s.dY, s.dZ
@@ -873,8 +873,8 @@ func (s *Cage) StaticFacesBeginClamp() (origCX, origCY, origCZ, origDX, origDY, 
 	return origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ, s.ellipsoid.GetAABB()
 }
 
-// StaticFacesEndClamp restores the pre-clamp cage center, displacement, and target fields after post-push static clamping.
-func (s *Cage) StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ float64) {
+// StaticFacesClampEnd restores the pre-clamp cage center, displacement, and target fields after post-push static clamping.
+func (s *Cage) StaticFacesClampEnd(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ float64) {
 	s.cX, s.cY, s.cZ = origCX, origCY, origCZ
 	s.dX, s.dY, s.dZ = origDX, origDY, origDZ
 	s.passDX, s.passDY, s.passDZ = origDX, origDY, origDZ

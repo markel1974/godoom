@@ -160,7 +160,7 @@ func TestStaticVolumeLocationAndInelasticCallback(t *testing.T) {
 	queryContacts := func(cage *collisions.Cage, _ collisions.WakeRunningFn) {
 		vols.QueryCollisionCage(cage, 512)
 	}
-	coord := collisions.NewCoordinator(10, 8, queryContacts, vols.ClampStaticCage)
+	coord := collisions.NewCoordinator(10, 8, queryContacts, clampStaticCageWrapper(vols))
 	coord.Reset()
 	coord.Stage(solver)
 	coord.Step()

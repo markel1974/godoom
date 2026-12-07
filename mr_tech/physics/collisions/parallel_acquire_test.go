@@ -79,9 +79,9 @@ func buildDeterministicClusterFixtures(seedCount int) ([]*Solver, []IFace, []IFa
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
 		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-		solver.ClampCachedStaticFaces(lAABB)
-		solver.StaticFaceFlushClamp(lAABB)
-		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		solver.StaticFaceClampCached(lAABB)
+		solver.StaticFaceClampFlush(lAABB)
+		cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.StaticFacesCommitClamp()
 	}
 	return solvers, faces, staticFaces, queryFn, clampFn
@@ -253,9 +253,9 @@ func runPileSimulationWithMode(t *testing.T, fps uint64, nBoxes int, cols int, w
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
 		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-		solver.ClampCachedStaticFaces(lAABB)
-		solver.StaticFaceFlushClamp(lAABB)
-		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		solver.StaticFaceClampCached(lAABB)
+		solver.StaticFaceClampFlush(lAABB)
+		cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.StaticFacesCommitClamp()
 	}
 
@@ -400,9 +400,9 @@ func TestParallelAcquireMultiWaveWakeCascade(t *testing.T) {
 	clampFn := func(cage *Cage) {
 		solver := cage.GetSolver()
 		ox, oy, oz, odx, ody, odz, otx, oty, otz, lAABB := cage.StaticFacesBeginClamp()
-		solver.ClampCachedStaticFaces(lAABB)
-		solver.StaticFaceFlushClamp(lAABB)
-		cage.StaticFacesEndClamp(ox, oy, oz, odx, ody, odz, otx, oty, otz)
+		solver.StaticFaceClampCached(lAABB)
+		solver.StaticFaceClampFlush(lAABB)
+		cage.StaticFacesClampEnd(ox, oy, oz, odx, ody, odz, otx, oty, otz)
 		cage.StaticFacesCommitClamp()
 	}
 

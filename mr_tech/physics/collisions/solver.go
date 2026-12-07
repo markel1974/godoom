@@ -309,8 +309,8 @@ func (t *Solver) StaticFaceClamp(lAABB *aabb.AABB, rFace IFace) bool {
 	return t.resolveStaticContact(nx, ny, nz, pen)
 }
 
-// ClampCachedStaticFaces resolves static face clamping against all faces stored in t.cage's broadphase cache.
-func (t *Solver) ClampCachedStaticFaces(lAABB *aabb.AABB) bool {
+// StaticFaceClampCached resolves static face clamping against all faces stored in t.cage's broadphase cache.
+func (t *Solver) StaticFaceClampCached(lAABB *aabb.AABB) bool {
 	moved := false
 	cage := t.cage
 	n := cage.StaticFacesCachedLen()
@@ -326,8 +326,8 @@ func (t *Solver) ClampCachedStaticFaces(lAABB *aabb.AABB) bool {
 	return moved
 }
 
-// StaticFaceFlushClamp resolves deferred corner clamp contacts queued during static clamping.
-func (t *Solver) StaticFaceFlushClamp(lAABB *aabb.AABB) bool {
+// StaticFaceClampFlush resolves deferred corner clamp contacts queued during static clamping.
+func (t *Solver) StaticFaceClampFlush(lAABB *aabb.AABB) bool {
 	moved := false
 	cage := t.cage
 	n := cage.StaticFacesClampCornersLen()

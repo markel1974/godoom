@@ -175,7 +175,7 @@ func (r *Compiler2d) compile2d() ([]*sectors.Sector, []*sectors.SegmentUncovered
 					tri[1], tri[2] = tri[2], tri[1]
 				}
 
-				for k := 0; k < 3; k++ {
+				for k := range 3 {
 					p1 := tri[k]
 					p2 := tri[(k+1)%3]
 

@@ -11,7 +11,7 @@ func Triangulate3d(pts []XYZ) [][]XYZ {
 
 	// 1. Calculate polygon normal (Newell's Method)
 	var nx, ny, nz float64
-	for i := 0; i < pLen; i++ {
+	for i := range pLen {
 		curr := pts[i]
 		next := pts[(i+1)%pLen]
 		nx += (curr.Y - next.Y) * (curr.Z + next.Z)

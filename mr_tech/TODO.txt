@@ -1,0 +1,125 @@
+TODO UNICO — PROGETTO DOOM/OPEN-WORLD AAA (rif. Mafia III: guida arcade-sim, cover shooter, balistica, ragdoll, props distruttibili, streaming continuo)
+=======================================================================================================================================================
+
+LEGENDA: [x] completato · [~] in corso/parziale · [ ] da fare · (R) regressione/conformance · (P) prioritario
+
+
+────────────────────────────────────────────────────────────────────────────────
+1. TESTING & CONFORMANCE  [P]
+────────────────────────────────────────────────────────────────────────────────
+R.1  high_speed_tunnel_test.go — wedge concave: corpo ad alta velocità ((-3500,-1000,0), maxStep=18, 3 step)
+     perfora la parete inferiore del wedge (dist piano +2.479 → -36.374 in 3 step).
+     Il caso esiste identico dal commit originale a5706fcb; i commenti delle facce
+     dichiarano normali (-0.197,+0.980,0)/(+0.610,-0.792,0) ma i triangoli reali hanno
+     nz≈0 e normali XY calcolati (~-0.007,+0.034)/(+0.013,-0.017) → mismatch geometria/commenti.
+     Indagini aperte: trace step-by-step ok (/tmp/wedge_debug.go), bisect su
+     clampQueue/StaticFacesCommitClamp/NeedsStaticClamp e sull'ordering della prepare-phase.
+     Nota: stash/bisect non praticabile — i test già usano le nuove firme (NewFace 3-arg).
+R.2  Test rotti fuori da mr_tech/model (non compilano):
+     - mr_tech/generators/common/door_lift_test.go:70
+     - mr_tech/renderers/open_gl/builder/volume_cache_test.go:279
+     - mr_tech/renderers/open_gl/gpu/buffers/resident_mesh_test.go:172
+     - mr_tech/renderers/open_gl/shaders/lights_bench_test.go:166
+     - vet: "truncated-name" su builder
+R.3  Pre-esistenti, da triare: go build ./... errori glfw in mr_tech/renderers/open_gl/desktop;
+     fallimenti -race in TestDynamicSixDoFPileSleep e flashlight_shadow_test.go:81.
+R.4  Test articulated_dynamics (mr_tech/physics/articulated_dynamics): coperture mancanti.
+R.5  Mantenere: zero allocazioni per frame negli hot path engine; determinismo Gauss-Seidel per
+     isola (dt fisso identico a ogni substep, in ordine); test Engine.Compute() senza argomenti
+     che compilano; NON accoppiare SetFixedDt al flag render -fps (DefaultFixedDt = 1/60).
+
+
+────────────────────────────────────────────────────────────────────────────────
+2. FISICA — SCALA SI & VEICOLI  [P]
+────────────────────────────────────────────────────────────────────────────────
+V.1  Scala fisica SI: unificare worldUnitsPerMeter = 50.0; esportare un accessor
+    (units-per-meter) in rigid_body; unificare la convenzione di gravità.
+V.2  RaycastVehicle: estendere vehicle.RaycastFn oltre i volumi statici con query
+     multi-ray o spherecast/capsule per gestire marciapiedi/borduri (curbs).
+V.3  Integrazione RaycastVehicle in model/engine:
+     - cablaggio a Coordinator (car-vs-car, car-vs-world, car-vs-ragdoll)
+     - flusso enter/exit (salita/discesa dal veicolo) + telecamera da veicolo
+     - sync vista solo in engine: e.vi.Update(e.player) dentro Engine.stepOnce (mai nel render loop)
+     - nel ramo veicolo di afterApply: anche pr.SetOnGround(true)
+V.4  Scritture test per mr_tech/physics/articulated_dynamics.
+V.5  Fisica — note/regole stabilite (documentarsi nei test):
+     - "There Is No Static Geometry": NewVolumeFixed wrappa NewVolumeDynamic.
+     - Ragdoll "atRest": in Cinematic.Update azzerare vz (niente gravità) quando
+       !onGround && linSpdSq<0.25 && angSpdSq<0.16 && vz<-0.5 (già fatto; ha sistemato il sleep test).
+     - DampCalmRagdoll/DampCalmSettling usano hSpdSq (non vSq) per non far bloccare lo smorzamento
+       da vz "fantasma" accumulato per gravità.
+     - Joint break: stress=min(force/500000,1.6) floor 0.45; damage=stress*0.90; break a damage>=0.8
+       → forza ≥ ~444444. Impatto shotgun 450000 → rompe il giunto (test ok).
+     - Head-launch test: la forza agisce 1 step (Cinematic.Update azzera accel dopo consumo);
+       soglia test 18.0 (deltaX reale 18.885). NON toccare il codice di produzione per far
+       passare i test (precedente weapon tests): ammissibile tarare le soglie del test.
+
+
+────────────────────────────────────────────────────────────────────────────────
+3. MODEL / STREAMING / GEOMETRIA
+────────────────────────────────────────────────────────────────────────────────
+M.1  (Da mr_tech/model/TODO.txt) Tangenti in spazio UV OpenGL: computeTangent() in
+     model/volumes/face.go inverte v (convenzione GL). Calcolare tangenti in (u,v) standard
+     e gestire flip/segno nel backend open_gl.
+M.2  (Da mr_tech/model/TODO.txt) Bit-packing shader dentro Material: GetRenderParams() in
+     textures/material.go impacchetta envTint (e packed) in float32 per attributi vertex GLSL.
+     Nel modello/textures servono getter puri (EnvMap, EnvMapTint); il packing sta negli shaders.
+M.3  (Da mr_tech/model/TODO.txt) Lavoro CPU grafico sempre in Rebuild(): Faces.Rebuild() esegue
+     computeVertexNormalsAndTangents e computeGeomHash anche in scenari solo-fisica/server.
+     Servono piano/edge-collision/massa; separare i path.
+M.4  (Da mr_tech/model/TODO.txt) Accoppiamenti model→rendering preesistenti in ithing/vertices.go,
+     ecc.: mappare e ridurre gli accoppiamenti (vedi TODO/model originale per la lista completa).
+M.5  AABB: *volumes.Volume implementa aabb.IObject (GetAABB); wrapper aabbObject in
+     model/volumes.go per *aabb.AABB grezzi. IFace.GetParent() any + priorità volume nei
+     callback inelastici (solver.go StageApply) e nei clamp statici (static_face_contact.go Commit).
+M.6  AABB tree: rimozione ribilanciamento AVL dopo stack-overflow; affidarsi al rotateSAH esistente.
+M.7  Doom WAD: usa triangolazione 2D, NON Triangulate3d/Compiler3d.
+
+
+────────────────────────────────────────────────────────────────────────────────
+4. RENDERER — OPENGL (da mr_tech/renderers/open_gl/TODO.txt)
+────────────────────────────────────────────────────────────────────────────────
+G.1  [P] Eviction cache GPU + pool Query:
+     - BuilderVolume.volMeshes/thingMeshes tracciano LastSeenFrame ma non eseguiscono mai
+       sweep/Dispose() delle mesh non più usate (streamChunks invece sì).
+     - OcclusionHW alloca states/queryIDs monotonicamente senza eviction/riciclo (pool esaurito →
+       GetState nil) e fa BeginQuery+DrawArrays+EndQuery per singola AABB.
+     - Da fare: sweep periodico con Dispose() su mesh/stati stale, riciclo ID query, batching occlusion.
+G.2  Rimozione residui pipeline deferred: Handler (shaders/handler.go) e RenderOpenGL (render.go)
+     mantengono riferimenti legacy (geometry, blur, deferred, shadowLight non attivi;
+     flashlight/SetShadowsEnabled). SSAA riattivato e integrato nel forward via RenderDepth su
+     Z-Prepass. Rimuovere i pass deferred non più usati.
+G.3  Stato già implementato (referenza): separation gpu/{buffers,draws,vramtex,queries}; static atlas
+     + MultiDrawElements; GPU instancing rigid props/things; Z-prepass+Early-Z; clustered forward
+     lighting 16x9x16; master shadow atlas 2048²; HDR+ACES+FXAA; PBR GGX + env cubemap; SSAO
+     half-res + blur cross-bilaterale; PCF Vogel; bloom 5 livelli Jimenez/Karis; per-light frustum
+     culling + static tile caching; UBO PerFrame/ShadowLights double-buffered; vertex dedup EBO +
+     layout 64B static/96B streaming.
+
+
+────────────────────────────────────────────────────────────────────────────────
+5. IGIENE RITORPO / GIT
+────────────────────────────────────────────────────────────────────────────────
+H.1  [P] Commit di tutte le modifiche non committate: mr_tech/engine/, physics/collisions/
+     (cage.go, solver.go, static_face_contact.go, joint_constraint*, mock test), rigid_body/cinematic.go,
+     model/ test + streaming/, things/player.go, things/weapon_test.go, vertices/, volumes/,
+     volumes.go, vertices_sprite/sprite.go, physics/TODO.txt.
+H.2  NON toccare go.mod. Non sovrascrivere modifiche di provenienza ignota in
+     mr_tech/geometry/3d.go e mr_tech/model/compilers/compiler_2d.go; lasciare stare gli zip
+     untracked (pixels2.zip, portal.zip, software.zip).
+H.3  README: aggiunte in INGLESE (la conversazione resta in italiano).
+H.4  Pulire scratch /tmp: debug_head.go, check_atrest.go, trace_head.go, check_break.go,
+     test_continuous_force.go, test_head_motion.go, check_damping.go, wedge_debug*.go,
+     wedge_analysis.go, normal_check*.go, top_wall_check.go.
+
+
+────────────────────────────────────────────────────────────────────────────────
+ORDINE CONSIGLIATO
+────────────────────────────────────────────────────────────────────────────────
+ 1. H.1  commit snapshot (proteggere il lavoro corrente)
+ 2. R.1  wedge tunneling (unica regressione fisica vera)
+ 3. R.2/R.3 test fuori model + triage race/glfw
+ 4. V.1→V.4 scala SI e veicoli (V.1 prima, base di tutto)
+ 5. M.1–M.4 rifiniture model/textures
+ 6. G.1/G.2 renderer
+ 7. R.4/R.5 test di chiusura + H.3/H.4

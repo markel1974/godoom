@@ -1,7 +1,6 @@
 package q2
 
 import (
-	"fmt"
 	"math"
 	"strings"
 
@@ -279,8 +278,14 @@ func CreateConfigKey(classname string, pos geometry.XYZ, cModel *config.Model3DE
 
 // CreateConfigVehicle creates a driveable vehicle thing at the given position.
 func CreateConfigVehicle(classname string, pos geometry.XYZ, cModel *config.Model3DEntry) *config.Thing {
-	fmt.Printf("DEBUG: Creating vehicle for classname=%s at pos=%v\n", classname, pos)
-	thingCfg := common.NewVehicle(classname, pos, 0.0, 1500.0)
+	// Spawn chassis so wheels touch the ground: mount point at pos.z + wheelRadius
+	// chassis.z + downDist = pos.z + wheelRadius  =>  chassis.z = pos.z + wheelRadius - downDist
+	// Use same wheel radius as configured in VehicleSpec (2.5 for medikit-sized vehicles)
+	const wheelRadius = 2.5
+	const downDist = 4.0
+	chassisPos := geometry.XYZ{X: pos.X, Y: pos.Y, Z: pos.Z + wheelRadius - downDist}
+	thingCfg := common.NewVehicle(classname, chassisPos, 0.0, 1500.0)
+	thingCfg.GForce = GForce
 	thingCfg.Element3D = cModel
 	return thingCfg.Thing
 }

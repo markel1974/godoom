@@ -8,7 +8,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/ithing"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
-	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 	"github.com/markel1974/godoom/mr_tech/physics/vehicle"
 )
@@ -35,8 +34,8 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	chassis := veh.GetEntity()
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
 
-	// Setup default wheels with standard sedan dimensions.
-	veh.raycastVehicle.SetupDefault(0.9, 2.1, 2.1, 0.8)
+	// Setup default wheels with dimensions scaled to match medikit (~23x23x12 units).
+	veh.raycastVehicle.SetupDefault(6.0, 8.0, 8.0, 4.0)
 
 	// Configure solver for vehicle physics.
 	veh.GetSolver().SetIgnoreStatic(false)
@@ -130,36 +129,19 @@ func (v *Vehicle) Compute(dt float64) {
 }
 
 // raycastFn implements the raycast callback for the RaycastVehicle using volumes.
+// It uses QueryRaySolid which performs proper triangle-level intersection
+// and respects the maxDistance parameter.
 func (v *Vehicle) raycastFn(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool) {
-	// Use the volumes handler to perform raycast against static geometry.
 	vols := v.things.GetVolumes()
 	if vols == nil {
 		return 0, 0, 1, 0, false
 	}
 
-	closest := maxDist + 1.0
-	var hitNx, hitNy, hitNz float64
-	var hasHit bool
-
-	vols.QueryRay(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist, func(object aabb.IObject, d float64) (float64, bool) {
-		// Try to extract normal from the hit object if it's a face.
-		if face, ok := object.(*volumes.Face); ok && face != nil && face.IsSolid() {
-			fnx, fny, fnz := face.GetNormal()
-			hitNx, hitNy, hitNz = fnx, fny, fnz
-			hasHit = true
-			return d, true
-		}
-		// Otherwise, assume upward normal for non-face objects.
-		hitNx, hitNy, hitNz = 0, 1, 0
-		hasHit = true
-		return d, true
-	})
-
-	if hasHit {
-		return closest, hitNx, hitNy, hitNz, true
+	dist, nx, ny, nz, hit = vols.QueryRaySolid(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist)
+	if !hit {
+		return 0, 0, 1, 0, false
 	}
-
-	return 0, 0, 1, 0, false
+	return dist, nx, ny, nz, true
 }
 
 // afterVehicleApply is called after the physics solver applies forces to the vehicle.
@@ -179,6 +161,7 @@ func (v *Vehicle) afterVehicleApply() {
 // SetThrottle sets the accelerator pedal input in range [0..1].
 func (v *Vehicle) SetThrottle(throttle float64) {
 	if v.raycastVehicle != nil {
+		fmt.Println("Set Throttle", throttle)
 		v.raycastVehicle.SetThrottle(throttle)
 	}
 }
@@ -186,6 +169,7 @@ func (v *Vehicle) SetThrottle(throttle float64) {
 // SetBrake sets the service brake pedal input in range [0..1].
 func (v *Vehicle) SetBrake(brake float64) {
 	if v.raycastVehicle != nil {
+		fmt.Println("Set Brake", brake)
 		v.raycastVehicle.SetBrake(brake)
 	}
 }
@@ -207,12 +191,11 @@ func (v *Vehicle) SetHandbrake(engaged bool) {
 // GetSpeed returns the vehicle's current speed in world units per second.
 func (v *Vehicle) GetSpeed() float64 {
 	ent := v.GetEntity()
-	if ent == nil {
-		return 0
-	}
 
 	vx, vy, vz := ent.GetVelocity()
 	speed := math.Sqrt(vx*vx + vy*vy + vz*vz)
+
+	fmt.Println("GetSpeed", speed)
 	return speed
 }
 

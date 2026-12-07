@@ -18,6 +18,8 @@ import (
 type IVolumesHandler interface {
 	QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float64, callback func(object aabb.IObject, distance float64) (float64, bool))
 
+	QueryRaySolid(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (float64, float64, float64, float64, bool)
+
 	Deform(impact, impulse geometry.XYZ, radius float64) bool
 }
 

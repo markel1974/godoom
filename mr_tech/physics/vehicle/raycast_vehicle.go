@@ -83,16 +83,18 @@ func (v *RaycastVehicle) AddWheel(hx, hy, hz float64, radius, restLength, maxTra
 
 // SetupDefault configures a default four-wheel rear-drive sedan layout using the given wheel placement offsets.
 func (v *RaycastVehicle) SetupDefault(halfWidth, frontDist, rearDist, downDist float64) {
-	//configures a classic 1930s heavy 4-door sedan chassis.
-	//width ~1.8m, length ~4.2m, height ~1.6m, mass ~1500 kg.
+	// Configures a classic 1930s heavy 4-door sedan chassis.
+	// Width ~1.8m, length ~4.2m, height ~1.6m, mass ~1500 kg.
+	// NOTE: For Quake 2 medikit vehicles, these dimensions are scaled to match
+	// the medikit model size (~23x23x12 units).
 	const (
-		radius      = 0.38   // 38 cm wheels
-		restLen     = 0.35   // 35 cm suspension travel
-		maxTravel   = 0.22   // 22 cm bump travel
-		stiffness   = 32000. // 32 kN/m
+		radius      = 2.5    // Wheels (scaled for medikit size)
+		restLen     = 2.0    // Suspension rest length
+		maxTravel   = 1.0    // Suspension travel
+		stiffness   = 32000. // Spring stiffness
 		dampComp    = 2800.  // Bump damping
 		dampReb     = 4200.  // Rebound damping
-		grip        = 1.15   // Dry asphalt tire friction
+		grip        = 1.15   // Tire friction
 		cornerStiff = 16.0   // Cornering stiffness
 	)
 	// Front-Left (0), Front-Right (1)

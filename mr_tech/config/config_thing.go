@@ -133,9 +133,9 @@ func NewConfigButton(id string, pos geometry.XYZ, angle float64, mass, speed flo
 func NewConfigVehicle(id string, pos geometry.XYZ, angle float64, mass float64) *Thing {
 	th := NewConfigThing(id, pos, angle, ThingVehicleDef, mass, 0.4, 0.6, 0.0)
 	th.Vehicle = &VehicleSpec{
-		WheelRadius:     0.35,
-		WheelWidth:      0.2,
-		SuspensionRest:  0.3,
+		WheelRadius:     2.5,   // Scale to match medikit size (~23 units wide)
+		WheelWidth:      1.5,
+		SuspensionRest:  2.0,
 		SuspensionStiff: 15000.0,
 		MaxEngineForce:  3000.0,
 		MaxSteerAngle:   0.6,

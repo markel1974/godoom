@@ -1,7 +1,6 @@
 package open_gl
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/geometry"
@@ -21,7 +20,6 @@ func (w *aabbWrapper) GetAABB() *aabb.AABB {
 
 // RenderEnterVehicle handles the V key press to enter the nearest vehicle.
 func (w *RenderOpenGL) RenderEnterVehicle() {
-	fmt.Println("DEBUG: RenderEnterVehicle called")
 	en := w.engine
 	// Get player position.
 	player := en.GetPlayer()
@@ -37,11 +35,9 @@ func (w *RenderOpenGL) RenderEnterVehicle() {
 	var nearestDist = math.MaxFloat64
 	// Query for overlapping things.
 	th := en.GetThings()
-	foundVehicles := 0
 	th.QueryOverlaps(searchBoxWrapper, func(object aabb.IObject) bool {
 		// Check if this object is a vehicle.
 		if veh, ok := object.(*things.Vehicle); ok {
-			foundVehicles++
 			if veh == nil || !veh.IsActive() {
 				return false
 			}
@@ -55,10 +51,6 @@ func (w *RenderOpenGL) RenderEnterVehicle() {
 		}
 		return false
 	})
-
-	if foundVehicles > 0 {
-		fmt.Printf("DEBUG: found %d vehicles in search box\n", foundVehicles)
-	}
 
 	if nearestVehicle != nil {
 		// Enter the vehicle (pass player as driver).

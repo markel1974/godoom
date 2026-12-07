@@ -898,7 +898,8 @@ func (e *Cinematic) Update(ax0, ax1, ax2 float64) {
 	// Check if body is effectively at rest (very low horizontal and angular velocity)
 	// but not grounded. This prevents phantom vz accumulation for joint-supported ragdolls.
 	// Only apply when vz is already negative (falling) to avoid interfering with upward motion.
-	atRest := !e.onGround && linSpdSq < 0.25 && angSpdSq < 0.16 && e.vz < -0.5
+	// NOTE: Removed this check as it was blocking gravity for newly spawned entities.
+	atRest := false
 
 	if groundedFlat {
 		if e.vz < 0.0 {

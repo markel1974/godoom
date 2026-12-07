@@ -163,9 +163,6 @@ func (s *Entry) evalPenetrable(depth int) bool {
 	if s.rCage == nil {
 		return s.iMode == ImpactStep
 	}
-	if depth >= maxPushDepth {
-		return true
-	}
 	rEnt := s.rCage.GetEntity()
 	if rEnt == nil {
 		return false
@@ -182,9 +179,6 @@ func (s *Entry) evalPenetrable(depth int) bool {
 	}
 
 	nextDepth := depth + 1
-	if nextDepth >= maxPushDepth {
-		return true
-	}
 	v := s.rCage.buckets[s.bucket]
 	if v == nil {
 		return true
@@ -193,7 +187,12 @@ func (s *Entry) evalPenetrable(depth int) bool {
 		return false
 	}
 	if v.dynamicCount == 0 {
+		// Terminal free child: chain ends here even at max depth.
 		return true
+	}
+	if nextDepth >= maxPushDepth {
+		// Conservative: unverified dynamic chain ahead, assume blocked.
+		return false
 	}
 	if ok, val := v.cache.Check(lId, nextDepth); ok {
 		return val

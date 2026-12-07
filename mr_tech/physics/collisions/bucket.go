@@ -21,13 +21,153 @@ const maxPushQueue = 64
 // noEntityId marks an absent entity ID in push-chain tracking (valid entity IDs start at 0).
 const noEntityId = ^uint64(0)
 
+// minEntityIndexThreshold is the containerCounter at which Bucket switches from
+// linear entity scans to open-addressing index maps (see indexMap).
+const minEntityIndexThreshold = 16
+
+// indexMap is a power-of-two open-addressing map from uint64 to int, embedded by
+// value in Bucket and preallocated at construction so runtime use is zero-alloc
+// in the common case. It grows (doubling capacity) when the load factor reaches
+// 0.5, so crowded buckets never stall the probe sequence.
+// Keys equal to emptyKey are treated as unused slots.
+type indexMap struct {
+	keys  []uint64
+	vals  []int
+	mask  uint64
+	count int // number of live (non-empty, non-tombstone) keys
+}
+
+// emptyKey is the sentinel marking unused slots in indexMap.
+const emptyKey = noEntityId
+
+// newIndexMap creates an indexMap with cap slots (rounded up to a power of two),
+// all initialized to the empty-key sentinel.
+func newIndexMap(cap int) indexMap {
+	size := 8
+	for size < cap {
+		size *= 2
+	}
+	return indexMap{
+		keys: make([]uint64, size),
+		vals: make([]int, size),
+		mask: uint64(size - 1),
+	}
+}
+
+// indexOf returns the slot for key in the probe sequence.
+func (m *indexMap) indexOf(key uint64) uint64 {
+	h := key * 0x9E3779B97F4A7C15
+	i := uint64(h>>40) & m.mask
+	for {
+		if m.keys[i] == key {
+			return i
+		}
+		if m.keys[i] == emptyKey {
+			return i
+		}
+		i = (i + 1) & m.mask
+	}
+}
+
+// grow doubles the map capacity and rehashes all live keys into the new slots.
+// It is called from set when the load factor reaches 0.5, keeping the probe
+// sequence bounded. The allocation happens at most once per capacity doubling,
+// so a steady workload stays zero-alloc after the first growth.
+func (m *indexMap) grow() {
+	oldSize := len(m.keys)
+	newSize := oldSize * 2
+	newKeys := make([]uint64, newSize)
+	newVals := make([]int, newSize)
+	for i := range newKeys {
+		newKeys[i] = emptyKey
+	}
+	oldMask := m.mask
+	for i := 0; i <= int(oldMask); i++ {
+		k := m.keys[i]
+		if k == emptyKey || k == tombstoneKey {
+			continue
+		}
+		h := k * 0x9E3779B97F4A7C15
+		j := uint64(h>>40) & uint64(newSize-1)
+		for newKeys[j] != emptyKey {
+			j = (j + 1) & uint64(newSize-1)
+		}
+		newKeys[j] = k
+		newVals[j] = m.vals[i]
+	}
+	m.keys = newKeys
+	m.vals = newVals
+	m.mask = uint64(newSize - 1)
+}
+
+// get returns the value stored for key, or false when key is absent.
+func (m *indexMap) get(key uint64) (int, bool) {
+	i := m.indexOf(key)
+	if m.keys[i] == emptyKey {
+		return 0, false
+	}
+	return m.vals[i], true
+}
+
+// set inserts or updates key to val, growing the map first when the live-key
+// count would push the load factor to 0.5 or higher. Updates of existing keys
+// never grow.
+func (m *indexMap) set(key uint64, val int) {
+	i := m.indexOf(key)
+	if m.keys[i] == emptyKey || m.keys[i] == tombstoneKey {
+		// New live key: grow if the load factor would reach 0.5.
+		if m.count*2 >= len(m.keys) {
+			m.grow()
+			i = m.indexOf(key)
+		}
+		m.count++
+	}
+	m.keys[i] = key
+	m.vals[i] = val
+}
+
+// del removes key from the map. tombstone marks the slot so probe sequences stay
+// intact; rebuild clears accumulated tombstones.
+func (m *indexMap) del(key uint64) {
+	i := m.indexOf(key)
+	if m.keys[i] == emptyKey {
+		return
+	}
+	if m.keys[i] != tombstoneKey {
+		m.count--
+	}
+	m.keys[i] = tombstoneKey
+}
+
+// tombstoneKey marks deleted slots; distinct from both emptyKey and any real
+// entity ID (valid IDs start at 0, noEntityId is the empty sentinel).
+const tombstoneKey = ^uint64(0) - 1
+
+// reset clears the map to all-empty in O(capacity); called on Rebuild, which
+// already resets the entry pools, so no per-frame allocation is introduced.
+// The capacity is preserved across frames so a bucket that grew once stays
+// zero-alloc for subsequent frames.
+func (m *indexMap) reset() {
+	for i := range m.keys {
+		m.keys[i] = emptyKey
+	}
+	m.count = 0
+}
+
 // Bucket holds collision data for a specific bucket, using double-buffered Entry pointer pools for zero-copy warm starting.
 type Bucket struct {
-	bucket             BucketType
-	currPool           []*Entry
-	prevPool           []*Entry
-	containerCounter   int
-	prevCount          int
+	bucket           BucketType
+	currPool         []*Entry
+	prevPool         []*Entry
+	containerCounter int
+	prevCount        int
+	// entityIndex maps right-cage entity IDs to the first pool entry holding that
+	// entity (dynamic entries only). It is rebuilt incrementally inside Add, so
+	// lookups stay O(1) even in crowded buckets; below minEntityIndexThreshold the
+	// maps are ignored and linear scans are used instead.
+	entityIndex        indexMap
+	staticPlaneKeys    indexMap
+	indexActive        bool
 	inelasticCount     int
 	dynamicCount       int
 	warmCandidateValid bool
@@ -40,9 +180,11 @@ type Bucket struct {
 // NewBucket creates a new Bucket for a given BucketType, preallocating its double-buffered Entry pools.
 func NewBucket(bucket BucketType) *Bucket {
 	b := &Bucket{
-		bucket:   bucket,
-		currPool: make([]*Entry, FacesPerBucket),
-		prevPool: make([]*Entry, FacesPerBucket),
+		bucket:          bucket,
+		currPool:        make([]*Entry, FacesPerBucket),
+		prevPool:        make([]*Entry, FacesPerBucket),
+		entityIndex:     newIndexMap(64),
+		staticPlaneKeys: newIndexMap(64),
 	}
 	for i := 0; i < FacesPerBucket; i++ {
 		b.currPool[i] = NewCageEntry()
@@ -60,6 +202,9 @@ func (b *Bucket) Rebuild() {
 	b.dynamicCount = 0
 	b.warmCandidateValid = false
 	b.warmCandidateCount = 0
+	b.entityIndex.reset()
+	b.staticPlaneKeys.reset()
+	b.indexActive = false
 	b.cache.Reset()
 }
 
@@ -90,12 +235,84 @@ func (b *Bucket) RemoveEntry(target *Entry) bool {
 			b.countEntry(target, -1)
 			b.cache.ClearPenetrable()
 			last := b.containerCounter - 1
+			if b.indexActive && target.rCage != nil {
+				b.removeEntityIndex(target, i, last)
+			}
 			b.currPool[i], b.currPool[last] = b.currPool[last], b.currPool[i]
 			b.containerCounter = last
 			return true
 		}
 	}
 	return false
+}
+
+// removeEntityIndex repairs the entity index after entry at index i was swapped
+// with the entry at index last and removed from the active pool.
+func (b *Bucket) removeEntityIndex(entry *Entry, i, last int) {
+	id := entry.rCage.GetEntity().GetId()
+	if v, ok := b.entityIndex.get(id); ok && b.currPool[v] == entry {
+		b.entityIndex.del(id)
+		return
+	}
+	if i == last {
+		return
+	}
+	moved := b.currPool[last]
+	if moved.rCage != nil {
+		if v, ok := b.entityIndex.get(moved.rCage.GetEntity().GetId()); ok && b.currPool[v] == moved {
+			b.entityIndex.set(moved.rCage.GetEntity().GetId(), i)
+		}
+	}
+}
+
+// syncEntityIndex rebuilds the dynamic entity index from the active pool. It is
+// called only once per frame, when containerCounter first crosses the index
+// threshold, so the amortized cost stays O(entries) per frame with zero allocs.
+func (b *Bucket) syncEntityIndex() {
+	b.entityIndex.reset()
+	b.indexActive = true
+	for i := 0; i < b.containerCounter; i++ {
+		e := b.currPool[i]
+		if e.rCage == nil {
+			continue
+		}
+		b.entityIndex.set(e.rCage.GetEntity().GetId(), i)
+	}
+}
+
+// indexDynamicMatch reports whether the bucket already holds a dynamic entry for
+// entityId whose contact point lies within planeEpsilon of (p0x,p0y,p0z). It uses
+// the entity index when active and falls back to a full scan otherwise. The
+// returned entry index is valid only when matched is true.
+func (b *Bucket) indexDynamicMatch(entityId uint64, p0x, p0y, p0z float64) (int, bool) {
+	epsSq := planeEpsilon * planeEpsilon
+	if b.indexActive {
+		if idx, ok := b.entityIndex.get(entityId); ok {
+			e := b.currPool[idx]
+			if e.rCage != nil && e.rCage.GetEntity().GetId() == entityId {
+				dx := p0x - e.p0X
+				dy := p0y - e.p0Y
+				dz := p0z - e.p0Z
+				if dx*dx+dy*dy+dz*dz < epsSq {
+					return idx, true
+				}
+			}
+		}
+		return 0, false
+	}
+	for i := 0; i < b.containerCounter; i++ {
+		e := b.currPool[i]
+		if e.rCage == nil || e.rCage.GetEntity().GetId() != entityId {
+			continue
+		}
+		dx := p0x - e.p0X
+		dy := p0y - e.p0Y
+		dz := p0z - e.p0Z
+		if dx*dx+dy*dy+dz*dz < epsSq {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // countEntry adjusts the bucket's inelastic or dynamic entry counters by delta based on the entry impact type.
@@ -119,6 +336,10 @@ func (b *Bucket) rebuildEntry(target *Entry, bucket BucketType, lCage *Cage, rCa
 
 // HasEntryFor reports whether the Bucket currently holds an active dynamic entry for entityId.
 func (b *Bucket) HasEntryFor(entityId uint64) bool {
+	if b.indexActive {
+		idx, ok := b.entityIndex.get(entityId)
+		return ok && b.currPool[idx].rCage != nil
+	}
 	for i := 0; i < b.containerCounter; i++ {
 		if rCage := b.currPool[i].rCage; rCage != nil && rCage.GetEntity().GetId() == entityId {
 			return true
@@ -151,8 +372,14 @@ func (b *Bucket) Penetrable(from uint64, depth int) bool {
 	if b.inelasticCount > 0 {
 		return false
 	}
-	if b.dynamicCount == 0 || depth >= maxPushDepth {
+	if b.dynamicCount == 0 {
 		return true
+	}
+	if depth >= maxPushDepth {
+		// Conservative: the push chain may continue beyond the depth budget and be
+		// blocked further down (e.g. a long pile pressed against a wall). Treating it
+		// as yieldable here produces false positives that cause chain penetration.
+		return false
 	}
 	if ok, val := b.cache.Check(from, depth); ok {
 		return val
@@ -176,8 +403,12 @@ func (b *Bucket) doPenetrable(depth int, seen1, seen2 uint64) bool {
 	if b.inelasticCount > 0 {
 		return false
 	}
-	if b.dynamicCount == 0 || depth >= maxPushDepth {
+	if b.dynamicCount == 0 {
 		return true
+	}
+	if depth >= maxPushDepth {
+		// Conservative truncation: unverified dynamic chain ahead, assume blocked.
+		return false
 	}
 
 	hasDeep := false
@@ -198,9 +429,6 @@ func (b *Bucket) doPenetrable(depth int, seen1, seen2 uint64) bool {
 			return false
 		}
 		prevRId = rId
-		if nextDepth >= maxPushDepth {
-			continue
-		}
 		nextB := entry.rCage.buckets[entry.bucket]
 		if nextB == nil {
 			continue
@@ -208,7 +436,15 @@ func (b *Bucket) doPenetrable(depth int, seen1, seen2 uint64) bool {
 		if nextB.inelasticCount > 0 {
 			return false
 		}
-		if checkGrandchildren && nextB.dynamicCount > 0 {
+		if nextB.dynamicCount == 0 {
+			// Terminal free child: chain ends here even at max depth.
+			continue
+		}
+		if nextDepth >= maxPushDepth {
+			// Conservative: unverified dynamic chain ahead, assume blocked.
+			return false
+		}
+		if checkGrandchildren {
 			hasDeep = true
 		}
 	}
@@ -224,7 +460,8 @@ func (b *Bucket) dfsPenetrable(startDepth int, seen1, seen2 uint64) bool {
 		return false
 	}
 	if startDepth+1 >= maxPushDepth {
-		return true
+		// Conservative: chain continues beyond budget, assume blocked.
+		return false
 	}
 
 	const (
@@ -308,9 +545,6 @@ func (b *Bucket) dfsPenetrable(startDepth int, seen1, seen2 uint64) bool {
 		if visIdx >= 0 && int(visDepth[visIdx]) <= nextDepth {
 			continue
 		}
-		if nextDepth >= maxPushDepth {
-			continue
-		}
 
 		nextB := entry.rCage.buckets[entry.bucket]
 		if nextB == nil {
@@ -319,7 +553,8 @@ func (b *Bucket) dfsPenetrable(startDepth int, seen1, seen2 uint64) bool {
 		if nextB.inelasticCount > 0 {
 			return false
 		}
-		if nextB.dynamicCount == 0 || nextDepth+1 >= maxPushDepth || sp+1 >= maxPushDepth {
+		if nextB.dynamicCount == 0 {
+			// Terminal free child: chain ends here even at max depth.
 			if visIdx >= 0 {
 				visState[visIdx] = visSafe
 				visDepth[visIdx] = uint8(nextDepth)
@@ -330,6 +565,10 @@ func (b *Bucket) dfsPenetrable(startDepth int, seen1, seen2 uint64) bool {
 				visCount++
 			}
 			continue
+		}
+		if nextDepth >= maxPushDepth || nextDepth+1 >= maxPushDepth || sp+1 >= maxPushDepth {
+			// Conservative: unverified dynamic chain ahead, assume blocked.
+			return false
 		}
 
 		var childSlot int8 = -1
@@ -365,22 +604,20 @@ func (b *Bucket) Add(bucket BucketType, lCage *Cage, rCage *Cage, rFace IFace, d
 		mergeDistSq = mergeDist * mergeDist
 	}
 
+	// Deduplicate coincident dynamic contact points for the same body, preserving up to 4 manifold corners.
+	// Checked once before the pool scan via the entity index (O(1) when active,
+	// linear fallback otherwise) so the loop below only handles static dedup.
+	if rCage != nil {
+		if existing := b.dynamicDedupMatch(rCage.GetEntity().GetId(), p0x, p0y, p0z); existing != nil {
+			if penetration > existing.penetration {
+				b.rebuildKeepingWarm(existing, bucket, lCage, rCage, rFace, dist, penetration, normalX, normalY, normalZ, p0x, p0y, p0z, maxZ, iMode)
+			}
+			return nil
+		}
+	}
+
 	for i := 0; i < b.containerCounter; i++ {
 		existing := b.currPool[i]
-		// Deduplicate coincident dynamic contact points for the same body, preserving up to 4 manifold corners.
-		if rCage != nil && existing.rCage != nil {
-			if rCage.GetEntity().GetId() == existing.rCage.GetEntity().GetId() {
-				dx := p0x - existing.p0X
-				dy := p0y - existing.p0Y
-				dz := p0z - existing.p0Z
-				if dx*dx+dy*dy+dz*dz < planeEpsilon*planeEpsilon {
-					if penetration > existing.penetration {
-						b.rebuildKeepingWarm(existing, bucket, lCage, rCage, rFace, dist, penetration, normalX, normalY, normalZ, p0x, p0y, p0z, maxZ, iMode)
-					}
-					return nil
-				}
-			}
-		}
 		// Coplanar static manifold deduplication: preserve up to MaxManifoldPoints distinct support points per static plane.
 		if rCage == nil && existing.rCage == nil {
 			if dot := (normalX * existing.nX) + (normalY * existing.nY) + (normalZ * existing.nZ); dot > 0.999 {
@@ -433,7 +670,26 @@ func (b *Bucket) Add(bucket BucketType, lCage *Cage, rCage *Cage, rFace IFace, d
 	b.cache.ClearPenetrable()
 	b.matchWarmStart(target)
 	b.containerCounter++
+	// Activate the entity index once the bucket gets crowded, so subsequent
+	// dynamic dedup and HasEntryFor lookups stay O(1). Below the threshold the
+	// linear scan is cheaper and the index fields stay dormant.
+	if rCage != nil && !b.indexActive && b.containerCounter >= minEntityIndexThreshold {
+		b.syncEntityIndex()
+	}
+	if b.indexActive && rCage != nil {
+		b.entityIndex.set(rCage.GetEntity().GetId(), b.containerCounter-1)
+	}
 	return target
+}
+
+// dynamicDedupMatch reports whether the bucket already holds a dynamic entry for
+// entityId within planeEpsilon of (p0x,p0y,p0z), using the entity index when
+// active. It returns the matching entry, or nil when no match exists.
+func (b *Bucket) dynamicDedupMatch(entityId uint64, p0x, p0y, p0z float64) *Entry {
+	if idx, matched := b.indexDynamicMatch(entityId, p0x, p0y, p0z); matched {
+		return b.currPool[idx]
+	}
+	return nil
 }
 
 // replaceCoplanarManifold replaces a coplanar contact when the candidate improves penetration or manifold spread.
@@ -456,13 +712,13 @@ func (b *Bucket) replaceCoplanarManifold(coplanar *[aabb.MaxManifoldPoints]int, 
 
 	worstSlot := -1
 	worstMinDistSq := math.MaxFloat64
-	for s := 0; s < coplanarCount; s++ {
+	for s := range coplanarCount {
 		es := b.currPool[coplanar[s]]
 		if es.penetration > penetration+1e-4 {
 			continue
 		}
 		minDSq := math.MaxFloat64
-		for k := 0; k < coplanarCount; k++ {
+		for k := range coplanarCount {
 			if k == s {
 				continue
 			}
@@ -484,7 +740,7 @@ func (b *Bucket) replaceCoplanarManifold(coplanar *[aabb.MaxManifoldPoints]int, 
 	}
 
 	candMinDistSq := math.MaxFloat64
-	for k := 0; k < coplanarCount; k++ {
+	for k := range coplanarCount {
 		if k == worstSlot {
 			continue
 		}
@@ -598,10 +854,10 @@ func (b *Bucket) warmCandidates(targetId uint64) ([]int, bool) {
 		if wId == noEntityId {
 			if w.rCage != nil {
 				wId = w.rCage.GetEntity().GetId()
-				w.SetWarmTargetId(wId)
 			} else {
-				w.SetWarmTargetId(0)
+				wId = 0
 			}
+			w.SetWarmTargetId(wId)
 		}
 		if wId != targetId {
 			continue

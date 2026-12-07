@@ -685,19 +685,20 @@ func (w *Window) doRun() {
 		w.playerMovesFn(impulse, up, down, left, right)
 
 		// Vehicle controls: map WASD/arrow keys to throttle/brake/steer.
+		// Use IsKeyDown for continuous state (not keysPressed which is one-shot).
 		var throttle, brake, steer float64
 		var handbrake bool
 
-		if up {
+		if w.input.IsKeyDown(KeyW) || w.input.IsKeyDown(KeyUp) {
 			throttle = 1.0
 		}
-		if down {
+		if w.input.IsKeyDown(KeyS) || w.input.IsKeyDown(KeyDown) {
 			brake = 1.0
 		}
-		if left {
+		if w.input.IsKeyDown(KeyA) || w.input.IsKeyDown(KeyLeft) {
 			steer = 1.0
 		}
-		if right {
+		if w.input.IsKeyDown(KeyD) || w.input.IsKeyDown(KeyRight) {
 			steer = -1.0
 		}
 		// Handbrake on Space.

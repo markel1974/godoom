@@ -42,9 +42,22 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	halfWidth := width * 0.4 // Wheels at 40% of the width
 	frontDist := depth * 0.3 // Front wheels at 30% of the depth
 	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
-	downDist := depth * 0.5  // Wheels at mid-depth
+	downDist := -2.0         // Wheels below center; gravity will settle vehicle on suspension
 
 	veh.raycastVehicle.SetupDefault(halfWidth, frontDist, rearDist, downDist)
+
+	// Spawn raycast: drop chassis so the wheel mount points touch the ground.
+	// The raycast starts from the thing's configured position (not chassis center, which is at origin).
+	const wheelRadius = 2.5
+	const maxDropDist = 500.0
+	cx, cy, cz := cfg.Position.X, cfg.Position.Y, cfg.Position.Z
+	hitDist, _, _, _, hit := things.GetVolumes().QueryRaySolid(cx, cy, cz, 0, 0, -1, maxDropDist)
+	fmt.Printf("VEHICLE SPAWN: id=%s pos=(%.2f,%.2f,%.2f) hit=%v hitDist=%.2f\n", cfg.Id, cx, cy, cz, hit, hitDist)
+	if hit {
+		targetZ := cz - hitDist + wheelRadius
+		fmt.Printf("VEHICLE SPAWN: dropping from Z=%.2f to Z=%.2f (drop=%.2f)\n", cz, targetZ, cz-targetZ)
+		chassis.BoundingBox.MoveCenterTo(cx, cy, targetZ)
+	}
 
 	// Configure solver for vehicle physics.
 	solver.SetIgnoreStatic(false)
@@ -95,10 +108,7 @@ func (v *Vehicle) Enter(driver ithing.IThing) bool {
 
 	// Disable driver's own physics when inside vehicle.
 	if ent, ok := driver.(interface{ GetEntity() *rigid_body.Entity }); ok {
-		ent := ent.GetEntity()
-		if ent != nil {
-			ent.SetKinematic(true)
-		}
+		ent.GetEntity().SetKinematic(true)
 	}
 
 	fmt.Printf("Vehicle %s: entered by %s\n", v.GetId(), driver.GetId())
@@ -117,10 +127,7 @@ func (v *Vehicle) Exit() bool {
 
 	// Re-enable driver's physics when exiting vehicle.
 	if ent, ok := driver.(interface{ GetEntity() *rigid_body.Entity }); ok {
-		ent := ent.GetEntity()
-		if ent != nil {
-			ent.SetKinematic(false)
-		}
+		ent.GetEntity().SetKinematic(false)
 	}
 
 	fmt.Printf("Vehicle %s: exited by %s\n", v.GetId(), driver.GetId())
@@ -135,6 +142,13 @@ func (v *Vehicle) Compute(dt float64) {
 
 	// Update RaycastVehicle physics (applies forces to chassis).
 	v.raycastVehicle.Update(dt)
+
+	// Debug print for suspension state (first few frames only).
+	if v.raycastVehicle.IncrementDebugFrame() <= 3 {
+		w := v.raycastVehicle.GetWheel(0)
+		fmt.Printf("DEBUG wheel[0]: hit=%v suspLen=%.2f restLen=%.2f suspForce=%.2f\n",
+			w.InContact, w.SuspensionLength, w.SuspensionRestLength, w.SuspensionForce)
+	}
 }
 
 // raycastFn implements the raycast callback for the RaycastVehicle using volumes.
@@ -142,10 +156,6 @@ func (v *Vehicle) Compute(dt float64) {
 // and respects the maxDistance parameter.
 func (v *Vehicle) raycastFn(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool) {
 	vols := v.things.GetVolumes()
-	if vols == nil {
-		return 0, 0, 1, 0, false
-	}
-
 	dist, nx, ny, nz, hit = vols.QueryRaySolid(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist)
 	if !hit {
 		return 0, 0, 1, 0, false
@@ -169,32 +179,22 @@ func (v *Vehicle) afterVehicleApply() {
 
 // SetThrottle sets the accelerator pedal input in range [0..1].
 func (v *Vehicle) SetThrottle(throttle float64) {
-	if v.raycastVehicle != nil {
-		fmt.Println("Set Throttle", throttle)
-		v.raycastVehicle.SetThrottle(throttle)
-	}
+	v.raycastVehicle.SetThrottle(throttle)
 }
 
 // SetBrake sets the service brake pedal input in range [0..1].
 func (v *Vehicle) SetBrake(brake float64) {
-	if v.raycastVehicle != nil {
-		fmt.Println("Set Brake", brake)
-		v.raycastVehicle.SetBrake(brake)
-	}
+	v.raycastVehicle.SetBrake(brake)
 }
 
 // SetSteer sets the steering wheel input in range [-1..+1] (negative = right, positive = left).
 func (v *Vehicle) SetSteer(steer float64) {
-	if v.raycastVehicle != nil {
-		v.raycastVehicle.SetSteer(steer)
-	}
+	v.raycastVehicle.SetSteer(steer)
 }
 
 // SetHandbrake engages or releases the emergency handbrake on rear wheels.
 func (v *Vehicle) SetHandbrake(engaged bool) {
-	if v.raycastVehicle != nil {
-		v.raycastVehicle.SetHandbrake(engaged)
-	}
+	v.raycastVehicle.SetHandbrake(engaged)
 }
 
 // GetSpeed returns the vehicle's current speed in world units per second.
@@ -202,10 +202,7 @@ func (v *Vehicle) GetSpeed() float64 {
 	ent := v.GetEntity()
 
 	vx, vy, vz := ent.GetVelocity()
-	speed := math.Sqrt(vx*vx + vy*vy + vz*vz)
-
-	fmt.Println("GetSpeed", speed)
-	return speed
+	return math.Sqrt(vx*vx + vy*vy + vz*vz)
 }
 
 // GetCenter returns the vehicle's center position.
@@ -375,16 +372,12 @@ func (v *Vehicle) IsSleeping() bool {
 
 // WakeUp wakes the Vehicle up from sleep.
 func (v *Vehicle) WakeUp() {
-	if v.GetEntity() != nil {
-		v.GetEntity().Cinematic.SetSleeping(false)
-	}
+	v.GetEntity().Cinematic.SetSleeping(false)
 }
 
 // EnterSleep puts the Vehicle to sleep.
 func (v *Vehicle) EnterSleep() {
-	if v.GetEntity() != nil {
-		v.GetEntity().Cinematic.SetSleeping(true)
-	}
+	v.GetEntity().Cinematic.SetSleeping(true)
 }
 
 // CanSleep reports whether the Vehicle is allowed to sleep.
@@ -399,15 +392,10 @@ func (v *Vehicle) UpdateSleepState() bool {
 
 // SetSolverIndex sets the index used by the solver for this Vehicle.
 func (v *Vehicle) SetSolverIndex(idx int) {
-	if v.GetSolver() != nil {
-		v.GetSolver().SetSolverIndex(idx)
-	}
+	v.GetSolver().SetSolverIndex(idx)
 }
 
 // GetSolverIndex returns the solver index for this Vehicle.
 func (v *Vehicle) GetSolverIndex() int {
-	if v.GetSolver() != nil {
-		return v.GetSolver().GetSolverIndex()
-	}
-	return -1
+	return v.GetSolver().GetSolverIndex()
 }

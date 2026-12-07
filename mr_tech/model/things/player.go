@@ -140,7 +140,9 @@ func (pr *Player) Jump(leapX float64, leapY float64, zFactor float64) bool {
 // FireHitscan performs a raycast to detect the first intersecting object within a specified direction and range.
 func (pr *Player) FireHitscan(id string, pos geometry.XYZ, force float64, dirX, dirY, dirZ float64) {
 	pr.Base.FireHitscan(pr, id, pos, force, dirX, dirY, dirZ)
-	pr.cfg.Object.SetState(config.EnemyStateAttack)
+	if pr.cfg.Object != nil {
+		pr.cfg.Object.SetState(config.EnemyStateAttack)
+	}
 }
 
 // LaunchObject spawns a bullet at the specified position, angle, and pitch using predefined physical parameters.
@@ -431,12 +433,16 @@ func (pr *Player) Fire(id string) bool {
 	if target, ok := pr.aimResolver(); ok {
 		dirX, dirY, dirZ := pr.aimDirTo(spawnPos, target)
 		pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
-		pr.cfg.Object.SetState(config.EnemyStateShoot)
+		if pr.cfg.Object != nil {
+			pr.cfg.Object.SetState(config.EnemyStateShoot)
+		}
 		return true
 	}
 	dirX, dirY, dirZ := pr.forwardAimDir()
 	pr.FireHitscan(id, spawnPos, pr.weapon.GetForce(), dirX, dirY, dirZ)
-	pr.cfg.Object.SetState(config.EnemyStateShoot)
+	if pr.cfg.Object != nil {
+		pr.cfg.Object.SetState(config.EnemyStateShoot)
+	}
 	return true
 }
 

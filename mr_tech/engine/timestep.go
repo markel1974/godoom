@@ -180,6 +180,8 @@ func (e *Engine) stepOnce(dt float64) {
 	e.volumes.UpdateStreaming(pX, pY, pZ)
 	// Dynamic Solver
 	e.things.Compute(pX, pY, pZ)
+
+	e.vi.Update(e.player)
 	// Update Textures
 	textures.Tick()
 }

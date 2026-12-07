@@ -258,9 +258,32 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	}
 }
 
+// UpdateFromVehicle updates the ViewMatrix from vehicle state for vehicle-follow camera mode.
+func (vi *ViewMatrix) UpdateFromVehicle(dt float64, vehicleCenter geometry.XYZ, vehicleYaw, vehiclePitch, vehicleRoll float64, speed float64, freeLookYaw, freeLookPitch float64, useFreeLook bool, raycaster IRaycaster) {
+	if vi.arm == nil {
+		return
+	}
+	vi.arm.UpdateFromVehicle(dt, vehicleCenter, vehicleYaw, vehiclePitch, vehicleRoll, speed, freeLookYaw, freeLookPitch, useFreeLook, raycaster)
+}
+
 // IsFirstPerson reports whether the first-person camera arm is currently active.
 func (vi *ViewMatrix) IsFirstPerson() bool {
 	return vi.arm == vi.firstPerson
+}
+
+// ToggleToFirstPerson switches to the first-person camera arm.
+func (vi *ViewMatrix) ToggleToFirstPerson() {
+	if vi.arm == vi.firstPerson {
+		return
+	}
+	// Find the index of first-person in arms array.
+	for i, arm := range vi.arms {
+		if arm == vi.firstPerson {
+			vi.armsIdx = i
+			vi.switchArm(vi.firstPerson)
+			return
+		}
+	}
 }
 
 // IsSniper reports whether the precision sniper camera arm is currently active.

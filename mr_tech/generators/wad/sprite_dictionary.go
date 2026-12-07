@@ -62,20 +62,20 @@ var _spriteDictionary = map[int]ThingDef{
 	8:    {Sprite: "BPAK", Radius: 20.0, Height: 16.0, Mass: 10.0, Kind: config.ThingBulletDef}, // Backpack
 
 	// --- CURE, ARMATURE E POWERUP ---
-	2011: {Sprite: "STIM", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},  // Stimpack
-	2012: {Sprite: "MEDI", Radius: 20.0, Height: 16.0, Mass: 3.0, Kind: config.ThingItemDef},  // Medikit
-	2014: {Sprite: "BON1", Radius: 20.0, Height: 16.0, Mass: 0.2, Kind: config.ThingItemDef},  // Health Bonus
-	2015: {Sprite: "BON2", Radius: 20.0, Height: 16.0, Mass: 0.2, Kind: config.ThingItemDef},  // Armor Bonus
-	2018: {Sprite: "ARM1", Radius: 20.0, Height: 16.0, Mass: 15.0, Kind: config.ThingItemDef}, // Green Armor
-	2019: {Sprite: "ARM2", Radius: 20.0, Height: 16.0, Mass: 25.0, Kind: config.ThingItemDef}, // Blue Armor
-	2013: {Sprite: "SOUL", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},  // Soulsphere
-	83:   {Sprite: "MEGA", Radius: 20.0, Height: 16.0, Mass: 2.0, Kind: config.ThingItemDef},  // Megasphere
-	2022: {Sprite: "PINV", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},  // Invulnerability
-	2023: {Sprite: "PSTR", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},  // Berserk
-	2024: {Sprite: "PINS", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},  // Partial Invisibility
-	2025: {Sprite: "SUIT", Radius: 20.0, Height: 16.0, Mass: 5.0, Kind: config.ThingItemDef},  // Radiation Suit
-	2026: {Sprite: "PMAP", Radius: 20.0, Height: 16.0, Mass: 0.5, Kind: config.ThingItemDef},  // Computer Map
-	2045: {Sprite: "PVIS", Radius: 20.0, Height: 16.0, Mass: 0.5, Kind: config.ThingItemDef},  // Light Amplification Visor
+	2011: {Sprite: "STIM", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},    // Stimpack
+	2012: {Sprite: "MEDI", Radius: 20.0, Height: 16.0, Mass: 3.0, Kind: config.ThingVehicleDef}, // Medikit (driveable vehicle!)
+	2014: {Sprite: "BON1", Radius: 20.0, Height: 16.0, Mass: 0.2, Kind: config.ThingItemDef},    // Health Bonus
+	2015: {Sprite: "BON2", Radius: 20.0, Height: 16.0, Mass: 0.2, Kind: config.ThingItemDef},    // Armor Bonus
+	2018: {Sprite: "ARM1", Radius: 20.0, Height: 16.0, Mass: 15.0, Kind: config.ThingItemDef},   // Green Armor
+	2019: {Sprite: "ARM2", Radius: 20.0, Height: 16.0, Mass: 25.0, Kind: config.ThingItemDef},   // Blue Armor
+	2013: {Sprite: "SOUL", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},    // Soulsphere
+	83:   {Sprite: "MEGA", Radius: 20.0, Height: 16.0, Mass: 2.0, Kind: config.ThingItemDef},    // Megasphere
+	2022: {Sprite: "PINV", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},    // Invulnerability
+	2023: {Sprite: "PSTR", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},    // Berserk
+	2024: {Sprite: "PINS", Radius: 20.0, Height: 16.0, Mass: 1.0, Kind: config.ThingItemDef},    // Partial Invisibility
+	2025: {Sprite: "SUIT", Radius: 20.0, Height: 16.0, Mass: 5.0, Kind: config.ThingItemDef},    // Radiation Suit
+	2026: {Sprite: "PMAP", Radius: 20.0, Height: 16.0, Mass: 0.5, Kind: config.ThingItemDef},    // Computer Map
+	2045: {Sprite: "PVIS", Radius: 20.0, Height: 16.0, Mass: 0.5, Kind: config.ThingItemDef},    // Light Amplification Visor
 
 	// --- CHIAVI ---
 	5:  {Sprite: "BKEY", Radius: 20.0, Height: 16.0, Mass: 0.1, Kind: config.ThingKeyDef}, // Blue Keycard

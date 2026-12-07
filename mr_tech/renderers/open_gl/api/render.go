@@ -36,4 +36,10 @@ type IRender interface {
 	RenderToggleArm()
 
 	RenderToggleSniper()
+
+	RenderEnterVehicle()
+
+	RenderExitVehicle()
+
+	RenderVehicleControls(throttle float64, brake float64, steer float64, handbrake bool)
 }

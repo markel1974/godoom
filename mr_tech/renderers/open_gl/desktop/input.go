@@ -96,6 +96,11 @@ func (wi *WindowInput) ConsumePressedButton(b Button) bool {
 	return ret
 }
 
+// IsKeyDown returns true if the button is currently held down.
+func (wi *WindowInput) IsKeyDown(b Button) bool {
+	return wi.pressedActive[b]
+}
+
 // Update advances transient input state, updates mouse movement, and clears accumulated scroll for the next update.
 func (wi *WindowInput) Update() {
 	if wi.mouse.X != wi.prevMouse.X || wi.mouse.Y != wi.prevMouse.Y {

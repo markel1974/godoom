@@ -27,16 +27,16 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 		Base: NewBase(things, cfg),
 	}
 
-	// Create RaycastVehicle with default chassis entity.
+	if err := veh.Prepare(veh, volume); err != nil {
+		panic(err)
+	}
+
+	// Create RaycastVehicle with default chassis entity (now that Prepare has created it).
 	chassis := veh.GetEntity()
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
 
 	// Setup default wheels with standard sedan dimensions.
 	veh.raycastVehicle.SetupDefault(0.9, 2.1, 2.1, 0.8)
-
-	if err := veh.Prepare(veh, volume); err != nil {
-		panic(err)
-	}
 
 	// Configure solver for vehicle physics.
 	veh.GetSolver().SetIgnoreStatic(false)
@@ -173,6 +173,34 @@ func (v *Vehicle) afterVehicleApply() {
 
 		// Update the RaycastVehicle's orientation.
 		v.raycastVehicle.SetOrientation(yaw, pitch, roll)
+	}
+}
+
+// SetThrottle sets the accelerator pedal input in range [0..1].
+func (v *Vehicle) SetThrottle(throttle float64) {
+	if v.raycastVehicle != nil {
+		v.raycastVehicle.SetThrottle(throttle)
+	}
+}
+
+// SetBrake sets the service brake pedal input in range [0..1].
+func (v *Vehicle) SetBrake(brake float64) {
+	if v.raycastVehicle != nil {
+		v.raycastVehicle.SetBrake(brake)
+	}
+}
+
+// SetSteer sets the steering wheel input in range [-1..+1] (negative = right, positive = left).
+func (v *Vehicle) SetSteer(steer float64) {
+	if v.raycastVehicle != nil {
+		v.raycastVehicle.SetSteer(steer)
+	}
+}
+
+// SetHandbrake engages or releases the emergency handbrake on rear wheels.
+func (v *Vehicle) SetHandbrake(engaged bool) {
+	if v.raycastVehicle != nil {
+		v.raycastVehicle.SetHandbrake(engaged)
 	}
 }
 

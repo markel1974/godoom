@@ -223,6 +223,10 @@ func CreateConfigThingFromCenteredModel(classname string, category string, pos g
 	}
 	switch category {
 	case "item", "ammo":
+		// Medikit is a driveable vehicle!
+		if classname == "item_health" {
+			return CreateConfigVehicle(classname, pos, cModel)
+		}
 		return CreateConfigItem(classname, pos, cModel, 0, 30, 0)
 	case "weapon":
 		return CreateConfigWeapon(classname, pos, cModel, 0, 30, 0)
@@ -264,6 +268,13 @@ func CreateConfigWeapon(classname string, pos geometry.XYZ, cModel *config.Model
 func CreateConfigKey(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass float64, keyId string) *config.Thing {
 	thingCfg := common.NewKey(classname, pos, angle, mass, keyId)
 	thingCfg.GForce = GForce
+	thingCfg.Element3D = cModel
+	return thingCfg.Thing
+}
+
+// CreateConfigVehicle creates a driveable vehicle thing at the given position.
+func CreateConfigVehicle(classname string, pos geometry.XYZ, cModel *config.Model3DEntry) *config.Thing {
+	thingCfg := common.NewVehicle(classname, pos, 0.0, 1500.0)
 	thingCfg.Element3D = cModel
 	return thingCfg.Thing
 }

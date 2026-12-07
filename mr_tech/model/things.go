@@ -321,6 +321,11 @@ func (th *Things) GetTextures() textures.ITextures {
 	return th.materials.GetTextures()
 }
 
+// GetVehicles returns all vehicles managed by this Things instance.
+func (th *Things) GetVehicles() []*things.Vehicle {
+	return th.vehicles
+}
+
 // QueryRay finds objects intersected by a ray up to maxDistance and invokes callback with each hit distance.
 // QueryRay uses the callback return values to update the search distance and decide whether to continue.
 func (th *Things) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float64, callback func(object aabb.IObject, distance float64) (float64, bool)) {

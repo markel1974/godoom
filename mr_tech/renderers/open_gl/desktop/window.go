@@ -68,6 +68,9 @@ type Window struct {
 	increaseFlashFactorFn    func()
 	toggleArmFn              func()
 	toggleSniperFn           func()
+	enterVehicleFn           func()
+	exitVehicleFn            func()
+	vehicleControlsFn        func(float64, float64, float64, bool)
 }
 
 // currWin holds a pointer to the currently active Window instance, ensuring only one context is active at a time.
@@ -112,6 +115,9 @@ func (w *Window) Setup(r api.IRender) error {
 	w.increaseFlashFactorFn = r.RenderIncreaseFlashFactor
 	w.toggleArmFn = r.RenderToggleArm
 	w.toggleSniperFn = r.RenderToggleSniper
+	w.enterVehicleFn = r.RenderEnterVehicle
+	w.exitVehicleFn = r.RenderExitVehicle
+	w.vehicleControlsFn = r.RenderVehicleControls
 	return nil
 }
 
@@ -672,10 +678,41 @@ func (w *Window) doRun() {
 				if present {
 					w.toggleBoundingBoxDebugFn()
 				}
+			case KeyV:
+				if present {
+					w.enterVehicleFn()
+				}
+			case KeyB:
+				if present {
+					w.exitVehicleFn()
+				}
 			}
 		}
 
 		w.playerMovesFn(impulse, up, down, left, right)
+
+		// Vehicle controls: map WASD/arrow keys to throttle/brake/steer.
+		var throttle, brake, steer float64
+		var handbrake bool
+
+		if up {
+			throttle = 1.0
+		}
+		if down {
+			brake = 1.0
+		}
+		if left {
+			steer = 1.0
+		}
+		if right {
+			steer = -1.0
+		}
+		// Handbrake on Space.
+		if w.input.IsKeyDown(KeySpace) {
+			handbrake = true
+		}
+
+		w.vehicleControlsFn(throttle, brake, steer, handbrake)
 
 		callStart := time.Now()
 		w.th.Call(func() {

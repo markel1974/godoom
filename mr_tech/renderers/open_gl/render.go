@@ -67,6 +67,13 @@ type RenderOpenGL struct {
 
 	gpuProfiler *queries.GpuProfiler
 	renderScale float64
+
+	// Vehicle control state.
+	inVehicle      bool
+	currentVehicle *things.Vehicle
+	freeLookYaw    float64
+	freeLookPitch  float64
+	useFreeLook    bool
 }
 
 // NewRender initializes a new OpenGL rendering instance with the given context and dimensions.
@@ -351,6 +358,21 @@ func (w *RenderOpenGL) RenderPlayerMouseMove(mouseX float64, mouseY float64) {
 	} else if mouseY < -offset {
 		mouseY = -offset
 	}
+
+	// If in vehicle, use freeLook instead of player movement.
+	if w.inVehicle {
+		w.freeLookYaw -= mouseX * 0.03
+		w.freeLookPitch += mouseY * 0.03
+		// Clamp pitch to reasonable range.
+		if w.freeLookPitch > 1.5 {
+			w.freeLookPitch = 1.5
+		} else if w.freeLookPitch < -1.5 {
+			w.freeLookPitch = -1.5
+		}
+		w.useFreeLook = true
+		return
+	}
+
 	sensScale := w.vi.GetSensitivityScale()
 	w.player.AddAngle(-mouseX * 0.03 * sensScale)
 	w.player.SetPitch(mouseY * sensScale)

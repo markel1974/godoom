@@ -88,7 +88,7 @@ func TestFaceOutwardWindingAndCreaseNormalsAndTangents(t *testing.T) {
 	}, mat)
 	fC.SetUV(0, 0, 1, 0, 1, 1)
 
-	faces := volumes.NewFaces(aabb.NewTree(4, 0.0), false)
+	faces := volumes.NewFaces(aabb.NewTree(4, 0.0), 8, false)
 	faces.Add(fA)
 	faces.Add(fB)
 	faces.Add(fC)
@@ -155,7 +155,7 @@ func TestResidentMeshAndFrameVerticesZeroAllocsSteadyState(t *testing.T) {
 		{X: 0, Y: 10, Z: 0},
 	}, animMat)
 	f.SetUV(0, 0, 1, 0, 0, 1)
-	faces := volumes.NewFaces(aabb.NewTree(2, 0.0), false)
+	faces := volumes.NewFaces(aabb.NewTree(2, 0.0), 4, false)
 	faces.Add(f)
 	faces.Rebuild()
 

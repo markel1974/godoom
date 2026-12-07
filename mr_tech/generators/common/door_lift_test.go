@@ -134,7 +134,7 @@ func TestDownwardLiftLowersWaitsRisesWithRiderAndReleases(t *testing.T) {
 		}
 		th.StagePrepare()
 		th.StageAdd(pl)
-		th.StageCommit() // Deliberately omit direct StageAdd(plat) to verify off-frustum staging.
+		th.StageAdd(plat) // Doors are ordinary IThings and are staged like any other thing.
 		cpx, cpy, cpz := pl.GetEntity().GetCenter()
 		th.Compute(cpx, cpy, cpz)
 
@@ -169,7 +169,7 @@ func TestDownwardLiftLowersWaitsRisesWithRiderAndReleases(t *testing.T) {
 	for tick := 0; tick < 35; tick++ {
 		th.StagePrepare()
 		th.StageAdd(pl)
-		th.StageCommit()
+		th.StageAdd(plat)
 		cpx, cpy, cpz := pl.GetEntity().GetCenter()
 		th.Compute(cpx, cpy, cpz)
 	}
@@ -178,7 +178,7 @@ func TestDownwardLiftLowersWaitsRisesWithRiderAndReleases(t *testing.T) {
 	for tick := 0; tick < 20; tick++ {
 		th.StagePrepare()
 		th.StageAdd(pl)
-		th.StageCommit()
+		th.StageAdd(plat)
 		cpx, cpy, cpz := pl.GetEntity().GetCenter()
 		th.Compute(cpx, cpy, cpz)
 		_, _, pz := plat.GetEntity().GetCenter()
@@ -220,7 +220,7 @@ func TestRisingPlatformStepUpSettlingAndStageCommit(t *testing.T) {
 		th.StagePrepare()
 		th.StageAdd(pl)
 		th.StageAdd(crateThing)
-		th.StageCommit()
+		th.StageAdd(plat) // Doors are ordinary IThings and are staged like any other thing.
 		cpx, cpy, cpz := pl.GetEntity().GetCenter()
 		th.Compute(cpx, cpy, cpz)
 

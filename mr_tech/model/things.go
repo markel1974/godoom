@@ -90,7 +90,6 @@ type Things struct {
 	maxOverlapsThings int
 	coordinator       *collisions.Coordinator
 	throwable         []*config.Thing
-	doors             map[*things.Door]struct{}
 }
 
 // NewThings creates and initializes a Things manager from thing configs, volumes, materials, and collision settings.
@@ -116,7 +115,6 @@ func NewThings(maxOverlaps int, solverIterations int, cfg []*config.Thing, vols 
 		materials:         materials,
 		event:             ithing.NewThingEvent(0, solverJitter),
 		statics:           make([]ithing.IThing, 0, 16),
-		doors:             make(map[*things.Door]struct{}),
 	}
 	e.coordinator = collisions.NewCoordinator(solverIterations, defaultLen, e.querySolverContacts, e.ClampStaticCage)
 	e.pendingLen.Store(0)
@@ -503,9 +501,9 @@ func (th *Things) stageOne(t2 ithing.IThing) {
 	}
 }
 
-// StageCommit stages active/open doors and any door overlapping the player even when outside the view frustum.
+// StageCommit is a no-op retained for API compatibility; doors are now staged through the normal path.
 func (th *Things) StageCommit() {
-	th.doorCommit()
+	// No-op: doors are ordinary IThings and no longer require special staging.
 }
 
 // applySafeStepUp applies a safe upward step to the cage's solver, clamped against static volumes.
@@ -609,9 +607,6 @@ func (th *Things) addThing(thing ithing.IThing) {
 	} else {
 		th.tree.InsertObject(thing)
 	}
-	if door, dOk := thing.(*things.Door); dOk {
-		th.doorAdd(door)
-	}
 	thing.StartLoop()
 }
 
@@ -624,9 +619,6 @@ func (th *Things) removeThing(thing ithing.IThing) {
 	if _, ok := th.entities[id]; !ok {
 		return
 	}
-	if door, dOk := thing.(*things.Door); dOk {
-		th.doorRemove(door)
-	}
 	if thing.PartLen() == 0 {
 		th.tree.RemoveObject(thing)
 	}
@@ -636,45 +628,6 @@ func (th *Things) removeThing(thing ithing.IThing) {
 // ClearConfig releases the initial configuration slice once setup has constructed runtime things.
 func (th *Things) ClearConfig() {
 	th.cfg = nil
-}
-
-// doorCommit stages active doors that are cycling or within a small margin around the player's bounds.
-func (th *Things) doorCommit() {
-	if len(th.doors) == 0 {
-		return
-	}
-	const doorMargin = 4.0
-	pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ := th.player.GetAABB().GetMinMax()
-	pMinX -= doorMargin
-	pMinY -= doorMargin
-	pMinZ -= doorMargin
-	pMaxX += doorMargin
-	pMaxY += doorMargin
-	pMaxZ += doorMargin
-
-	for door := range th.doors {
-		if !door.IsActive() {
-			continue
-		}
-		if door.HasActiveCycle() {
-			th.StageAdd(door)
-			continue
-		}
-		dMinX, dMinY, dMinZ, dMaxX, dMaxY, dMaxZ := door.GetAABB().GetMinMax()
-		if dMaxX >= pMinX && dMinX <= pMaxX && dMaxY >= pMinY && dMinY <= pMaxY && dMaxZ >= pMinZ && dMinZ <= pMaxZ {
-			th.StageAdd(door)
-		}
-	}
-}
-
-// doorAdd adds a door to the collection.
-func (th *Things) doorAdd(door *things.Door) {
-	th.doors[door] = struct{}{}
-}
-
-// doorRemove removes the specified door from the collection if present.
-func (th *Things) doorRemove(door *things.Door) {
-	delete(th.doors, door)
 }
 
 // teleportResolveTargets resolves teleport destinations and angles from configured target thing IDs or target names.

@@ -33,26 +33,14 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	solver := veh.GetSolver()
 	chassis := solver.GetEntity()
 
-	// Set chassis dimensions for the medikit vehicle (~23x23x12 units).
-	// This is required because sprite things don't get their entity size set automatically.
-	chassisW := 23.0
-	chassisH := 23.0
-	chassisD := 12.0
-	solver.Rebuild(-chassisW*0.5, -chassisH*0.5, -chassisD*0.5,
-		chassisW, chassisH, chassisD,
-		cfg.Position.X, cfg.Position.Y, cfg.Position.Z,
-		1000.0, 0, 0, 1000.0, 0, 500.0)
-
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
 
-	// Scale wheel positions relative to the chassis entity size.
-
-	width, _, depth := chassis.GetSize()
-
-	halfWidth := width * 0.4 // Wheels at 40% of the width
-	frontDist := depth * 0.3 // Front wheels at 30% of the depth
-	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
-	downDist := -2.0         // Wheels below center; gravity will settle vehicle on suspension
+	// Scale wheel positions relative to the thing's configured dimensions.
+	// Use cfg.Radius (sprite width) and cfg.Height for realistic proportions.
+	halfWidth := cfg.Radius * 0.8 // Wheels at 80% of the radius
+	frontDist := cfg.Height * 0.3 // Front wheels at 30% of the height
+	rearDist := cfg.Height * 0.3  // Rear wheels at 30% of the height
+	downDist := -2.0              // Wheels below center; gravity will settle vehicle on suspension
 
 	veh.raycastVehicle.SetupDefault(halfWidth, frontDist, rearDist, downDist)
 

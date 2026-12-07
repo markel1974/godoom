@@ -31,16 +31,25 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	}
 
 	// Create RaycastVehicle with default chassis entity (now that Prepare has created it).
-	chassis := veh.GetEntity()
+	solver := veh.GetSolver()
+	chassis := solver.GetEntity()
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
 
-	// Setup default wheels with dimensions scaled to match medikit (~23x23x12 units).
-	veh.raycastVehicle.SetupDefault(6.0, 8.0, 8.0, 4.0)
+	// Scale wheel positions relative to the chassis entity size.
+
+	width, _, depth := chassis.GetSize()
+
+	halfWidth := width * 0.4 // Wheels at 40% of the width
+	frontDist := depth * 0.3 // Front wheels at 30% of the depth
+	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
+	downDist := depth * 0.5  // Wheels at mid-depth
+
+	veh.raycastVehicle.SetupDefault(halfWidth, frontDist, rearDist, downDist)
 
 	// Configure solver for vehicle physics.
-	veh.GetSolver().SetIgnoreStatic(false)
-	veh.GetSolver().SetCanSleep(false) // Vehicles don't sleep
-	veh.GetSolver().SetApplyHook(veh.afterVehicleApply)
+	solver.SetIgnoreStatic(false)
+	solver.SetCanSleep(false) // Vehicles don't sleep
+	solver.SetApplyHook(veh.afterVehicleApply)
 
 	// Bind callbacks.
 	cfg.OnBind(veh)

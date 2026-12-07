@@ -30,7 +30,19 @@ const (
 	ThingPlatformDef
 	ThingButtonDef
 	ThingTeleportDef
+	ThingVehicleDef
 )
+
+// VehicleSpec holds configuration for a driveable vehicle entity.
+type VehicleSpec struct {
+	WheelRadius     float64 `json:"wheelRadius"`
+	WheelWidth      float64 `json:"wheelWidth"`
+	SuspensionRest  float64 `json:"suspensionRest"`
+	SuspensionStiff float64 `json:"suspensionStiff"`
+	MaxEngineForce  float64 `json:"maxEngineForce"`
+	MaxSteerAngle   float64 `json:"maxSteerAngle"`
+	FrictionSlip    float64 `json:"frictionSlip"`
+}
 
 // Thing represents a game entity with physical, visual, and behavior attributes in a simulation environment.
 type Thing struct {
@@ -65,6 +77,7 @@ type Thing struct {
 	Key      *KeySpec      `json:"key,omitempty"`
 	Teleport *TeleportSpec `json:"teleport,omitempty"`
 	Weapon   *WeaponSpec   `json:"weapon,omitempty"`
+	Vehicle  *VehicleSpec  `json:"vehicle,omitempty"`
 
 	OnBind      BindFunc
 	OnThinking  ThinkingFunc
@@ -116,6 +129,21 @@ func NewConfigButton(id string, pos geometry.XYZ, angle float64, mass, speed flo
 	return NewConfigThing(id, pos, angle, ThingButtonDef, mass, 0, 0, speed)
 }
 
+// NewConfigVehicle creates a vehicle Thing configuration with sensible defaults.
+func NewConfigVehicle(id string, pos geometry.XYZ, angle float64, mass float64) *Thing {
+	th := NewConfigThing(id, pos, angle, ThingVehicleDef, mass, 0.4, 0.6, 0.0)
+	th.Vehicle = &VehicleSpec{
+		WheelRadius:     0.35,
+		WheelWidth:      0.2,
+		SuspensionRest:  0.3,
+		SuspensionStiff: 15000.0,
+		MaxEngineForce:  3000.0,
+		MaxSteerAngle:   0.6,
+		FrictionSlip:    2.0,
+	}
+	return th
+}
+
 // Scale applies the given scaling factors to the Position of the Thing by modifying its X, Y, and Z coordinates.
 func (t *Thing) Scale(scale geometry.XYZ) {
 	t.Position.Scale(scale)
@@ -158,6 +186,7 @@ func (t *Thing) Clone() *Thing {
 		Key:                t.Key,
 		Teleport:           t.Teleport,
 		Weapon:             t.Weapon,
+		Vehicle:            t.Vehicle,
 		OnBind:             t.OnBind,
 		OnThinking:         t.OnThinking,
 		OnCollision:        t.OnCollision,

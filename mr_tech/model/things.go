@@ -370,6 +370,8 @@ func (th *Things) create(ct *config.Thing, volume *volumes.Volume) ithing.IThing
 		thing = things.NewTeleport(th, ct, volume)
 	case config.ThingInterfaceDef:
 		thing = things.NewUI(th, ct)
+	case config.ThingVehicleDef:
+		thing = things.NewVehicle(th, ct, volume)
 	case config.ThingItemDef:
 		thing = things.NewItem(th, ct, volume)
 		th.throwable = append(th.throwable, ct)

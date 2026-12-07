@@ -28,7 +28,7 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	}
 
 	// Create RaycastVehicle with default chassis entity.
- chassis := veh.GetEntity()
+	chassis := veh.GetEntity()
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
 
 	// Setup default wheels with standard sedan dimensions.

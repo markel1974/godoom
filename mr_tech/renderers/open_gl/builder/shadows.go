@@ -133,6 +133,9 @@ func (w *Shadows) GetTiles() *atlas.TilesHandler {
 // Process updates shadow atlas tiles for the current volumes, things, and depth tile configuration.
 // It reuses cached tiles when possible and rebuilds dirty tiles, including static and instanced shadow data.
 func (w *Shadows) Process(vols *model.Volumes, th *model.Things, depth *shaders.Depth) {
+	if depth == nil {
+		return
+	}
 	if w.bContext.meshFrame == 0 {
 		w.bContext.meshFrame = 1
 	}

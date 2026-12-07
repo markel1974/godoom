@@ -131,6 +131,9 @@ func (w *Builder) GetUploadHints() (staticVertBytes, staticIdxBytes int, staticG
 
 // ComputeShadows updates per-light shadow tile draw lists and instance transforms for the active depth state.
 func (w *Builder) ComputeShadows(en *engine.Engine, d *shaders.Depth) {
+	if en == nil {
+		return
+	}
 	w.bShadow.Process(en.GetVolumes(), en.GetThings(), d)
 }
 
@@ -148,6 +151,9 @@ func (w *Builder) setupFrustumFront(fbw, fbh int32, zoom float64) {
 		w.lastFBH = fbh
 		w.lastZoom = zoom
 		cal := w.bc.cal
+		if cal == nil {
+			return
+		}
 		aspect := float32(fbw) / float32(fbh)
 		prjScale := cal.PrjScale * zoom
 		w.frustumFront.Setup(aspect, float32(cal.ZFar), float32(cal.ZNear), prjScale, prjScale*cal.AspectRatio)
@@ -156,6 +162,9 @@ func (w *Builder) setupFrustumFront(fbw, fbh int32, zoom float64) {
 
 // Compute processes volumes, lights, and things within the camera frustum and compiles rendering draw commands.
 func (w *Builder) Compute(fbw, fbh int32, vi *engine.ViewMatrix, en *engine.Engine) {
+	if vi == nil {
+		return
+	}
 	w.setupFrustumFront(fbw, fbh, vi.GetZoom())
 	w.bc.meshFrame++
 	px, py, pz := vi.GetView()
@@ -172,6 +181,9 @@ func (w *Builder) Compute(fbw, fbh int32, vi *engine.ViewMatrix, en *engine.Engi
 		w.bc.occlusion.Reset()
 	}
 
+	if en == nil {
+		return
+	}
 	staticChanged := w.bs.Process(en.GetVolumes(), frustumFront, px, py, pz)
 	w.bl.Process(en.GetLights(), frustumFront, px, py, pz, sizeZLight, sizeZLight, sizeZLight)
 	thingsChanged := w.bt.Process(en.GetThings(), frustumFront)

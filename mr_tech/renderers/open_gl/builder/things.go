@@ -209,7 +209,9 @@ func (w *Things) Process(things *model.Things, frustumFront *aabb.Frustum) bool 
 		return false
 	}
 
-	things.StageAdd(w.bc.player)
+	if w.bc.player != nil {
+		things.StageAdd(w.bc.player)
+	}
 
 	things.QueryStatic(qStatic)
 	if frustumFront != nil {

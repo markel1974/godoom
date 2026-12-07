@@ -92,15 +92,29 @@ World geometry reaches the runtime through two distinct compiler stages, both co
 * Both paths end in `CompilerLights`, which bakes lighting into the unified IR — no format-specific runtime data survives past this point.
 
 
-### Physics & Spatial Partitioning 
+### Physics & Spatial Partitioning
+
 Built entirely from scratch on the Go standard library with **zero heap allocations per frame** (`testing.AllocsPerRun == 0`):
 * **Dynamic SAH AABB Tree:** Slab-allocated BVH with fat margins, lock-free concurrent read queries, multi-frustum bitmask traversal, and linear + angular Conservative Advancement CCD.
-* **Cage-Based Deterministic Parallelism :** Each entity owns an isolated sensory/topological `Cage` that caches local static faces, filters concave/coplanar internal edges to eliminate ghost collisions, and isolates per-goroutine contact acquisition before deterministic ID-ordered merging.
+* **Cage-Based Deterministic Parallelism:** Each entity owns an isolated `Cage` (see below) that caches local static faces, filters concave/coplanar internal edges to eliminate ghost collisions, and isolates per-goroutine contact acquisition before deterministic ID-ordered merging.
 * **6-DoF Rigid-Body Dynamics:** Full 3×3 world-space inertia tensors, energy-preserving midpoint gyroscopic integration, PGS unilateral contact/friction solver with warm-starting, and island sleeping (`CradleCache`).
 * **Deterministic Island-Parallel PGS:** Contacts are union-found into simulation islands (`buildSolverIslands`); each island's Gauss-Seidel sweeps run sequentially with a fixed iteration order, preserving per-island determinism, while islands themselves dispatch in parallel when body count and `GOMAXPROCS` thresholds are met (overridable via `SetPGSParallelMode`).
 * **Fixed-Timestep Simulation:** `Engine.ComputeWithDelta` drives a fixed-dt accumulator (`DefaultFixedDt = 1/60`, `MaxSubSteps = 8`) fully decoupled from the render loop; `AlignSimulationTimebases` derives animation/texture rates from the simulation timestep so gameplay stays frame-rate independent on both desktop and WASM.
 * **Articulated Dynamics, Ragdolls & Dismemberment:** Hierarchical tag-driven skeletons transition in-place into 6-DoF PGS ragdoll constraints upon fatal impact, supporting per-joint stress accumulation and physical limb severing.
 * **Raycast Vehicle Dynamics:** Multi-wheel suspension with asymmetric bump/rebound damping, anti-roll bars, combined longitudinal/lateral Coulomb friction circle, and aerodynamic downforce.
+
+### Parallel Contact Acquisition by Design
+
+Most engines parallelize the *solve* or the *broadphase*; this engine parallelizes the hardest stage to parallelize — **contact acquisition** — without locks, without atomics in the hot path, and with results bit-identical to a single-threaded run. The design is built around one invention: the `Cage`.
+
+Each rigid body owns a `Cage`, a per-entity acquisition context holding its swept ellipsoid, six directional buckets (walls/floor/ceiling, keyed by dominant face-normal axis), a session-stamped `seen` ID set for O(1) deduplication, its pending contact buffer, and the parallel acquisition API (`BeginAcquire(wave)` / `EndAcquire()` / `FinalizeAcquireSlots()`). The whole scheme rests on four mechanisms that compose:
+
+1. **Read-only acquisition by construction.** During a wave, each goroutine works on its own chunk of Cages. A Cage never writes to another Cage's state while being read — the only shared reads are immutable topology (static faces, buckets). The classic "who touched whom" race simply does not exist.
+2. **Deterministic ownership by ID.** Which side of a dynamic pair evaluates a contact is decided by `id < partner.id`, not by arrival order or locks. Every pair has exactly one owner, every frame, on every core count.
+3. **Session-based dedup without global state.** Each Cage carries its own `seen` array stamped with an increasing wave counter, so "have I already seen partner X this step?" is a local array lookup — no global visited set, no mutex, no epoch synchronization between workers.
+4. **Ordered merge after the parallel phase.** Wake requests are buffered per-worker and drained sorted by Cage ID; pending dynamic contacts are committed in Cage-ID order (`mergeWaveDynamicContacts`). Parallel work *collects*, sequential work *decides* — so the slot order entering PGS is identical to serial execution, preserving the per-island Gauss-Seidel determinism guarantee.
+
+The coordinator gates the parallel path on body count and `GOMAXPROCS` (overridable via `SetPGSParallelMode`), so small scenes stay single-threaded with zero overhead. Combined with island-parallel PGS, the entire pipeline is parallel: **acquisition waves** (Cages) → **parallel solve** (islands) → **ordered commit**, with determinism held at every stage.
 
 ### Real-Time Deformable World
 The engine discards static world geometry in favor of a **universal, real-time deformable physical world**:

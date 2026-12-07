@@ -15,6 +15,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/vramtex"
@@ -195,8 +196,8 @@ func TestBuilderVolumeStaticCacheAnimInvalidationAndThingCache(t *testing.T) {
 	mCal := en.GetCalibration()
 
 	rCtx := &noopRenderCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
 		t.Fatalf("textures setup failed: %v", err)
 	}
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
@@ -276,7 +277,9 @@ func TestVisibleVolumesSortFrontToBack(t *testing.T) {
 	vs.Reset(4, 0, 0, 0)
 
 	makeVolAt := func(x, y, z float64) *volumes.Volume {
-		v := volumes.NewVolumeConcrete(0, "v", "v")
+		tree := aabb.NewTree(512, 0.0)
+		solver := collisions.NewSolver(false, 10, 0.1, 0.5, 0, 0, 9.8)
+		v := volumes.NewVolumeConcrete(0, "v", "v", tree, solver, false)
 		f := volumes.NewFace([3]geometry.XYZ{
 			{X: x - 1, Y: y - 1, Z: z - 1},
 			{X: x + 1, Y: y - 1, Z: z - 1},
@@ -491,11 +494,12 @@ func TestBuilderVolumeRigidInstancingAndTransparentSorting(t *testing.T) {
 	baseVi := engine.NewViewMatrix()
 	baseVi.Update(basePl)
 	baseCtx := &noopRenderCtx{}
-	baseTex := vramtex.NewTextures(baseCtx)
-	if err := baseTex.Setup(baseEn.GetTextures()); err != nil {
+	baseCal := baseEn.GetCalibration()
+	baseTex := vramtex.NewTextures(baseCtx, baseCal.TextureNearest, baseCal.TextureAnisotropic, baseCal.TextureMipMap)
+	if err := baseTex.Setup(); err != nil {
 		t.Fatalf("base textures setup failed: %v", err)
 	}
-	baseBv := NewBuilder(baseCtx, baseTex, baseEn.GetCalibration(), basePl)
+	baseBv := NewBuilder(baseCtx, baseTex, baseCal, basePl)
 	baseBv.Compute(640, 480, baseVi, baseEn)
 	baseStreamVerts := baseBv.GetStreamingVertexCount()
 
@@ -533,8 +537,8 @@ func TestBuilderVolumeRigidInstancingAndTransparentSorting(t *testing.T) {
 	mCal := en.GetCalibration()
 
 	rCtx := &noopRenderCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
 		t.Fatalf("textures setup failed: %v", err)
 	}
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
@@ -639,8 +643,8 @@ func TestBuilderVolumeStaticAtlasCoalescesVolumesAndDetachesDirty(t *testing.T) 
 	mCal := en.GetCalibration()
 
 	rCtx := &noopRenderCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
 		t.Fatalf("textures setup failed: %v", err)
 	}
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
@@ -835,12 +839,13 @@ func TestBuilderVolumeStreamingUsesChunkedStaticAtlas(t *testing.T) {
 	vi.Update(pl)
 
 	rCtx := &noopRenderCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
+	mCal := en.GetCalibration()
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
 		t.Fatalf("textures setup failed: %v", err)
 	}
 
-	bv := NewBuilder(rCtx, glTex, en.GetCalibration(), pl)
+	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	bv.Compute(640, 480, vi, en)
 
 	if !bv.bs.atlasStreamMode {
@@ -955,19 +960,18 @@ func TestPerLightShadowFrustumCullingIncludesOffCameraCastersAndCachesTiles(t *t
 	vi.Update(pl)
 
 	rCtx := &shadowTestCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
-		t.Fatalf("textures setup failed: %v", err)
-	}
-
 	mCal := en.GetCalibration()
 	mCal.EnableShadows = true
 	mCal.EnableShadowLights = true
 	mCal.MSAASamples = 0
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup failed: %v", err)
+	}
 
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-	if err := h.Setup(rCtx, mCal, pl.GetFlash(), 640, 480); err != nil {
+	if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 640, 480); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -983,7 +987,7 @@ func TestPerLightShadowFrustumCullingIncludesOffCameraCastersAndCachesTiles(t *t
 	mm.SetOrthoSize(640, 0.1, 4096)
 	mm.SetCenter(0, 0, 0)
 	mm.Update(vi, 1.0, 1.0)
-	h.GetFlashlightMetrics().UpdateWithAim(mm.GetViewPtr(), 0, 0, 0, 0, 1)
+	h.GetFlashlightMetrics().UpdateWithHand(mm, mm, 0, 0, 0, 0, 1)
 
 	// Spotlight 0 (behind camera): GL pos (-80, 60, 0) pointing (-1, -0.35, 0) toward behind sector & crateBehind.
 	// Spotlight 1 (far side): GL pos (0, 60, -1100) pointing (0, -0.35, -1) toward side sector & crateSide.
@@ -1156,17 +1160,17 @@ func TestComputeShadowsSkipsRedundantInstUploadAndOrphansOnMove(t *testing.T) {
 	vi.Update(pl)
 
 	rCtx := &shadowUploadTrackCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
-		t.Fatalf("textures setup failed: %v", err)
-	}
 	mCal := en.GetCalibration()
 	mCal.EnableShadows = true
 	mCal.MSAASamples = 0
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup failed: %v", err)
+	}
 
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-	if err := h.Setup(rCtx, mCal, pl.GetFlash(), 640, 480); err != nil {
+	if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 640, 480); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -1183,7 +1187,7 @@ func TestComputeShadowsSkipsRedundantInstUploadAndOrphansOnMove(t *testing.T) {
 	mm.SetCenter(0, 0, 0)
 	mm.Update(vi, 1.0, 1.0)
 	fm := h.GetFlashlightMetrics()
-	fm.UpdateWithAim(mm.GetViewPtr(), 0, 0, 0, 0, 1)
+	fm.UpdateWithHand(mm, mm, 0, 0, 0, 0, 1)
 
 	bv.Compute(640, 480, vi, en)
 	for range 2 {
@@ -1194,14 +1198,14 @@ func TestComputeShadowsSkipsRedundantInstUploadAndOrphansOnMove(t *testing.T) {
 
 	// Frame 3 transitions from (Room+Flash) to Flash-only layout (4->2 matrices);
 	// Frame 4 (another Flash aim update with Room cached) must issue 0 BufferSubData calls and preserve VBO.
-	fm.UpdateWithAim(mm.GetViewPtr(), 0.002, 0, 0.002, 0, 1)
+	fm.UpdateWithHand(mm, mm, 0.002, 0, 0.002, 0, 1)
 	d.Prepare()
 	bv.ComputeShadows(en, d)
 	d.RenderWithTiles(bv.GetDrawCommandsOpaque(), bv.GetShadowTiles())
 	flashOnlyVBO := bv.bShadow.instPool.ActiveVBO()
 
 	rCtx.resetUploadLogs()
-	fm.UpdateWithAim(mm.GetViewPtr(), 0.004, 0, 0.004, 0, 1)
+	fm.UpdateWithHand(mm, mm, 0.004, 0, 0.004, 0, 1)
 	d.Prepare()
 	bv.ComputeShadows(en, d)
 	if bv.GetShadowTiles().Get(atlas.ShadowTileFlash).CanReuse() {
@@ -1282,8 +1286,9 @@ func TestBuilderVolumeNilGuardsAndHWOcclusion(t *testing.T) {
 	vi.Update(en.GetPlayer())
 
 	rCtx := &noopRenderCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
+	mCal := en.GetCalibration()
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
 		t.Fatalf("textures setup failed: %v", err)
 	}
 
@@ -1298,7 +1303,7 @@ func TestBuilderVolumeNilGuardsAndHWOcclusion(t *testing.T) {
 	bvNil.ComputeShadows(nil, nil)
 	bvNil.ComputeShadows(en, nil)
 
-	bv := NewBuilder(rCtx, glTex, en.GetCalibration(), nil)
+	bv := NewBuilder(rCtx, glTex, mCal, nil)
 	if bv.GetHWOcclusion() == nil {
 		t.Fatalf("expected NewBuilderVolume to initialize HWOcclusion")
 	}
@@ -1367,11 +1372,12 @@ func TestOffCameraResolveMeshDetachesStaticAtlasInvalidatesReuse(t *testing.T) {
 	vi := engine.NewViewMatrix()
 	vi.Update(pl)
 	rCtx := &noopRenderCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
+	mCal := en.GetCalibration()
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
 		t.Fatalf("textures setup failed: %v", err)
 	}
-	bv := NewBuilder(rCtx, glTex, en.GetCalibration(), pl)
+	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	bv.Compute(640, 480, vi, en)
 
 	if bv.bs.atlas == nil || bv.bc.staticOpaque.Len == 0 {

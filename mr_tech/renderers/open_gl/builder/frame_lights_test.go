@@ -32,7 +32,8 @@ func findShadowSlotByX(shadowLights [ShadowLightNumber]*metrics.Light, count int
 }
 
 func TestFrameLightsSpotPersistentSlotsAndHysteresis(t *testing.T) {
-	fl := NewFrameLights(nil, 64, true)
+	rCtx := &shadowTestCtx{}
+	fl := NewFrameLights(rCtx, 64, true)
 	spots := make([]*lights.Light, 9)
 	for i := 0; i < 8; i++ {
 		spots[i] = makeSpotLight(float64((i+1)*100), 0, 0, 1.0, 100.0, nil)
@@ -113,7 +114,8 @@ func TestFrameLightsSpotPersistentSlotsAndHysteresis(t *testing.T) {
 }
 
 func TestFrameLightsNearSphereAndRangeHysteresis(t *testing.T) {
-	fl := NewFrameLights(nil, 64, true)
+	rCtx := &shadowTestCtx{}
+	fl := NewFrameLights(rCtx, 64, true)
 	// falloff=15, intensity=1 -> effRadius = 4.605 * 15 = 69.075 (enterRange=2048, exitRange=2560; nearRadius=369.075 -> 489.075)
 	spot := makeSpotLight(123, 0, 0, 1.0, 15.0, nil)
 	effRadius := 4.605 * 15.0
@@ -178,7 +180,7 @@ func TestFrameLightsNearSphereAndRangeHysteresis(t *testing.T) {
 		t.Fatalf("expected spotlight at d=2700 to demote to unshadowed, got shadow=%d unshadowed=%d", shadowCnt, unshadowedCnt)
 	}
 	// Styled flickering spotlight should use its unstyled base intensity for ranking so dim ticks don't drop it from top-8.
-	fl = NewFrameLights(nil, 64, true)
+	fl = NewFrameLights(rCtx, 64, true)
 	styledSpots := make([]*lights.Light, 9)
 	for i := 0; i < 8; i++ {
 		var style []float64
@@ -224,7 +226,7 @@ func TestFrameLightsNearSphereAndRangeHysteresis(t *testing.T) {
 }
 
 func TestFrameLightsProcessNilSafeAndZeroAllocs(t *testing.T) {
-	ctx := &Context{}
+	ctx := &Context{ctx: &shadowTestCtx{}}
 	bl := NewLights(ctx)
 	bl.fl.useShadowLight = true
 
@@ -265,11 +267,12 @@ func TestBuilderFrustumFrontTracksWidescreenAspect(t *testing.T) {
 	cal.EnableShadowLights = true
 	cal.PrjScale = 0.85
 
-	bv := NewBuilder(nil, nil, cal, nil)
+	rCtx := &shadowTestCtx{}
+	bv := NewBuilder(rCtx, nil, cal, nil)
 	vi := engine.NewViewMatrix()
 
 	// Update frustum with 16:9 framebuffer (1280x720): edge spotlight at ~52 deg off center must remain inside frustumFront.
-	bv.setupFrustumFront(1280, 720)
+	bv.setupFrustumFront(1280, 720, 1.0)
 	px, py, pz := vi.GetView()
 	bv.frustumFront.Update(float32(px), float32(py), float32(pz), vi.GetAngle(), -vi.GetPitch(), vi.GetRoll())
 

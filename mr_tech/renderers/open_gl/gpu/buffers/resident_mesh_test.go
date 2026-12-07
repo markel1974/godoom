@@ -169,7 +169,7 @@ func TestResidentMeshVertexDeduplicationAndZeroAllocs(t *testing.T) {
 	}, mat)
 	f1.SetUV(0, 0, 1, 1, 0, 1)
 
-	quadFaces := volumes.NewFaces(aabb.NewTree(4, 0.0), false)
+	quadFaces := volumes.NewFaces(aabb.NewTree(4, 0.0), 0, false)
 	quadFaces.Add(f0)
 	quadFaces.Add(f1)
 	quadFaces.Rebuild()
@@ -194,7 +194,7 @@ func TestResidentMeshVertexDeduplicationAndZeroAllocs(t *testing.T) {
 
 	buildGridFaces := func(zFn func(x, y float64) float64) *volumes.Faces {
 		const gridN = 4
-		fset := volumes.NewFaces(aabb.NewTree(16, 0.0), false)
+		fset := volumes.NewFaces(aabb.NewTree(16, 0.0), 0, false)
 		for gy := range gridN {
 			for gx := range gridN {
 				x0, x1 := float64(gx*10), float64((gx+1)*10)
@@ -266,7 +266,7 @@ func TestResidentMeshVertexDeduplicationAndZeroAllocs(t *testing.T) {
 	}, mat)
 	s1.SetUV(2, 0, 3, 1, 2, 1) // discontinuous UV seam at shared edge!
 	s1.LockUV(true)
-	seamFaces := volumes.NewFaces(aabb.NewTree(4, 0.0), false)
+	seamFaces := volumes.NewFaces(aabb.NewTree(4, 0.0), 0, false)
 	seamFaces.Add(s0)
 	seamFaces.Add(s1)
 	seamFaces.Rebuild()

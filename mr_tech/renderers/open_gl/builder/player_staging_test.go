@@ -73,7 +73,7 @@ func (stubCtx) TexSubImage3D(_ uint32, _ int32, _, _, _, _, _, _ int32, _, _ uin
 func (stubCtx) GenerateMipmap(_ uint32) {}
 
 func newTestBuilderVolume(cal *model.Calibration, pl *things.Player) *Builder {
-	return newBuilderWithOcclusionMax(stubCtx{}, vramtex.NewTextures(stubCtx{}), cal, pl, 8)
+	return newBuilderWithOcclusionMax(stubCtx{}, vramtex.NewTextures(stubCtx{}, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap), cal, pl, 8)
 }
 
 func (w *Builder) resetTestFrame() {
@@ -154,7 +154,7 @@ func TestPushQThingsAlwaysStagesPlayerWhenOccludedOrOutsideFrustum(t *testing.T)
 		bv.resetTestFrame()
 		pl.Move(0.13, true, false, false, false)
 		bv.bt.Process(th, farFrustum)
-		en.Compute(pl, vi)
+		en.Compute()
 	}
 	endX, endY, _ := pl.GetEntity().GetCenter()
 	moved := math.Hypot(endX-startX, endY-startY)
@@ -240,7 +240,7 @@ func TestPlayerBobbingAndLandingBounceActiveThroughCoordinator(t *testing.T) {
 	for i := 0; i < 180; i++ {
 		bv.resetTestFrame()
 		bv.bt.Process(th, vi.GetFrontFrustum(ff.Get()))
-		en.Compute(pl, vi)
+		en.Compute()
 		if pl.GetEntity().IsOnGround() {
 			landed = true
 			_, _, cz := pl.GetEntity().GetCenter()
@@ -263,7 +263,7 @@ func TestPlayerBobbingAndLandingBounceActiveThroughCoordinator(t *testing.T) {
 		bv.resetTestFrame()
 		pl.Move(0.13, true, false, false, false)
 		bv.bt.Process(th, vi.GetFrontFrustum(ff.Get()))
-		en.Compute(pl, vi)
+		en.Compute()
 		bx, by, _ := pl.GetBob()
 		if math.Abs(bx) > maxAbsBobX {
 			maxAbsBobX = math.Abs(bx)
@@ -327,7 +327,7 @@ func TestJediBobbingWithinPlayerRadiusAndContinuousWalk(t *testing.T) {
 			for i := 0; i < 300; i++ {
 				bv.resetTestFrame()
 				bv.bt.Process(th, vi.GetFrontFrustum(ff.Get()))
-				en.Compute(pl, vi)
+				en.Compute()
 			}
 			startX, startY, _ := pl.GetEntity().GetCenter()
 			for i := 0; i < 120; i++ {
@@ -336,7 +336,7 @@ func TestJediBobbingWithinPlayerRadiusAndContinuousWalk(t *testing.T) {
 				ex, ey, ez := vi.GetView()
 				ff.Update(float32(ex), float32(ey), float32(ez), vi.GetAngle(), -vi.GetPitch(), vi.GetRoll())
 				bv.bt.Process(th, vi.GetFrontFrustum(ff.Get()))
-				en.Compute(pl, vi)
+				en.Compute()
 			}
 			endX, endY, _ := pl.GetEntity().GetCenter()
 			if dist := math.Hypot(endX-startX, endY-startY); dist < 20.0 {
@@ -389,7 +389,7 @@ func TestQuakeBootAndStepFirstFrames(t *testing.T) {
 				ex, ey, ez := vi.GetView()
 				ff.Update(float32(ex), float32(ey), float32(ez), vi.GetAngle(), -vi.GetPitch(), vi.GetRoll())
 				bv.bt.Process(th, vi.GetFrontFrustum(ff.Get()))
-				en.Compute(pl, vi)
+				en.Compute()
 			}
 		})
 	}

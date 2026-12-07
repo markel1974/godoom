@@ -125,18 +125,18 @@ func TestShadowsEarlyReuseInvalidatesOnMoveDeformAndAnimatedTick(t *testing.T) {
 	vi.Update(pl)
 
 	rCtx := &shadowTestCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
-		t.Fatalf("textures setup failed: %v", err)
-	}
 	mCal := en.GetCalibration()
 	mCal.EnableShadows = true
 	mCal.EnableShadowLights = true
 	mCal.MSAASamples = 0
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup failed: %v", err)
+	}
 
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-	if err := h.Setup(rCtx, mCal, pl.GetFlash(), 640, 480); err != nil {
+	if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 640, 480); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -153,7 +153,7 @@ func TestShadowsEarlyReuseInvalidatesOnMoveDeformAndAnimatedTick(t *testing.T) {
 	mm.SetCenter(0, 0, 0)
 	mm.Update(vi, 1.0, 1.0)
 	fm := h.GetFlashlightMetrics()
-	fm.UpdateWithAim(mm.GetViewPtr(), 0, 0, 0, 0, 1)
+	fm.UpdateWithHand(mm, mm, 0, 0, 0, 0, 1)
 
 	var sl [metrics.ShadowLightsCount]*metrics.Light
 	sl[0] = metrics.NewLight()
@@ -177,7 +177,7 @@ func TestShadowsEarlyReuseInvalidatesOnMoveDeformAndAnimatedTick(t *testing.T) {
 	// partial queries must not falsely sweep Room/Spotlight entries or drop reuse.
 	for step := range 270 {
 		aim := float32((step%8)+1) * 0.002
-		fm.UpdateWithAim(mm.GetViewPtr(), aim, 0, aim, 0, 1)
+		fm.UpdateWithHand(mm, mm, aim, 0, aim, 0, 1)
 		d.Prepare()
 		bv.ComputeShadows(en, d)
 		if !tiles.Get(atlas.ShadowTileRoom).CanReuse() || !tiles.Get(atlas.ShadowTileLightBase).CanReuse() || !tiles.Get(atlas.ShadowTileLightBase+1).CanReuse() {
@@ -197,7 +197,7 @@ func TestShadowsEarlyReuseInvalidatesOnMoveDeformAndAnimatedTick(t *testing.T) {
 
 	// Step 2: Advance GlobalTick() and compile anim_behind externally (as simulation/Main does, NOT inside Shadows query):
 	// animated crate in Room/Spot0 must invalidate Room & Spot0, whereas Spot1 remains Reuse=true.
-	fm.UpdateWithAim(mm.GetViewPtr(), 0, 0, 0, 0, 1)
+	fm.UpdateWithHand(mm, mm, 0, 0, 0, 0, 1)
 	warmUp()
 	textures.Tick()
 	en.GetThings().GetThing("anim_behind").Compile(textures.GlobalTick())
@@ -303,17 +303,17 @@ func TestShadowsStaticVolumeAssign(t *testing.T) {
 	vi.Update(pl)
 
 	rCtx := &shadowTestCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
-		t.Fatalf("textures setup failed: %v", err)
-	}
 	mCal := en.GetCalibration()
 	mCal.EnableShadows = true
 	mCal.MSAASamples = 0
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup failed: %v", err)
+	}
 
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-	if err := h.Setup(rCtx, mCal, pl.GetFlash(), 640, 480); err != nil {
+	if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 640, 480); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -330,7 +330,7 @@ func TestShadowsStaticVolumeAssign(t *testing.T) {
 	mm.SetCenter(0, 0, 0)
 	mm.Update(vi, 1.0, 1.0)
 	fm := h.GetFlashlightMetrics()
-	fm.UpdateWithAim(mm.GetViewPtr(), 0, 0, 0, 0, 1)
+	fm.UpdateWithHand(mm, mm, 0, 0, 0, 0, 1)
 	d.Prepare()
 
 	bv.bShadow.Process(en.GetVolumes(), en.GetThings(), d)
@@ -408,7 +408,7 @@ func TestShadowRigidEntryUpdateDedupAndSwitch(t *testing.T) {
 		{X: 1, Y: 0, Z: 0},
 		{X: 0, Y: 1, Z: 0},
 	}, nil)
-	faces := volumes.NewFaces(nil, false)
+	faces := volumes.NewFaces(nil, 0, false)
 	faces.Add(tri)
 
 	ent := rigid_body.NewEntity(10, 0.2, 0.5, 0, 0, 9.8)
@@ -523,17 +523,17 @@ func TestShadowsRoomTileReusedAcrossIdleBobbingAndTexelSnap(t *testing.T) {
 	vi := engine.NewViewMatrix()
 
 	rCtx := &shadowTestCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
-		t.Fatalf("textures setup failed: %v", err)
-	}
 	mCal := en.GetCalibration()
 	mCal.EnableShadows = true
 	mCal.MSAASamples = 0
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup failed: %v", err)
+	}
 
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-	if err := h.Setup(rCtx, mCal, pl.GetFlash(), 640, 480); err != nil {
+	if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 640, 480); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -550,7 +550,7 @@ func TestShadowsRoomTileReusedAcrossIdleBobbingAndTexelSnap(t *testing.T) {
 
 	// Settle physics onto floor and warm both double buffers.
 	for range 30 {
-		en.Compute(pl, vi)
+		en.Compute()
 		ex, _, ez := pl.GetEntity().GetCenter()
 		mm.SetCenterSnapped(float32(ex), float32(ez), mm.GetLightCamY(), 1024)
 		mm.Update(vi, 1.0, 1.0)
@@ -564,7 +564,7 @@ func TestShadowsRoomTileReusedAcrossIdleBobbingAndTexelSnap(t *testing.T) {
 	_, _, viewZ0 := vi.GetView()
 	viewChanged := false
 	for frame := range 6 {
-		en.Compute(pl, vi)
+		en.Compute()
 		_, _, viewZ := vi.GetView()
 		if viewZ != viewZ0 {
 			viewChanged = true

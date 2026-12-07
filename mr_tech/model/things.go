@@ -39,7 +39,7 @@ func NewStaticClampFacade(vol *Volumes, cage *collisions.Cage) *StaticClampFacad
 // Clamp projects any entity moved or pushed during the step strictly outside solid world faces.
 // It runs up to maxPasses static-clamp passes; each pass rebuilds the swept broad-phase cage
 // (StaticFacesBeginClamp) from the current entity state, applies the cached static-face clamps,
-// and restores the cage state (StaticFacesEndClamp). The loop stops early when a pass moves nothing.
+// and restores the cage state (StaticFacesClampEnd). The loop stops early when a pass moves nothing.
 // This facade hides the *collisions.Cage from the Volumes layer: Volumes only ever sees the
 // solver and AABB, never the cage itself (the cage is a collision-solver concept).
 func (f *StaticClampFacade) Clamp() {
@@ -51,13 +51,13 @@ func (f *StaticClampFacade) Clamp() {
 		if !f.cage.StaticFacesHasCache(lAABB) {
 			f.vol.QueryCollisionCage(f.cage, 10)
 		}
-		if f.solver.ClampCachedStaticFaces(lAABB) {
+		if f.solver.StaticFaceClampCached(lAABB) {
 			moved = true
 		}
-		if f.solver.StaticFaceFlushClamp(lAABB) {
+		if f.solver.StaticFaceClampFlush(lAABB) {
 			moved = true
 		}
-		f.cage.StaticFacesEndClamp(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
+		f.cage.StaticFacesClampEnd(origCX, origCY, origCZ, origDX, origDY, origDZ, origTX, origTY, origTZ)
 		if !moved {
 			break
 		}
@@ -90,7 +90,7 @@ type Things struct {
 	maxOverlapsThings int
 	coordinator       *collisions.Coordinator
 	throwable         []*config.Thing
-	doors             []*things.Door
+	doors             map[*things.Door]struct{}
 }
 
 // NewThings creates and initializes a Things manager from thing configs, volumes, materials, and collision settings.
@@ -116,6 +116,7 @@ func NewThings(maxOverlaps int, solverIterations int, cfg []*config.Thing, vols 
 		materials:         materials,
 		event:             ithing.NewThingEvent(0, solverJitter),
 		statics:           make([]ithing.IThing, 0, 16),
+		doors:             make(map[*things.Door]struct{}),
 	}
 	e.coordinator = collisions.NewCoordinator(solverIterations, defaultLen, e.querySolverContacts, e.ClampStaticCage)
 	e.pendingLen.Store(0)
@@ -124,7 +125,7 @@ func NewThings(maxOverlaps int, solverIterations int, cfg []*config.Thing, vols 
 
 // Setup initializes things from configuration, resolves volumes and teleport targets, and stages created entities.
 func (th *Things) Setup() error {
-	th.resolveTeleportTargets()
+	th.teleportResolveTargets()
 	for _, ct := range th.cfg {
 		if ct == nil {
 			continue
@@ -332,35 +333,6 @@ func (th *Things) QueryVolume(x, y, z float64) *volumes.Volume {
 	return vol
 }
 
-// resolveTeleportTargets resolves teleport destinations and angles from configured target thing IDs or target names.
-func (th *Things) resolveTeleportTargets() {
-	targets := make(map[string]*config.Thing)
-	for _, ct := range th.cfg {
-		if ct == nil {
-			continue
-		}
-		if ct.Id != "" {
-			targets[ct.Id] = ct
-		}
-		if ct.Teleport != nil && ct.Teleport.TargetName != "" {
-			targets[ct.Teleport.TargetName] = ct
-		}
-	}
-	for _, ct := range th.cfg {
-		if ct == nil || ct.Kind != config.ThingTeleportDef || ct.Teleport == nil || ct.Teleport.Target == "" {
-			continue
-		}
-		if dest, ok := targets[ct.Teleport.Target]; ok {
-			if ct.Teleport.Destination == (geometry.XYZ{}) {
-				ct.Teleport.Destination = dest.Position
-				if !ct.Teleport.PreserveAngle && ct.Teleport.TargetAngle == 0 {
-					ct.Teleport.TargetAngle = dest.Angle
-				}
-			}
-		}
-	}
-}
-
 // create initializes callbacks, constructs a thing for the config kind, positions it, and returns it.
 func (th *Things) create(ct *config.Thing, volume *volumes.Volume) ithing.IThing {
 	if ct.OnCollision == nil {
@@ -488,7 +460,7 @@ func (th *Things) flushPendingRemovals() {
 		th.pendingRemoveLen = 0
 	}
 	if removablesLen := th.coordinator.RemovablesLen(); removablesLen > 0 {
-		for x := 0; x < removablesLen; x++ {
+		for x := range removablesLen {
 			s := th.coordinator.RemovablesAt(x)
 			th.removeThing(s.GetCage().GetObject().(ithing.IThing))
 		}
@@ -533,29 +505,7 @@ func (th *Things) stageOne(t2 ithing.IThing) {
 
 // StageCommit stages active/open doors and any door overlapping the player even when outside the view frustum.
 func (th *Things) StageCommit() {
-	const doorMargin = 4.0
-
-	pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ := th.player.GetAABB().GetMinMax()
-	pMinX -= doorMargin
-	pMinY -= doorMargin
-	pMinZ -= doorMargin
-	pMaxX += doorMargin
-	pMaxY += doorMargin
-	pMaxZ += doorMargin
-
-	for _, door := range th.doors {
-		if !door.IsActive() {
-			continue
-		}
-		if door.HasActiveCycle() {
-			th.StageAdd(door)
-			continue
-		}
-		dMinX, dMinY, dMinZ, dMaxX, dMaxY, dMaxZ := door.GetAABB().GetMinMax()
-		if dMaxX >= pMinX && dMinX <= pMaxX && dMaxY >= pMinY && dMinY <= pMaxY && dMaxZ >= pMinZ && dMinZ <= pMaxZ {
-			th.StageAdd(door)
-		}
-	}
+	th.doorCommit()
 }
 
 // applySafeStepUp applies a safe upward step to the cage's solver, clamped against static volumes.
@@ -660,7 +610,7 @@ func (th *Things) addThing(thing ithing.IThing) {
 		th.tree.InsertObject(thing)
 	}
 	if door, dOk := thing.(*things.Door); dOk {
-		th.doors = append(th.doors, door)
+		th.doorAdd(door)
 	}
 	thing.StartLoop()
 }
@@ -675,15 +625,7 @@ func (th *Things) removeThing(thing ithing.IThing) {
 		return
 	}
 	if door, dOk := thing.(*things.Door); dOk {
-		for i, d := range th.doors {
-			if d == door {
-				last := len(th.doors) - 1
-				th.doors[i] = th.doors[last]
-				th.doors[last] = nil
-				th.doors = th.doors[:last]
-				break
-			}
-		}
+		th.doorRemove(door)
 	}
 	if thing.PartLen() == 0 {
 		th.tree.RemoveObject(thing)
@@ -708,4 +650,72 @@ func (th *Things) populateStaticFaceCache(cage *collisions.Cage, lAABB *aabb.AAB
 		return false
 	})
 	cage.StaticFacesEndPaddedQuery(lAABB, oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ)
+}
+
+// doorCommit stages active doors that are cycling or within a small margin around the player's bounds.
+func (th *Things) doorCommit() {
+	if len(th.doors) == 0 {
+		return
+	}
+	const doorMargin = 4.0
+	pMinX, pMinY, pMinZ, pMaxX, pMaxY, pMaxZ := th.player.GetAABB().GetMinMax()
+	pMinX -= doorMargin
+	pMinY -= doorMargin
+	pMinZ -= doorMargin
+	pMaxX += doorMargin
+	pMaxY += doorMargin
+	pMaxZ += doorMargin
+
+	for door := range th.doors {
+		if !door.IsActive() {
+			continue
+		}
+		if door.HasActiveCycle() {
+			th.StageAdd(door)
+			continue
+		}
+		dMinX, dMinY, dMinZ, dMaxX, dMaxY, dMaxZ := door.GetAABB().GetMinMax()
+		if dMaxX >= pMinX && dMinX <= pMaxX && dMaxY >= pMinY && dMinY <= pMaxY && dMaxZ >= pMinZ && dMinZ <= pMaxZ {
+			th.StageAdd(door)
+		}
+	}
+}
+
+// doorAdd adds a door to the collection.
+func (th *Things) doorAdd(door *things.Door) {
+	th.doors[door] = struct{}{}
+}
+
+// doorRemove removes the specified door from the collection if present.
+func (th *Things) doorRemove(door *things.Door) {
+	delete(th.doors, door)
+}
+
+// teleportResolveTargets resolves teleport destinations and angles from configured target thing IDs or target names.
+func (th *Things) teleportResolveTargets() {
+	targets := make(map[string]*config.Thing)
+	for _, ct := range th.cfg {
+		if ct == nil {
+			continue
+		}
+		if ct.Id != "" {
+			targets[ct.Id] = ct
+		}
+		if ct.Teleport != nil && ct.Teleport.TargetName != "" {
+			targets[ct.Teleport.TargetName] = ct
+		}
+	}
+	for _, ct := range th.cfg {
+		if ct == nil || ct.Kind != config.ThingTeleportDef || ct.Teleport == nil || ct.Teleport.Target == "" {
+			continue
+		}
+		if dest, ok := targets[ct.Teleport.Target]; ok {
+			if ct.Teleport.Destination == (geometry.XYZ{}) {
+				ct.Teleport.Destination = dest.Position
+				if !ct.Teleport.PreserveAngle && ct.Teleport.TargetAngle == 0 {
+					ct.Teleport.TargetAngle = dest.Angle
+				}
+			}
+		}
+	}
 }

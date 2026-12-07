@@ -8,8 +8,10 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model"
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/draws"
+	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/vramtex"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/metrics"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/shaders/atlas"
+	"github.com/markel1974/godoom/mr_tech/textures"
 )
 
 func TestAtlasSunCSMTileRectsAndDepthConfig(t *testing.T) {
@@ -23,8 +25,12 @@ func TestAtlasSunCSMTileRectsAndDepthConfig(t *testing.T) {
 	cal.MSAASamples = 0
 
 	flash := things.NewFlash(config.NewFlash())
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, flash, 1280, 720); err != nil {
+	if err := h.Setup(ctx, glTex, cal, flash, 1280, 720); err != nil {
 		t.Fatalf("Handler.Setup failed: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -52,7 +58,7 @@ func TestAtlasSunCSMTileRectsAndDepthConfig(t *testing.T) {
 	}
 
 	h.GetMapMetrics().Update(makeRotatedViewMatrix(t), 1.2, 1.5)
-	h.UpdateSunAndFog(1.2, 1.5)
+	h.UpdateSunAndFog(1.2, 1.5, testFrameLights{hasDir: true, dir: [3]float32{0.3, -0.9, 0.2}, color: [4]float32{1, 0.95, 0.9, 1}})
 	d.Prepare()
 
 	// Sun CSM active: ShadowTileRoom must be inactive, cascades 0..3 must be active with depthClamp.
@@ -171,8 +177,12 @@ func TestSunCSMAndHorizonFogShadersCompileAndRenderPasses(t *testing.T) {
 	cal := model.NewCalibration(calCfg, nil)
 	cal.MSAASamples = 0
 
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, things.NewFlash(config.NewFlash()), 1280, 720); err != nil {
+	if err := h.Setup(ctx, glTex, cal, things.NewFlash(config.NewFlash()), 1280, 720); err != nil {
 		t.Fatalf("Handler.Setup failed: %v", err)
 	}
 	for _, s := range []struct {
@@ -198,11 +208,15 @@ func TestSunCSMAndHorizonFogShadersCompileAndRenderPasses(t *testing.T) {
 	h.GetPost().EnsureAllocated()
 
 	h.GetMapMetrics().Update(makeRotatedViewMatrix(t), 1.2, 1.5)
-	h.UpdateSunAndFog(1.2, 1.5)
+	h.UpdateSunAndFog(1.2, 1.5, testFrameLights{hasDir: true, dir: [3]float32{0.3, -0.9, 0.2}, color: [4]float32{1, 0.95, 0.9, 1}})
 
 	ctx.drawArraysPrograms = nil
-	h.GetSky().RenderProcedural()
-	h.GetSky().Render(1.0, 0, 0)
+	// Render with nil material triggers procedural sky (sun/fog enabled)
+	h.GetSky().Render(nil)
+	// Render with a material that has a texture triggers textured sky
+	skyTex := textures.NewTexture("sky", 1, 2, 2, false)
+	skyMat := textures.NewMaterial("sky_mat", []*textures.Texture{skyTex}, int(config.MaterialKindSolid))
+	h.GetSky().Render(skyMat)
 	if len(ctx.drawArraysPrograms) != 2 {
 		t.Fatalf("expected 2 sky draw calls (procedural + textured), got %d", len(ctx.drawArraysPrograms))
 	}

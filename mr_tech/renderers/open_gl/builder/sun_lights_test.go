@@ -37,11 +37,11 @@ func TestDirectionalLightsGlobalPickupAndCSMSuppression(t *testing.T) {
 	if countOff != 1 {
 		t.Fatalf("expected directional light collected globally far from origin when CSM off, got count=%d", countOff)
 	}
-	if _, _, ok := blOff.GetFrameLights().GetSceneDirectional(); !ok {
-		t.Fatalf("expected GetSceneDirectional ok=true")
+	if !blOff.GetFrameLights().HasSceneDir() {
+		t.Fatalf("expected HasSceneDir true when CSM off")
 	}
 
-	// Case 2: SunCSM enabled -> omitted from clustered UBO to avoid double-lighting, exposed via GetSceneDirectional.
+	// Case 2: SunCSM enabled -> omitted from clustered UBO to avoid double-lighting, exposed via GetSceneDir/GetSceneColorInt.
 	calOn := &model.Calibration{EnableSunCSM: true}
 	bcOn := NewContextWithOcclusionMax(&shadowTestCtx{}, calOn, nil, nil, 0)
 	blOn := NewLights(bcOn)
@@ -51,16 +51,17 @@ func TestDirectionalLightsGlobalPickupAndCSMSuppression(t *testing.T) {
 	if countOn != 0 {
 		t.Fatalf("expected directional light suppressed in UBO when CSM owns sun shading, got count=%d", countOn)
 	}
-	dirGL, colInt, ok := blOn.GetFrameLights().GetSceneDirectional()
-	if !ok {
-		t.Fatalf("expected GetSceneDirectional ok=true when CSM on")
+	if !blOn.GetFrameLights().HasSceneDir() {
+		t.Fatalf("expected HasSceneDir true when CSM on")
 	}
+	dirX, dirY, dirZ := blOn.GetFrameLights().GetSceneDir()
+	_, _, _, intensity := blOn.GetFrameLights().GetSceneColorInt()
 	// Engine Z-up (0.35, -0.45, -0.82) -> GL Y-up (0.35, -0.82, +0.45)
-	if math.Abs(float64(dirGL[0]-0.35)) > 1e-4 || math.Abs(float64(dirGL[1]+0.82)) > 1e-4 || math.Abs(float64(dirGL[2]-0.45)) > 1e-4 {
-		t.Fatalf("unexpected GL sun dir %v", dirGL)
+	if math.Abs(float64(dirX-0.35)) > 1e-4 || math.Abs(float64(dirY+0.82)) > 1e-4 || math.Abs(float64(dirZ-0.45)) > 1e-4 {
+		t.Fatalf("unexpected GL sun dir %v,%v,%v", dirX, dirY, dirZ)
 	}
-	if math.Abs(float64(colInt[3]-2.4)) > 1e-4 {
-		t.Fatalf("unexpected sun intensity %v", colInt[3])
+	if math.Abs(float64(intensity-2.4)) > 1e-4 {
+		t.Fatalf("unexpected sun intensity %v", intensity)
 	}
 }
 
@@ -105,17 +106,17 @@ func TestShadowsBuilderUsesSunCSMTilesWhenEnabled(t *testing.T) {
 	vi.Update(pl)
 
 	rCtx := &shadowTestCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
-		t.Fatalf("textures setup failed: %v", err)
-	}
 	mCal := en.GetCalibration()
 	mCal.EnableShadows = true
 	mCal.MSAASamples = 0
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup failed: %v", err)
+	}
 
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-	if err := h.Setup(rCtx, mCal, pl.GetFlash(), 800, 600); err != nil {
+	if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 800, 600); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -130,7 +131,7 @@ func TestShadowsBuilderUsesSunCSMTilesWhenEnabled(t *testing.T) {
 	mm := h.GetMapMetrics()
 	sx, sy := mm.GetScale3d(800, 600, float32(mCal.AspectRatio), float32(mCal.FovVerticalDegrees))
 	mm.Update(vi, sx, sy)
-	h.UpdateSunAndFog(sx, sy)
+	h.UpdateSunAndFog(sx, sy, bv.GetFrameLights())
 
 	// Warm both atlas double buffers.
 	for range 2 {

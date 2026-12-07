@@ -98,19 +98,18 @@ func setupShadowBenchScene(b *testing.B, crateCount int) (*benchShadowCtx, *engi
 	vi.Update(pl)
 
 	rCtx := &benchShadowCtx{}
-	glTex := vramtex.NewTextures(rCtx)
-	if err := glTex.Setup(en.GetTextures()); err != nil {
-		b.Fatalf("textures setup failed: %v", err)
-	}
-
 	mCal := en.GetCalibration()
 	mCal.EnableShadows = true
 	mCal.EnableShadowLights = true
 	mCal.MSAASamples = 0
+	glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		b.Fatalf("textures setup failed: %v", err)
+	}
 
 	bv := NewBuilder(rCtx, glTex, mCal, pl)
 	h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-	if err := h.Setup(rCtx, mCal, pl.GetFlash(), 640, 480); err != nil {
+	if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 640, 480); err != nil {
 		b.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -126,7 +125,7 @@ func setupShadowBenchScene(b *testing.B, crateCount int) (*benchShadowCtx, *engi
 	mm.SetOrthoSize(640, 0.1, 4096)
 	mm.SetCenter(0, 0, 0)
 	mm.Update(vi, 1.0, 1.0)
-	h.GetFlashlightMetrics().UpdateWithAim(mm.GetViewPtr(), 0, 0, 0, 0, 1)
+	h.GetFlashlightMetrics().UpdateWithHand(mm, mm, 0, 0, 0, 0, 1)
 
 	var sl [metrics.ShadowLightsCount]*metrics.Light
 	for i := range metrics.ShadowLightsCount {
@@ -169,7 +168,7 @@ func BenchmarkComputeShadowsRigid256(b *testing.B) {
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			aim := float32((i%16)-8) * 0.002
-			fm.UpdateWithAim(mm.GetViewPtr(), aim, 0, aim, 0, 1)
+			fm.UpdateWithHand(mm, mm, aim, 0, aim, 0, 1)
 			d.Prepare()
 			bv.ComputeShadows(en, d)
 			d.RenderWithTiles(bv.GetDrawCommandsOpaque(), bv.GetShadowTiles())
@@ -186,7 +185,7 @@ func BenchmarkComputeShadowsRigid256(b *testing.B) {
 			cx := float32((i%32)-16) * 0.1
 			mm.SetCenter(cx, 0, 0)
 			mm.Update(vi, 1.0, 1.0)
-			fm.UpdateWithAim(mm.GetViewPtr(), cx*0.01, 0, cx*0.01, 0, 1)
+			fm.UpdateWithHand(mm, mm, cx*0.01, 0, cx*0.01, 0, 1)
 			d.Prepare()
 			bv.ComputeShadows(en, d)
 			d.RenderWithTiles(bv.GetDrawCommandsOpaque(), bv.GetShadowTiles())
@@ -235,21 +234,21 @@ func BenchmarkComputeShadowsRealMaps(b *testing.B) {
 			}
 			pl := en.GetPlayer()
 			vi := engine.NewViewMatrix()
-			en.Compute(pl, vi)
+			en.Compute()
 
 			rCtx := &benchShadowCtx{}
-			glTex := vramtex.NewTextures(rCtx)
-			if err := glTex.Setup(en.GetTextures()); err != nil {
-				b.Fatalf("textures setup: %v", err)
-			}
 			mCal := en.GetCalibration()
 			mCal.EnableShadows = true
 			mCal.EnableShadowLights = true
 			mCal.MSAASamples = 0
+			glTex := vramtex.NewTextures(rCtx, mCal.TextureNearest, mCal.TextureAnisotropic, mCal.TextureMipMap)
+			if err := glTex.Setup(); err != nil {
+				b.Fatalf("textures setup: %v", err)
+			}
 
 			bv := NewBuilder(rCtx, glTex, mCal, pl)
 			h := shaders.NewHandler(bv.GetVerticesStride(), bv.GetLightsStride())
-			if err := h.Setup(rCtx, mCal, pl.GetFlash(), 640, 480); err != nil {
+			if err := h.Setup(rCtx, glTex, mCal, pl.GetFlash(), 640, 480); err != nil {
 				b.Fatalf("Handler.Setup: %v", err)
 			}
 			if err := h.GetMain().Init(); err != nil {
@@ -267,7 +266,7 @@ func BenchmarkComputeShadowsRealMaps(b *testing.B) {
 			mm.SetCenter(float32(mCal.MapCenterX), float32(mCal.MapCenterZ), float32(mCal.LightCamY)+2.0)
 			sx, sy := mm.GetScale3d(640, 480, float32(mCal.AspectRatio), float32(mCal.FovVerticalDegrees))
 			mm.Update(vi, sx, sy)
-			fm.UpdateWithAim(mm.GetViewPtr(), 0, 0, 0, 0, 1)
+			fm.UpdateWithHand(mm, mm, 0, 0, 0, 0, 1)
 
 			bv.Compute(640, 480, vi, en)
 			shadowLights, shadowLightsCount := bv.GetShadowLights()
@@ -283,7 +282,7 @@ func BenchmarkComputeShadowsRealMaps(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				aim := float32((i%16)-8) * 0.002
-				fm.UpdateWithAim(mm.GetViewPtr(), aim, 0, aim, 0, 1)
+				fm.UpdateWithHand(mm, mm, aim, 0, aim, 0, 1)
 				d.Prepare()
 				bv.ComputeShadows(en, d)
 				d.RenderWithTiles(bv.GetDrawCommandsOpaque(), bv.GetShadowTiles())

@@ -10,6 +10,8 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/materials"
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
+	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
@@ -67,7 +69,7 @@ func makeLiftTestWorld(t *testing.T, lip float64, openZ float64, waitSeconds flo
 	mats := materials.NewMaterials(&liftTestTexHandler{tex: matTex})
 	tMat := mats.GetMaterial(cfgMat)
 
-	vol := volumes.NewVolumeConcrete(0, "floor", "floor")
+	vol := volumes.NewVolumeConcrete(0, "floor", "floor", aabb.NewTree(512, 0.0), collisions.NewSolver(false, 10, 0.1, 0.5, 0, 0, 9.8), false)
 	vol.AddFace(volumes.NewFace([3]geometry.XYZ{{X: -500, Y: -500, Z: 0}, {X: 500, Y: -500, Z: 0}, {X: 500, Y: 500, Z: 0}}, tMat))
 	vol.AddFace(volumes.NewFace([3]geometry.XYZ{{X: -500, Y: -500, Z: 0}, {X: 500, Y: 500, Z: 0}, {X: -500, Y: 500, Z: 0}}, tMat))
 	vols := model.NewVolumesFromSlice([]*volumes.Volume{vol})

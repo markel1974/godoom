@@ -10,6 +10,7 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/buffers"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/draws"
+	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/vramtex"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/metrics"
 )
 
@@ -162,8 +163,12 @@ func setupDepthAtlas10TileTest(t testing.TB, staticCount int) (*recordingCtx, *D
 	flashCfg := config.NewFlash()
 	flashCfg.Intensity = 0.05
 	flash := things.NewFlash(flashCfg)
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, flash, 640, 480); err != nil {
+	if err := h.Setup(ctx, glTex, cal, flash, 640, 480); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {

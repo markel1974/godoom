@@ -16,10 +16,25 @@ import (
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/draws"
+	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/gpu/vramtex"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/metrics"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/shaders/atlas"
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
+
+// testFrameLights is a minimal IFrameLights stub for sun/fog tests that need a
+// valid scene-directional light without pulling in the builder package.
+type testFrameLights struct {
+	hasDir bool
+	dir    [3]float32
+	color  [4]float32
+}
+
+func (f testFrameLights) HasSceneDir() bool                          { return f.hasDir }
+func (f testFrameLights) GetSceneDir() (float32, float32, float32)  { return f.dir[0], f.dir[1], f.dir[2] }
+func (f testFrameLights) GetSceneColorInt() (float32, float32, float32, float32) {
+	return f.color[0], f.color[1], f.color[2], f.color[3]
+}
 
 type subDataCall struct {
 	target uint32
@@ -451,8 +466,12 @@ func newTestHandler(t *testing.T, ctx *recordingCtx) *Handler {
 	flashCfg.ZNear = 0.1
 	flashCfg.ZFar = 2048.0
 	flash := things.NewFlash(flashCfg)
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, flash, 640, 480); err != nil {
+	if err := h.Setup(ctx, glTex, cal, flash, 640, 480); err != nil {
 		t.Fatalf("Handler.Setup failed: %v", err)
 	}
 	return h
@@ -638,8 +657,12 @@ func newTestHandlerWithMSAA(t *testing.T, ctx *recordingCtx, samples int) *Handl
 	flashCfg.ZNear = 0.1
 	flashCfg.ZFar = 2048.0
 	flash := things.NewFlash(flashCfg)
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, flash, 640, 480); err != nil {
+	if err := h.Setup(ctx, glTex, cal, flash, 640, 480); err != nil {
 		t.Fatalf("Handler.Setup failed: %v", err)
 	}
 	return h
@@ -993,8 +1016,12 @@ func TestDepthRenderShadowAtlasStateIsolationAndPolygonOffset(t *testing.T) {
 	flashCfg.Intensity = 0.02
 	flashCfg.Falloff = 2000.0
 	flash := things.NewFlash(flashCfg)
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, flash, 640, 480); err != nil {
+	if err := h.Setup(ctx, glTex, cal, flash, 640, 480); err != nil {
 		t.Fatalf("Handler.Setup failed: %v", err)
 	}
 	m := h.GetMain()
@@ -1105,19 +1132,15 @@ func TestFlashlightShadowAlignmentAndDepthPrecision(t *testing.T) {
 	flash := things.NewFlash(flashCfg)
 
 	flM := metrics.NewFlashlight(flash)
-	identityView := [16]float32{
-		1, 0, 0, 0,
-		0, 1, 0, 0,
-		0, 0, 1, 0,
-		0, 0, 0, 1,
-	}
+	// NewMap() initializes its view matrix to identity, matching the old identity-view test rig.
+	idMap := metrics.NewMap()
 
 	const flashX = float32(5.0)
 	const flashY = float32(-0.9)
 	const sens = float32(0.01)
 
-	flM.Update(&identityView[0], flashX, flashY, sens)
-	dirX, dirY, dirZ := flM.ComputeAim(flashX, flashY, sens)
+	flM.UpdateWithHand(idMap, idMap, flashX, flashY, flashX, flashY, sens)
+	_, _, _, dirX, dirY, dirZ := flM.Resolve(flashX, flashY, sens)
 
 	// Spot direction matches main_opaque.frag: normalize(vec3(dirX,dirY,dirZ)*512 - vec3(flashX,flashY,0))
 	tx, ty, tz := dirX*512.0-flashX, dirY*512.0-flashY, dirZ*512.0
@@ -1147,12 +1170,12 @@ func TestFlashlightShadowAlignmentAndDepthPrecision(t *testing.T) {
 		t.Fatalf("unexpected depth value pz=%.6f at d=200 (want tighter near-plane resolution <0.992)", pz)
 	}
 
-	// Verify UpdateWithAim aligns shadow camera from wall-clamped origin (14, -0.9, 0) toward raw SwayOffsetX=50 target.
-	flM.UpdateWithAim(&identityView[0], 14.0, flashY, 50.0, flashY, sens)
-	ax, ay, az := flM.ResolveAim(14.0, flashY, sens)
+	// Verify UpdateWithHand aligns shadow camera from wall-clamped origin (14, -0.9, 0) toward raw SwayOffsetX=50 target.
+	flM.UpdateWithHand(idMap, idMap, 14.0, flashY, 50.0, flashY, sens)
+	_, _, _, ax, ay, az := flM.Resolve(14.0, flashY, sens)
 	wantAimX := float32(flashCfg.OffsetX) - 50.0*sens
 	if math.Abs(float64(ax-wantAimX)) > 1e-5 {
-		t.Fatalf("ResolveAim did not preserve configured raw sway direction: got %v, want %v", ax, wantAimX)
+		t.Fatalf("Resolve did not preserve configured raw sway direction: got %v, want %v", ax, wantAimX)
 	}
 	atx, aty, atz := ax*512.0-14.0, ay*512.0-flashY, az*512.0
 	atLen := float32(math.Sqrt(float64(atx*atx + aty*aty + atz*atz)))
@@ -1277,7 +1300,7 @@ func TestDepthDoubleBufferShadowAtlasAndUnbinds(t *testing.T) {
 	if ctx.boundTex2D[0] != 0 {
 		t.Fatalf("Bloom.Render left TEXTURE_2D bound on unit 0: %d", ctx.boundTex2D[0])
 	}
-	p.Render(640, 480)
+	p.Render(640, 480, true)
 	if ctx.boundTex2D[0] != 0 || ctx.boundTex2D[1] != 0 {
 		t.Fatalf("Post.Render left TEXTURE_2D bound on units 0/1: %d, %d", ctx.boundTex2D[0], ctx.boundTex2D[1])
 	}
@@ -1508,8 +1531,12 @@ func TestDepthPerTileCachingWithDoubleBufferAndInvalidate(t *testing.T) {
 	flashCfg.Intensity = 0.05
 	flash := things.NewFlash(flashCfg)
 
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, flash, 640, 480); err != nil {
+	if err := h.Setup(ctx, glTex, cal, flash, 640, 480); err != nil {
 		t.Fatalf("Handler.Setup: %v", err)
 	}
 	if err := h.GetMain().Init(); err != nil {
@@ -1678,8 +1705,12 @@ func TestMainPerFrameAndShadowLightsUBOOncePerFrameAndZeroAllocs(t *testing.T) {
 	flashCfg.Intensity = 0.08
 	flash := things.NewFlash(flashCfg)
 
+	glTex := vramtex.NewTextures(ctx, cal.TextureNearest, cal.TextureAnisotropic, cal.TextureMipMap)
+	if err := glTex.Setup(); err != nil {
+		t.Fatalf("textures setup: %v", err)
+	}
 	h := NewHandler(80, 64)
-	if err := h.Setup(ctx, cal, flash, 1280, 720); err != nil {
+	if err := h.Setup(ctx, glTex, cal, flash, 1280, 720); err != nil {
 		t.Fatalf("Handler.Setup failed: %v", err)
 	}
 	m := h.GetMain()
@@ -1752,8 +1783,8 @@ func TestMainPerFrameAndShadowLightsUBOOncePerFrameAndZeroAllocs(t *testing.T) {
 	// Setup rotated camera, flashlight, 3 dynamic shadow lights, sun CSM and fog.
 	vi := makeRotatedViewMatrix(t)
 	h.GetMapMetrics().Update(vi, 1.2, 1.5)
-	h.UpdateSunAndFog(1.2, 1.5)
-	h.GetFlashlightMetrics().UpdateWithAim(h.GetMapMetrics().GetViewPtr(), 2.5, -1.25, 2.5, -1.25, 0.5)
+	h.UpdateSunAndFog(1.2, 1.5, testFrameLights{hasDir: true, dir: [3]float32{0.3, -0.9, 0.2}, color: [4]float32{1, 0.95, 0.9, 1}})
+	h.GetFlashlightMetrics().UpdateWithHand(h.GetMapMetrics(), h.GetMapMetrics(), 2.5, -1.25, 2.5, -1.25, 0.5)
 
 	var shadowLights [metrics.ShadowLightsCount]*metrics.Light
 	for i := range 3 {
@@ -1834,7 +1865,7 @@ func TestMainPerFrameAndShadowLightsUBOOncePerFrameAndZeroAllocs(t *testing.T) {
 	if len(pfWords) != perFrameBlockWords {
 		t.Fatalf("uploaded PerFrameBlock words=%d, want %d", len(pfWords), perFrameBlockWords)
 	}
-	viewWant := h.GetMapMetrics().GetView()
+	viewWant := unsafe.Slice(h.GetMapMetrics().GetViewPtr(), 16)
 	for i := range 16 {
 		if got := math.Float32frombits(pfWords[pfOffView+i]); math.Abs(float64(got-viewWant[i])) > 1e-6 {
 			t.Fatalf("PerFrameBlock view[%d]=%v, want %v", i, got, viewWant[i])

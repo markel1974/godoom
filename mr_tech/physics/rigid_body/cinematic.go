@@ -459,9 +459,11 @@ func (e *Cinematic) DampCalmRagdoll() {
 	if e.keepUpright || e.invMass <= 0.0 {
 		return
 	}
-	vSq := e.vx*e.vx + e.vy*e.vy + e.vz*e.vz
+	// Use horizontal velocity squared for the gate: vz can be high from gravity
+	// accumulation on tilted grounded bodies even when the limb is essentially at rest.
+	hSpdSq := e.vx*e.vx + e.vy*e.vy
 	wSq := e.wx*e.wx + e.wy*e.wy + e.wz*e.wz
-	if vSq < 25.0 && wSq < 0.16 {
+	if hSpdSq < 25.0 && wSq < 0.16 {
 		e.scaleCalmMotion(e.calmRagdollDamping)
 	}
 }
@@ -511,9 +513,11 @@ func (e *Cinematic) DampCalmSettling(pushSq float64) {
 	if e.keepUpright || e.invMass <= 0.0 || !e.onGround || pushSq > e.calmPushSlopSq {
 		return
 	}
-	vSq := e.vx*e.vx + e.vy*e.vy + e.vz*e.vz
+	// Use horizontal velocity squared for the gate: vz can be high from gravity
+	// accumulation on tilted grounded bodies even when the body is essentially at rest.
+	hSpdSq := e.vx*e.vx + e.vy*e.vy
 	wSq := e.wx*e.wx + e.wy*e.wy + e.wz*e.wz
-	if vSq < 9.0 && wSq < e.calmAngVelSq {
+	if hSpdSq < 9.0 && wSq < e.calmAngVelSq {
 		e.scaleCalmAxes(e.calmSettlingDamping, e.calmAngSettlingDamping)
 	}
 }
@@ -876,6 +880,11 @@ func (e *Cinematic) Update(ax0, ax1, ax2 float64) {
 	angSpdSq := e.wx*e.wx + e.wy*e.wy + e.wz*e.wz
 	groundedFlat := e.onGround && (e.keepUpright || (!e.isTilted && linSpdSq < e.vMin*e.vMin && angSpdSq < sleepAngVelMaxSq))
 
+	// Check if body is effectively at rest (very low horizontal and angular velocity)
+	// but not grounded. This prevents phantom vz accumulation for joint-supported ragdolls.
+	// Only apply when vz is already negative (falling) to avoid interfering with upward motion.
+	atRest := !e.onGround && linSpdSq < 0.25 && angSpdSq < 0.16 && e.vz < -0.5
+
 	if groundedFlat {
 		if e.vz < 0.0 {
 			e.vz = 0.0
@@ -883,6 +892,9 @@ func (e *Cinematic) Update(ax0, ax1, ax2 float64) {
 		if e.az > 0.0 {
 			e.vz += e.az * e.dt
 		}
+	} else if atRest {
+		// Zero vz for at-rest bodies to prevent gravity accumulation
+		e.vz = 0.0
 	} else {
 		e.vz += (e.az - e.gForce) * e.dt
 	}

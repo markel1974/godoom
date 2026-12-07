@@ -4,20 +4,31 @@ import (
 	"testing"
 
 	"github.com/markel1974/godoom/mr_tech/config"
+	"github.com/markel1974/godoom/mr_tech/model/ithing"
 )
 
-func newTestWeapon(cfg *config.Weapon) *Weapon {
-	ct := &config.Thing{
-		Weapon:      cfg,
-		OnCollision: func(other config.IThingConfig, energy float64) {},
-		OnImpact:    func(other config.IThingConfig, energy float64, pos, normal geometry.XYZ) {},
-		OnBind:      func(self config.IThingConfig) {},
+// newTestWeapon builds a Weapon with firing/reload state only, bypassing geometry and physics setup.
+// This is safe because the tests only exercise Fire/Reload/Update timers, not spatial behavior.
+func newTestWeapon(cfg *config.WeaponSpec) *Weapon {
+	mag := cfg.MagazineSize
+	if mag <= 0 {
+		mag = 1
 	}
-	return NewWeapon(nil, ct, nil)
+	return &Weapon{
+		Base: &Base{
+			inbox: make(chan *ithing.ThingEvent, 1),
+			done:  make(chan struct{}),
+		},
+		force:        cfg.Force,
+		fireInterval: cfg.FireInterval,
+		rechargeTime: cfg.RechargeTime,
+		magazineSize: mag,
+		ammo:         mag,
+	}
 }
 
 func TestWeaponFiringAndCooldown(t *testing.T) {
-	cfg := &config.Weapon{
+	cfg := &config.WeaponSpec{
 		Force:        60000,
 		FireInterval: 0.5,
 		RechargeTime: 2.0,
@@ -71,7 +82,7 @@ func TestWeaponFiringAndCooldown(t *testing.T) {
 }
 
 func TestWeaponReloadMechanics(t *testing.T) {
-	cfg := &config.Weapon{
+	cfg := &config.WeaponSpec{
 		Force:        50000,
 		FireInterval: 0.1,
 		RechargeTime: 1.0,
@@ -117,7 +128,7 @@ func TestWeaponReloadMechanics(t *testing.T) {
 }
 
 func TestWeaponManualReload(t *testing.T) {
-	cfg := &config.Weapon{
+	cfg := &config.WeaponSpec{
 		Force:        50000,
 		FireInterval: 0.1,
 		RechargeTime: 1.5,

@@ -7,8 +7,16 @@ import (
 	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 	"github.com/markel1974/godoom/mr_tech/textures"
 )
+
+// testVolume creates a volume with a default tree and solver for testing.
+func testVolume(modelId int, id, tag string) *Volume {
+	tree := aabb.NewTree(8, 0.0)
+	solver := collisions.NewSolver(true, 10, 0.1, 0.5, 0, 0, 9.8)
+	return NewVolumeConcrete(modelId, id, tag, tree, solver, false)
+}
 
 func TestFaceDeform(t *testing.T) {
 	solidMat := textures.NewMaterial("stone", nil, int(config.MaterialKindSolid))
@@ -79,7 +87,7 @@ func TestFaceDeformDent(t *testing.T) {
 	}
 	face := NewFace(tri, solidMat)
 
-	vol := NewVolumeConcrete(1, "vol_test", "wall")
+	vol := testVolume(1, "vol_test", "wall")
 	face.SetParent(vol)
 	vol.SetDirty(false)
 
@@ -147,7 +155,7 @@ func TestVolumeDeformDent(t *testing.T) {
 		{X: 0, Y: 10, Z: 0},
 	}
 
-	vol := NewVolumeConcrete(1, "vol_quad", "floor")
+	vol := testVolume(1, "vol_quad", "floor")
 	f1 := NewFace(t1, solidMat)
 	f2 := NewFace(t2, solidMat)
 	f1.SetParent(vol)
@@ -230,7 +238,7 @@ func TestFacesTessellateMinEdgeAndBuffers(t *testing.T) {
 		{X: 10, Y: 0, Z: 0},
 		{X: 0, Y: 10, Z: 0},
 	}
-	f := NewFaces(aabb.NewTree(16, 0.0), false)
+	f := NewFaces(aabb.NewTree(16, 0.0), 0, false)
 	f.Add(NewFace(tri, solidMat))
 
 	impact := geometry.XYZ{X: 0, Y: 0, Z: 0}
@@ -294,7 +302,7 @@ func TestFacesRebuildActiveEdges(t *testing.T) {
 			{X: 0, Y: 10, Z: 0},
 		}, nil)
 
-		faces := NewFaces(aabb.NewTree(4, 0.0), false)
+		faces := NewFaces(aabb.NewTree(4, 0.0), 0, false)
 		faces.Add(f1)
 		faces.Add(f2)
 		faces.Rebuild()
@@ -328,7 +336,7 @@ func TestFacesRebuildActiveEdges(t *testing.T) {
 			{X: 0, Y: 0, Z: 10},
 		}, nil)
 
-		faces := NewFaces(aabb.NewTree(4, 0.0), false)
+		faces := NewFaces(aabb.NewTree(4, 0.0), 0, false)
 		faces.Add(floorTri)
 		faces.Add(wallTri)
 		faces.Rebuild()
@@ -357,7 +365,7 @@ func TestFacesRebuildActiveEdges(t *testing.T) {
 			{X: 0, Y: 0, Z: 0},
 		}, nil)
 
-		faces := NewFaces(aabb.NewTree(4, 0.0), false)
+		faces := NewFaces(aabb.NewTree(4, 0.0), 0, false)
 		faces.Add(topTri)
 		faces.Add(frontTri)
 		faces.Rebuild()
@@ -375,7 +383,7 @@ func TestVolumeDeformUpdatesActiveEdges(t *testing.T) {
 	solidMat := textures.NewMaterial("stone", nil, int(config.MaterialKindSolid))
 
 	// Part A: fixed topology toggling coplanar -> convex ridge -> concave valley.
-	vol := NewVolumeConcrete(1, "deform_edges", "floor")
+	vol := testVolume(1, "deform_edges", "floor")
 	vol.SetAllowTessellate(false)
 
 	f1 := NewFace([3]geometry.XYZ{
@@ -413,7 +421,8 @@ func TestVolumeDeformUpdatesActiveEdges(t *testing.T) {
 	}
 
 	// Part B: with dynamic tessellation enabled, DeformDent subdivides and reclassifies all shared edges via Rebuild().
-	volTess := NewVolumeConcrete(2, "deform_tess_edges", "floor")
+	volTess := testVolume(2, "deform_tess_edges", "floor")
+	volTess.SetAllowTessellate(true)
 	t1 := NewFace([3]geometry.XYZ{
 		{X: 0, Y: 0, Z: 0},
 		{X: 40, Y: 0, Z: 0},
@@ -450,7 +459,8 @@ func TestVolumeDeformUpdatesActiveEdges(t *testing.T) {
 
 func TestVolumeDeformLocalityAndIncrementalTreeSync(t *testing.T) {
 	solidMat := textures.NewMaterial("stone", nil, int(config.MaterialKindSolid))
-	vol := NewVolumeConcrete(3, "wall_grid", "wall")
+	vol := testVolume(3, "wall_grid", "wall")
+	vol.SetAllowTessellate(true)
 	for ix := 0; ix < 10; ix++ {
 		for iz := 0; iz < 10; iz++ {
 			x0, x1 := float64(ix)*64.0, float64(ix+1)*64.0
@@ -518,7 +528,7 @@ func TestVolumeDeformLocalityAndIncrementalTreeSync(t *testing.T) {
 
 func BenchmarkVolumeDeformRepeat(b *testing.B) {
 	solidMat := textures.NewMaterial("stone", nil, int(config.MaterialKindSolid))
-	vol := NewVolumeConcrete(4, "bench_wall", "wall")
+	vol := testVolume(4, "bench_wall", "wall")
 	for ix := 0; ix < 12; ix++ {
 		for iz := 0; iz < 12; iz++ {
 			x0, x1 := float64(ix)*64.0, float64(ix+1)*64.0

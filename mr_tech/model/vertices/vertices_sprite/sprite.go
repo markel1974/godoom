@@ -160,7 +160,7 @@ func (v *Sprite) GetHash() uint64 {
 	return h
 }
 
-// HasParent reports whether the Sprite has a parent element.
+// PartHasParent reports whether the Sprite has a parent element.
 func (v *Sprite) PartHasParent() bool {
 	return false
 }

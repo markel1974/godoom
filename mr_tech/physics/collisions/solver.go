@@ -506,7 +506,16 @@ func (t *Solver) StageApply() {
 				if !hasInelasticId || lastInelasticId != rId {
 					bestNX, bestNY, bestNZ, bestPX, bestPY, bestPZ, bestEnergy := t.bestInelasticImpact(i, rId)
 					t.entity.SetActiveContact(bestNX, bestNY, bestNZ, bestPX, bestPY, bestPZ)
-					t.onInelasticCollision(rParent.GetObject(), bestEnergy)
+					// Use the Volume (parent) if available, otherwise fall back to sector object
+					collObj := rParent.GetObject()
+					if remoteFace := slot.GetRemoteFace(); remoteFace != nil {
+						if parent := remoteFace.GetParent(); parent != nil {
+							if obj, ok := parent.(aabb.IObject); ok {
+								collObj = obj
+							}
+						}
+					}
+					t.onInelasticCollision(collObj, bestEnergy)
 					t.entity.ClearActiveContact()
 					lastInelasticId = rId
 					hasInelasticId = true

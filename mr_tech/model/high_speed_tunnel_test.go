@@ -29,14 +29,14 @@ func runHighSpeedStep(t *testing.T, vols *Volumes, cx, cy, cz, w, h, d, vx, vy, 
 	solver.SetCanSleep(false)
 	solver.SetMaxStep(18.0)
 
-	coord := collisions.NewCoordinator(10, 16)
-	queryContacts := func(cage *collisions.Cage, _ func(*collisions.Solver)) {
+	queryContacts := func(cage *collisions.Cage, _ collisions.WakeRunningFn) {
 		vols.QueryCollisionCage(cage, maxOverlaps)
 	}
+	coord := collisions.NewCoordinator(10, 16, queryContacts, vols.ClampStaticCage)
 	for s := 0; s < steps; s++ {
 		coord.Reset()
 		coord.Stage(solver)
-		coord.Step(queryContacts, vols.ClampStaticCage)
+		coord.Step()
 	}
 	return ent.GetCenter()
 }
@@ -81,21 +81,23 @@ func TestHighSpeedWallTunneling(t *testing.T) {
 
 	// Busy multi-volume scene >512 triangles before the far wall volume (relies on ClampStaticCage)
 	mat := textures.NewMaterial("solid", nil, 0)
-	volFloor := volumes.NewVolumeConcrete(0, "floor_busy", "floor")
+	treeBusy := aabb.NewTree(512, 0.0)
+	solverBusy := collisions.NewSolver(false, 10, 0.1, 0.5, 0, 0, 9.8)
+	volFloor := volumes.NewVolumeConcrete(0, "floor_busy", "floor", treeBusy, solverBusy, false)
 	for k := 0; k < 600; k++ {
 		fx := float64(k%30) * 10.0
 		fy := float64(k/30)*10.0 - 100.0
 		volFloor.AddFace(volumes.NewFace([3]geometry.XYZ{
 			{X: fx, Y: fy, Z: 0}, {X: fx + 8, Y: fy, Z: 0}, {X: fx, Y: fy + 8, Z: 0},
-		}, "f", mat))
+		}, mat))
 	}
-	volWall := volumes.NewVolumeConcrete(1, "back_wall", "wall")
+	volWall := volumes.NewVolumeConcrete(1, "back_wall", "wall", treeBusy, solverBusy, false)
 	volWall.AddFace(volumes.NewFace([3]geometry.XYZ{
 		{X: 250, Y: 200, Z: 0}, {X: 250, Y: -200, Z: 0}, {X: 250, Y: -200, Z: 200},
-	}, "w", mat))
+	}, mat))
 	volWall.AddFace(volumes.NewFace([3]geometry.XYZ{
 		{X: 250, Y: 200, Z: 0}, {X: 250, Y: -200, Z: 200}, {X: 250, Y: 200, Z: 200},
-	}, "w", mat))
+	}, mat))
 	volsBusy := NewVolumesFromSlice([]*volumes.Volume{volFloor, volWall})
 	if err := volsBusy.Setup(); err != nil {
 		t.Fatal(err)
@@ -211,16 +213,16 @@ func TestHighSpeedWallTunneling(t *testing.T) {
 			t.Fatal(err)
 		}
 		solver.SetCanSleep(false)
-		coord := collisions.NewCoordinator(10, 16)
-		queryContacts := func(cage *collisions.Cage, _ func(*collisions.Solver)) {
+		queryContacts := func(cage *collisions.Cage, _ collisions.WakeRunningFn) {
 			volsFlat.QueryCollisionCage(cage, 512)
 		}
+		coord := collisions.NewCoordinator(10, 16, queryContacts, volsFlat.ClampStaticCage)
 		for step := 0; step < 10; step++ {
 			cx, cy, cz := ent.GetCenter()
 			ent.AddForceAtPoint(500000.0, 120000.0, 0.0, cx, cy+12.0, cz+3.0)
 			coord.Reset()
 			coord.Stage(solver)
-			coord.Step(queryContacts, volsFlat.ClampStaticCage)
+			coord.Step()
 			if nx, _, _ := ent.GetCenter(); nx > 100.0 {
 				t.Fatalf("spinning shot 6DoF object tunneled through flat wall at step %d: x=%.3f > 100.0", step, nx)
 			}

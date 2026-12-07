@@ -247,10 +247,7 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	vi.lightIntensity = player.GetLightIntensity()
 	vi.swayX, vi.swayY, vi.swaySensitivity = player.GetSway()
 	// Post-Sync ViewMatrix
-	// Prefer the entity's cinematic dt (kept in sync with the engine's fixed
-	// physics step); fall back to the engine's fixed dt if unset. The hardcoded
-	// 1/60 literal has been removed so the camera lag always tracks the same
-	// fixed step the simulation uses.
+	// Prefer the entity's cinematic dt
 	dt := player.GetEntity().GetDt()
 	if dt <= 0.0 {
 		dt = GetFixedDt()

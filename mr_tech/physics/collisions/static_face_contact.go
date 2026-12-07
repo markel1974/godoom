@@ -135,9 +135,17 @@ func (fc *StaticFaceContact) Commit(s *Cage, lAABB *aabb.AABB) {
 
 		// Volume Priority per le mesh statiche
 		if fc.dist < s.distance {
-			if volume := rFace.GetParentSolver(); volume != nil {
-				s.volumeObj = volume.GetObject()
-				s.distance = fc.dist
+			if parent := rFace.GetParent(); parent != nil {
+				if obj, ok := parent.(aabb.IObject); ok {
+					s.volumeObj = obj
+					s.distance = fc.dist
+				}
+			}
+			if s.volumeObj == nil {
+				if solver := rFace.GetParentSolver(); solver != nil {
+					s.volumeObj = solver.GetObject()
+					s.distance = fc.dist
+				}
 			}
 		}
 

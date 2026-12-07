@@ -134,7 +134,7 @@ func (ws *WorldStreamer) replanStreaming(center SectorCoord) {
 	ws.pendingActivate = ws.pendingActivate[:0]
 	ws.pendingEvict = ws.pendingEvict[:0]
 
-	// 1. Identify sectors that need to be evicted (distance > unloadRadius)
+	// Identify sectors that need to be evicted (distance > unloadRadius)
 	for coord, s := range ws.activeSectors {
 		dist := coord.ChebyshevDistance(center)
 		if dist > ws.unloadRadius {
@@ -152,7 +152,7 @@ func (ws *WorldStreamer) replanStreaming(center SectorCoord) {
 		}
 	}
 
-	// 2. Identify sectors that need to be activated (distance <= loadRadius)
+	// Identify sectors that need to be activated (distance <= loadRadius)
 	for dy := -ws.loadRadius; dy <= ws.loadRadius; dy++ {
 		for dx := -ws.loadRadius; dx <= ws.loadRadius; dx++ {
 			targetCoord := SectorCoord{X: center.X + dx, Y: center.Y + dy}
@@ -164,7 +164,7 @@ func (ws *WorldStreamer) replanStreaming(center SectorCoord) {
 		}
 	}
 
-	// 3. Identify distant proxy sectors
+	// Identify distant proxy sectors
 	for dy := -ws.distantRadius; dy <= ws.distantRadius; dy++ {
 		for dx := -ws.distantRadius; dx <= ws.distantRadius; dx++ {
 			targetCoord := SectorCoord{X: center.X + dx, Y: center.Y + dy}

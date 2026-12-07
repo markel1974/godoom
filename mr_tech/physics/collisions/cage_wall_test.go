@@ -80,7 +80,7 @@ func (f *testFace) GetNormalAbs() (float64, float64, float64) {
 func (f *testFace) Translate(int, float64, float64, float64) (float64, float64, float64) {
 	return 0, 0, 0
 }
-func (f *testFace) GetParent() *Solver                { return nil }
+func (f *testFace) GetParent() any                    { return nil }
 func (f *testFace) GetParentSolver() *Solver          { return nil }
 func (f *testFace) Get0() (float64, float64, float64) { return f.v0[0], f.v0[1], f.v0[2] }
 func (f *testFace) Get1() (float64, float64, float64) { return f.v1[0], f.v1[1], f.v1[2] }

@@ -8,7 +8,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/ithing"
 	"github.com/markel1974/godoom/mr_tech/model/materials"
-	"github.com/markel1974/godoom/mr_tech/model/vertices"
 	"github.com/markel1974/godoom/mr_tech/model/vertices/vertices_element_3d"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
@@ -50,9 +49,11 @@ func (o *stepTestObject) GetEntity() *rigid_body.Entity {
 
 func newSolidVolume(faces [][3]geometry.XYZ) *Volumes {
 	mat := textures.NewMaterial("solid", nil, 0)
-	vol := volumes.NewVolumeConcrete(0, "test_vol", "test")
+	tree := aabb.NewTree(512, 0.0)
+	solver := collisions.NewSolver(false, 10, 0.1, 0.5, 0, 0, 9.8) // static: dynamic=false
+	vol := volumes.NewVolumeConcrete(0, "test_vol", "test", tree, solver, false)
 	for _, tri := range faces {
-		f := volumes.NewFace(tri, "solid", mat)
+		f := volumes.NewFace(tri, mat)
 		vol.AddFace(f)
 	}
 	vs := NewVolumesFromSlice([]*volumes.Volume{vol})
@@ -149,20 +150,20 @@ func TestStaticVolumeLocationAndInelasticCallback(t *testing.T) {
 	obj.ent.SetV(600.0, 0.0, 0.0)
 	solver.SetCanSleep(false)
 
-	var gotOther collisions.IObject
+	var gotOther aabb.IObject
 	var gotEnergy float64
-	solver.SetInelasticCollision(func(other collisions.IObject, energy float64) {
+	solver.SetInelasticCollision(func(other aabb.IObject, energy float64) {
 		gotOther = other
 		gotEnergy = energy
 	})
 
-	coord := collisions.NewCoordinator(10, 8)
-	queryContacts := func(cage *collisions.Cage, _ func(*collisions.Solver)) {
+	queryContacts := func(cage *collisions.Cage, _ collisions.WakeRunningFn) {
 		vols.QueryCollisionCage(cage, 512)
 	}
+	coord := collisions.NewCoordinator(10, 8, queryContacts, vols.ClampStaticCage)
 	coord.Reset()
 	coord.Stage(solver)
-	coord.Step(queryContacts, vols.ClampStaticCage)
+	coord.Step()
 
 	if solver.GetLocation() != vol {
 		t.Fatalf("expected solver location %p (%v), got %v", vol, vol, solver.GetLocation())
@@ -202,7 +203,7 @@ func TestVertices3DEntrySetupAfterFrameSwitch(t *testing.T) {
 	tCfg := config.NewConfigThing("test_md2", geometry.XYZ{}, 0, config.ThingEnemyDef, 80, 10, 20, 0)
 	tCfg.Element3D = entryCfg
 
-	v := vertices_element_3d.NewElement3D(tCfg, mats)
+	v := vertices_element_3d.NewElement3D(tCfg, mats, vertices_element_3d.NewTemplates())
 	th := &stubVerticesThing{verts: v}
 	if err := v.Setup(th); err != nil {
 		t.Fatalf("Vertices3DEntry.Setup failed: %v", err)

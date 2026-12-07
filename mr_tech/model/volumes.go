@@ -293,6 +293,15 @@ func (q *deformQueryObj) GetAABB() *aabb.AABB {
 	return &q.box
 }
 
+// aabbObject wraps a raw AABB so it satisfies aabb.IObject for query helpers.
+type aabbObject struct {
+	box *aabb.AABB
+}
+
+func (o *aabbObject) GetAABB() *aabb.AABB {
+	return o.box
+}
+
 // Deform applies an impulse deformation around impact to all overlapping deformable volumes in the spatial tree.
 func (s *Volumes) Deform(impact, impulse geometry.XYZ, radius float64) bool {
 	if radius <= 0 || math.IsNaN(radius) || math.IsInf(radius, 0) {

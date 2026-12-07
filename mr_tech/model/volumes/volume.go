@@ -111,6 +111,7 @@ func (v *Volume) Sync() {
 		cx, cy, cz := v.faces.GetCentroid()
 		ixx, ixy, ixz, iyy, iyz, izz := v.faces.GetInertia()
 		v.solver.Rebuild(minX, minY, minZ, w, h, d, cx, cy, cz, ixx, ixy, ixz, iyy, iyz, izz)
+		v.aabb = v.solver.GetEntity().GetAABB() // Refresh AABB pointer after solver rebuild
 	}
 	v.dirty = true
 	globalVolumeDirtyEpoch.Add(1)
@@ -329,6 +330,15 @@ func (v *Volume) Deform(impact geometry.XYZ, impulse geometry.XYZ, radius float6
 	v.Sync()
 	v.SetDirty(true)
 	return true
+}
+
+// DeformDent dents the volume inward along the given normal at impact by depth within radius.
+func (v *Volume) DeformDent(impact geometry.XYZ, normal geometry.XYZ, depth, radius float64) bool {
+	if radius <= 0 || depth <= 0 {
+		return false
+	}
+	impulse := geometry.XYZ{X: -float64(normal.X) * depth, Y: -float64(normal.Y) * depth, Z: -float64(normal.Z) * depth}
+	return v.Deform(impact, impulse, radius)
 }
 
 // SyncTree synchronizes the volume's face spatial tree with the current face state.

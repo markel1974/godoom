@@ -45,6 +45,8 @@ type IFace interface {
 	IsSingleSided() bool
 
 	ActiveEdgeMask() uint8
+
+	GetParent() any
 }
 
 const (

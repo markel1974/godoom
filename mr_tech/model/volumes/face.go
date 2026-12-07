@@ -349,7 +349,7 @@ func (fc *Face) GetParentSolver() *collisions.Solver {
 }
 
 // GetParent returns the volume that owns this face.
-func (fc *Face) GetParent() *Volume {
+func (fc *Face) GetParent() any {
 	return fc.parent
 }
 

@@ -5,6 +5,7 @@ import (
 
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/collisions"
 )
 
 func TestSectorCoordConversionsAndDistances(t *testing.T) {
@@ -53,7 +54,7 @@ func TestStreamingRingActivationAndHysteresis(t *testing.T) {
 			coord := SectorCoord{X: x, Y: y}
 			sec := NewSector(coord, cellSize)
 			// Mock volume to test tree insertion
-			vol := volumes.NewVolumeConcrete(0, "vol_"+string(rune(x+100))+"_"+string(rune(y+100)), "test")
+			vol := volumes.NewVolumeConcrete(0, "vol_"+string(rune(x+100))+"_"+string(rune(y+100)), "test", tree, collisions.NewSolver(false, 10, 0.1, 0.5, 0, 0, 9.8), false)
 			sec.AddVolume(vol)
 			streamer.RegisterSector(sec)
 		}

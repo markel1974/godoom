@@ -131,7 +131,9 @@ func (pr *Player) SetWeapon(weapon *Weapon) {
 // Jump attempts to make the enemy leap with the given horizontal movement and vertical scaling, reporting success.
 func (pr *Player) Jump(leapX float64, leapY float64, zFactor float64) bool {
 	if pr.Base.Jump(pr, leapX, leapY, zFactor) {
-		pr.cfg.Object.SetState(config.EnemyStateJump)
+		if pr.cfg.Object != nil {
+			pr.cfg.Object.SetState(config.EnemyStateJump)
+		}
 		return true
 	}
 	return false
@@ -148,7 +150,9 @@ func (pr *Player) FireHitscan(id string, pos geometry.XYZ, force float64, dirX, 
 // LaunchObject spawns a bullet at the specified position, angle, and pitch using predefined physical parameters.
 func (pr *Player) LaunchObject(throwableIndex int, onCollision config.CollisionFunc, onImpact config.ImpactFunc, pos geometry.XYZ, angle, pitch, speed float64) {
 	pr.things.CreateThrowable(pr, throwableIndex, onCollision, onImpact, pr.GetLocation(), pos, angle, pitch, speed)
-	pr.cfg.Object.SetState(config.EnemyStateAttack)
+	if pr.cfg.Object != nil {
+		pr.cfg.Object.SetState(config.EnemyStateAttack)
+	}
 }
 
 // PostMessage sends the provided ThingEvent to the Player's inbox channel for processing.
@@ -259,8 +263,10 @@ func (pr *Player) Move(impulse float64, up, down, left, right bool) {
 		dirY := fy / mag
 		pr.MoveTowards(dirX, dirY, pr.maxSpeed*impulse, pr.maxSpeed)
 
-		pr.cfg.Object.SetState(config.EnemyStateWalk)
-	} else {
+		if pr.cfg.Object != nil {
+			pr.cfg.Object.SetState(config.EnemyStateWalk)
+		}
+	} else if pr.cfg.Object != nil {
 		pr.cfg.Object.SetState(config.EnemyStateIdle)
 	}
 }
@@ -283,12 +289,16 @@ func (pr *Player) SetDucking() {
 	pr.ducking = !pr.ducking
 	if pr.ducking {
 		entity.SetSize(entity.GetWidth(), entity.GetHeight(), entity.GetDepth()*0.5)
-		pr.cfg.Object.SetState(config.EnemyStateKneel)
+		if pr.cfg.Object != nil {
+			pr.cfg.Object.SetState(config.EnemyStateKneel)
+		}
 		//p.pos.Z -= p.entity.GetDepth() * 0.25
 	} else {
 		//p.pos.Z += p.entity.GetDepth() * 0.25
 		entity.SetSize(entity.GetWidth(), entity.GetHeight(), entity.GetDepth()*2.0)
-		pr.cfg.Object.SetState(config.EnemyStateIdle)
+		if pr.cfg.Object != nil {
+			pr.cfg.Object.SetState(config.EnemyStateIdle)
+		}
 	}
 }
 
@@ -395,8 +405,10 @@ func (pr *Player) afterApply() {
 	}
 
 	if rawSpeed < frameMaxSpeed {
-		if pr.cfg.Object.GetState() == config.EnemyStateRun || pr.cfg.Object.GetState() == config.EnemyStateWalk {
-			pr.cfg.Object.SetState(config.EnemyStateIdle)
+		if pr.cfg.Object != nil {
+			if pr.cfg.Object.GetState() == config.EnemyStateRun || pr.cfg.Object.GetState() == config.EnemyStateWalk {
+				pr.cfg.Object.SetState(config.EnemyStateIdle)
+			}
 		}
 	}
 }
@@ -416,7 +428,9 @@ func (pr *Player) Throw(throwableIndex int, speed float64) {
 	spawnZ := camZ - (pr.getEyeHeight(entity) * 0.5)
 	spawnPos := geometry.XYZ{X: spawnX, Y: spawnY, Z: spawnZ}
 	pr.LaunchObject(throwableIndex, pr.onCollision, pr.onImpact, spawnPos, pr.angle, -pr.pitch, speed)
-	pr.cfg.Object.SetState(config.EnemyStateAttack)
+	if pr.cfg.Object != nil {
+		pr.cfg.Object.SetState(config.EnemyStateAttack)
+	}
 }
 
 // Fire triggers a hitscan shot aligned with the active camera reticle target (when resolved) or along player look.

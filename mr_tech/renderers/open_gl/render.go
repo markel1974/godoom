@@ -360,7 +360,7 @@ func (w *RenderOpenGL) RenderPlayerMouseMove(mouseX float64, mouseY float64) {
 	}
 
 	// If in vehicle, use freeLook instead of player movement.
-	if w.inVehicle {
+	if w.currentVehicle != nil {
 		w.freeLookYaw -= mouseX * 0.03
 		w.freeLookPitch += mouseY * 0.03
 		// Clamp pitch to reasonable range.

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/markel1974/godoom/mr_tech/config"
-	"github.com/markel1974/godoom/mr_tech/engine"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/api"
 	"github.com/markel1974/godoom/mr_tech/renderers/open_gl/desktop/executor"
 
@@ -528,15 +527,15 @@ func (w *Window) doRun() {
 	// engine's fixed-substep counters.
 	timing := os.Getenv("GODOOM_TIMING") == "1"
 	var (
-		tDispatch  int
-		tFrames    int
-		tDeltaSum  time.Duration
-		tCallSum   time.Duration
-		tReport    = time.Now()
-		tLastSub   int64
-		tLastSim   int64
-		tLastClamp int64
-		tLastDrop  int64
+		tDispatch int
+		tFrames   int
+		tDeltaSum time.Duration
+		tCallSum  time.Duration
+		//tReport   = time.Now()
+		//tLastSub   int64
+		//tLastSim   int64
+		//tLastClamp int64
+		//tLastDrop  int64
 	)
 
 	mouseConnected := true
@@ -559,13 +558,7 @@ func (w *Window) doRun() {
 		closedCheckCounter = (closedCheckCounter + 1) & 3
 
 		now := time.Now()
-		delta := now.Sub(lastTime)
-		if delta < 0 {
-			delta = 0
-		}
-		if delta > maxDelta {
-			delta = maxDelta
-		}
+		delta := min(max(now.Sub(lastTime), 0), maxDelta)
 		// Frame pacing: sleep until the next frame boundary if we're running
 		// faster than the target FPS. The old limiter was capped at ~57fps not
 		// by the sleep itself but by the synchronous w.Closed() th.Call that ran
@@ -730,27 +723,27 @@ func (w *Window) doRun() {
 		if timing {
 			tFrames++
 			tCallSum += time.Since(callStart)
-			if now.Sub(tReport) >= time.Second {
-				wall := now.Sub(tReport)
-				sub, sim, _, clamped, dropped := engine.DebugTimestepCounters()
-				dSub := sub - tLastSub
-				dSim := sim - tLastSim
-				dClamp := clamped - tLastClamp
-				dDrop := dropped - tLastDrop
-				tLastSub, tLastSim = sub, sim
-				tLastClamp, tLastDrop = clamped, dropped
-				avgDelta := 0.0
-				avgCall := 0.0
-				if tFrames > 0 {
-					avgDelta = float64(tDeltaSum.Microseconds()) / float64(tFrames) / 1000.0
-					avgCall = float64(tCallSum.Microseconds()) / float64(tFrames) / 1000.0
-				}
-				fmt.Fprintf(os.Stderr, "[timing] wall=%dms dispatch=%d frames=%d avgDelta=%.1fms call=%.1fms substeps=%d simRatio=%.2f clamped=%d droppedNs=%d\n",
-					wall.Milliseconds(), tDispatch, tFrames, avgDelta, avgCall,
-					dSub, float64(dSim)/float64(wall.Nanoseconds()), dClamp, dDrop)
-				tReport = now
-				tDispatch, tFrames, tDeltaSum, tCallSum = 0, 0, 0, 0
-			}
+			//if now.Sub(tReport) >= time.Second {
+			//wall := now.Sub(tReport)
+			//sub, sim, _, clamped, dropped := engine.DebugTimestepCounters()
+			//dSub := sub - tLastSub
+			//dSim := sim - tLastSim
+			//dClamp := clamped - tLastClamp
+			//dDrop := dropped - tLastDrop
+			//tLastSub, tLastSim = sub, sim
+			//tLastClamp, tLastDrop = clamped, dropped
+			//avgDelta := 0.0
+			//avgCall := 0.0
+			//if tFrames > 0 {
+			//avgDelta = float64(tDeltaSum.Microseconds()) / float64(tFrames) / 1000.0
+			//avgCall = float64(tCallSum.Microseconds()) / float64(tFrames) / 1000.0
+			//}
+			//_, _ = fmt.Fprintf(os.Stderr, "[timing] wall=%dms dispatch=%d frames=%d avgDelta=%.1fms call=%.1fms substeps=%d simRatio=%.2f clamped=%d droppedNs=%d\n",
+			//	wall.Milliseconds(), tDispatch, tFrames, avgDelta, avgCall,
+			//	dSub, float64(dSim)/float64(wall.Nanoseconds()), dClamp, dDrop)
+			//		tReport = now
+			//	tDispatch, tFrames, tDeltaSum, tCallSum = 0, 0, 0, 0
+			//}
 		}
 	}
 }

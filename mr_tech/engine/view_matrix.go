@@ -57,6 +57,7 @@ type ViewMatrix struct {
 	armsIdx         int
 	armSniper       *SpringLimb
 	firstPerson     *SpringLimb
+	vehicle         *things.Vehicle // Current vehicle being followed (nil if not in vehicle)
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with the preset camera arms.
@@ -252,10 +253,25 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 	if dt <= 0.0 {
 		dt = GetFixedDt()
 	}
+	// If in vehicle, update from vehicle state instead of player.
+	if vi.vehicle != nil {
+		centerX, centerY, centerZ := vi.vehicle.GetCenter()
+		yaw := vi.vehicle.GetYaw()
+		pitch := vi.vehicle.GetPitch()
+		roll := vi.vehicle.GetRoll()
+		speed := vi.vehicle.GetSpeed()
+		vi.arm.UpdateFromVehicle(dt, geometry.XYZ{X: centerX, Y: centerY, Z: centerZ}, yaw, pitch, roll, speed, 0, 0, false, vi.raycaster)
+		return
+	}
 	vi.firstPerson.UpdateFromPlayer(dt, player, vi.raycaster)
 	if vi.arm != vi.firstPerson {
 		vi.arm.UpdateFromPlayer(dt, player, vi.raycaster)
 	}
+}
+
+// SetVehicle sets the current vehicle to follow (nil to clear).
+func (vi *ViewMatrix) SetVehicle(veh *things.Vehicle) {
+	vi.vehicle = veh
 }
 
 // UpdateFromVehicle updates the ViewMatrix from vehicle state for vehicle-follow camera mode.

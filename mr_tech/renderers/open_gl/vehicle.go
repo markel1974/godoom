@@ -21,6 +21,7 @@ func (w *aabbWrapper) GetAABB() *aabb.AABB {
 
 // RenderEnterVehicle handles the V key press to enter the nearest vehicle.
 func (w *RenderOpenGL) RenderEnterVehicle() {
+	fmt.Println("DEBUG: RenderEnterVehicle called")
 	en := w.engine
 	// Get player position.
 	player := en.GetPlayer()
@@ -63,11 +64,16 @@ func (w *RenderOpenGL) RenderEnterVehicle() {
 		// Enter the vehicle (pass player as driver).
 		if nearestVehicle.Enter(player) {
 			// Update vehicle state.
-			w.inVehicle = true
 			w.currentVehicle = nearestVehicle
 			w.freeLookYaw = 0
 			w.freeLookPitch = 0
 			w.useFreeLook = false
+
+			// Set the vehicle in the ViewMatrix so it follows the vehicle.
+			vi := en.GetViewMatrix()
+			if vi != nil {
+				vi.SetVehicle(nearestVehicle)
+			}
 
 			// Switch camera to vehicle mode.
 			w.switchToVehicleCamera(nearestVehicle)
@@ -101,9 +107,14 @@ func (w *RenderOpenGL) RenderExitVehicle() {
 		// Exit the vehicle.
 		if currentVehicle.Exit() {
 			// Reset vehicle state.
-			w.inVehicle = false
 			w.currentVehicle = nil
 			w.useFreeLook = false
+
+			// Clear the vehicle in the ViewMatrix so it follows the player again.
+			vi := en.GetViewMatrix()
+			if vi != nil {
+				vi.SetVehicle(nil)
+			}
 
 			// Switch camera back to first-person mode.
 			w.switchToFirstPersonCamera()
@@ -188,7 +199,7 @@ func (w *RenderOpenGL) calculateDistanceToVehicle(veh *things.Vehicle) float64 {
 
 // RenderVehicleControls updates the vehicle's control inputs (throttle, brake, steer, handbrake).
 func (w *RenderOpenGL) RenderVehicleControls(throttle float64, brake float64, steer float64, handbrake bool) {
-	if !w.inVehicle || w.currentVehicle == nil {
+	if w.currentVehicle == nil {
 		return
 	}
 

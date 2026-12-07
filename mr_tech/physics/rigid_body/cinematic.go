@@ -114,8 +114,23 @@ const (
 
 	invWorldUnitsSq = 1.0 / (worldUnitsPerMeter * worldUnitsPerMeter)
 
+	// Standard gravity in world units (9.8 m/s² * 50 units/m = 490 units/s²).
+	standardWorldGravity = 9.8 * worldUnitsPerMeter
+
 	angLimitEpsilon = 1e-9
 )
+
+// GetWorldUnitsPerMeter returns the number of world/engine units per SI meter.
+// This constant defines the scale conversion between physics (SI) and world space.
+func GetWorldUnitsPerMeter() float64 {
+	return worldUnitsPerMeter
+}
+
+// GetStandardWorldGravity returns the standard gravity acceleration in world units.
+// This is 9.8 m/s² * 50 units/m = 490 units/s².
+func GetStandardWorldGravity() float64 {
+	return standardWorldGravity
+}
 
 // Cinematic represents the physical state and 6-DoF rigid-body dynamics of an object in a simulation.
 type Cinematic struct {

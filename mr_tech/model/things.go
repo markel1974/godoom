@@ -326,6 +326,12 @@ func (th *Things) GetVehicles() []*things.Vehicle {
 	return th.vehicles
 }
 
+// QueryOverlaps calls callback for each object whose AABB overlaps the given object's AABB.
+// Querying stops if callback returns false.
+func (th *Things) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {
+	th.tree.QueryOverlaps(object, callback)
+}
+
 // QueryRay finds objects intersected by a ray up to maxDistance and invokes callback with each hit distance.
 // QueryRay uses the callback return values to update the search distance and decide whether to continue.
 func (th *Things) QueryRay(oX, oY, oZ, dirX, dirY, dirZ float64, maxDistance float64, callback func(object aabb.IObject, distance float64) (float64, bool)) {

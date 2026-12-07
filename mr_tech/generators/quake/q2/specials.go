@@ -1,6 +1,7 @@
 package q2
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -224,7 +225,7 @@ func CreateConfigThingFromCenteredModel(classname string, category string, pos g
 	switch category {
 	case "item", "ammo":
 		// Medikit is a driveable vehicle!
-		if classname == "item_health" {
+		if strings.HasPrefix(classname, "item_health") {
 			return CreateConfigVehicle(classname, pos, cModel)
 		}
 		return CreateConfigItem(classname, pos, cModel, 0, 30, 0)
@@ -238,6 +239,8 @@ func CreateConfigThingFromCenteredModel(classname string, category string, pos g
 	}
 }
 
+// CreateConfigEnemy creates an enemy thing with the given model, transform, movement values, and wakeup distance.
+// CreateConfigEnemy applies model animations when available and sets default gravity and jump force.
 func CreateConfigEnemy(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed, wakeupDistance float64) *config.Thing {
 	actions := config.NewActions()
 	if cModel != nil {
@@ -250,6 +253,7 @@ func CreateConfigEnemy(classname string, pos geometry.XYZ, cModel *config.Model3
 	return thingCfg.Thing
 }
 
+// CreateConfigItem creates a configured thing with position, model, angle, mass, speed, and default gravity.
 func CreateConfigItem(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed float64) *config.Thing {
 	thingCfg := common.NewItem(classname, pos, angle, mass, speed)
 	thingCfg.GForce = GForce
@@ -257,6 +261,7 @@ func CreateConfigItem(classname string, pos geometry.XYZ, cModel *config.Model3D
 	return thingCfg.Thing
 }
 
+// CreateConfigWeapon creates a weapon thing config with the given identity, position, model, angle, and mass.
 func CreateConfigWeapon(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed float64) *config.Thing {
 	thingCfg := common.NewWeapon(classname, pos, angle, mass)
 	thingCfg.GForce = GForce
@@ -274,11 +279,14 @@ func CreateConfigKey(classname string, pos geometry.XYZ, cModel *config.Model3DE
 
 // CreateConfigVehicle creates a driveable vehicle thing at the given position.
 func CreateConfigVehicle(classname string, pos geometry.XYZ, cModel *config.Model3DEntry) *config.Thing {
+	fmt.Printf("DEBUG: Creating vehicle for classname=%s at pos=%v\n", classname, pos)
 	thingCfg := common.NewVehicle(classname, pos, 0.0, 1500.0)
 	thingCfg.Element3D = cModel
 	return thingCfg.Thing
 }
 
+// CreateConfigDoor creates a door thing with model, physics values, and a spec built from the entity and size.
+// CreateConfigDoor disables gravity force and returns the configured thing.
 func CreateConfigDoor(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed float64, ent *lumps.Entity, size geometry.XYZ) *config.Thing {
 	thingCfg := common.NewDoor(classname, pos, angle, mass, speed, BuildDoorSpec(ent, size))
 	thingCfg.GForce = 0.0
@@ -286,6 +294,7 @@ func CreateConfigDoor(classname string, pos geometry.XYZ, cModel *config.Model3D
 	return thingCfg.Thing
 }
 
+// CreateConfigPlat creates a platform thing with position, motion settings, model, and platform-specific spec.
 func CreateConfigPlat(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed float64, ent *lumps.Entity, size geometry.XYZ) *config.Thing {
 	thingCfg := common.NewDoor(classname, pos, angle, mass, speed, BuildPlatSpec(ent, size))
 	thingCfg.GForce = 0.0
@@ -293,6 +302,7 @@ func CreateConfigPlat(classname string, pos geometry.XYZ, cModel *config.Model3D
 	return thingCfg.Thing
 }
 
+// CreateConfigPlatform creates a platform thing with position, model, angle, mass, speed, and zero G-force.
 func CreateConfigPlatform(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed float64) *config.Thing {
 	thingCfg := common.NewPlatform(classname, pos, angle, mass, speed)
 	thingCfg.GForce = 0.0
@@ -300,6 +310,7 @@ func CreateConfigPlatform(classname string, pos geometry.XYZ, cModel *config.Mod
 	return thingCfg.Thing
 }
 
+// CreateConfigButton creates a button thing with the given class, position, model, angle, mass, and speed.
 func CreateConfigButton(classname string, pos geometry.XYZ, cModel *config.Model3DEntry, angle, mass, speed float64) *config.Thing {
 	thingCfg := common.NewButton(classname, pos, angle, mass, speed)
 	thingCfg.GForce = 0.0

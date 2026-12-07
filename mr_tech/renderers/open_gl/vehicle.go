@@ -1,50 +1,65 @@
 package open_gl
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/things"
+	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 )
+
+// aabbWrapper wraps an AABB to implement aabb.IObject.
+type aabbWrapper struct {
+	box *aabb.AABB
+}
+
+// GetAABB returns the wrapped AABB.
+func (w *aabbWrapper) GetAABB() *aabb.AABB {
+	return w.box
+}
 
 // RenderEnterVehicle handles the V key press to enter the nearest vehicle.
 func (w *RenderOpenGL) RenderEnterVehicle() {
 	en := w.engine
-	if en == nil {
-		return
-	}
-
+	// Get player position.
+	player := en.GetPlayer()
+	px, py, pz := player.GetEntity().GetCenter()
+	// Create a search box around the player (2 unit radius).
+	searchRadius := 100.0
+	searchBox := aabb.NewAABB()
+	searchBox.Rebuild(px-searchRadius, py-searchRadius, pz-searchRadius, px+searchRadius, py+searchRadius, pz+searchRadius)
+	// Wrap the search box to implement aabb.IObject.
+	searchBoxWrapper := &aabbWrapper{box: searchBox}
 	// Find the nearest vehicle to the player.
 	var nearestVehicle *things.Vehicle
-	var nearestDist float64 = 100.0 // Max interaction distance
-
-	// Get all vehicles from the Things manager.
+	var nearestDist = math.MaxFloat64
+	// Query for overlapping things.
 	th := en.GetThings()
-	if th == nil {
-		return
-	}
+	foundVehicles := 0
+	th.QueryOverlaps(searchBoxWrapper, func(object aabb.IObject) bool {
+		// Check if this object is a vehicle.
+		if veh, ok := object.(*things.Vehicle); ok {
+			foundVehicles++
+			if veh == nil || !veh.IsActive() {
+				return false
+			}
 
-	// Iterate through vehicles.
-	for _, veh := range th.GetVehicles() {
-		if veh == nil || !veh.IsActive() {
-			continue
+			// Calculate distance from player to vehicle.
+			dist := w.calculateDistanceToVehicle(veh)
+			if dist < nearestDist {
+				nearestDist = dist
+				nearestVehicle = veh
+			}
 		}
+		return false
+	})
 
-		// Calculate distance from player to vehicle.
-		dist := w.calculateDistanceToVehicle(veh)
-		if dist < nearestDist {
-			nearestDist = dist
-			nearestVehicle = veh
-		}
+	if foundVehicles > 0 {
+		fmt.Printf("DEBUG: found %d vehicles in search box\n", foundVehicles)
 	}
 
 	if nearestVehicle != nil {
-		// Get the player.
-		player := en.GetPlayer()
-		if player == nil {
-			return
-		}
-
 		// Enter the vehicle (pass player as driver).
 		if nearestVehicle.Enter(player) {
 			// Update vehicle state.

@@ -33,11 +33,14 @@ R.2  [DONE] Test signature drift repaired across builders, shaders, and model pa
        16/27 tests passing (11 volume cache tests need deeper pipeline investigation)
      - gpu/buffers: resident_mesh_test.go fixed (NewFaces arity), all tests PASS
      - shaders: render_state_test.go, sun_fog_test.go, lights_bench_test.go all PASS
+     - open_gl: winding_normal_test.go fixed (NewFaces arity), all tests PASS
      - Commit 0c9f719d protects all test signature fixes
 R.3  Pre-esistenti, da triare: go build ./... errori glfw in mr_tech/renderers/open_gl/desktop;
-     fallimenti -race in TestDynamicSixDoFPileSleep e flashlight_shadow_test.go:81.
+     fallimenti -race in TestDynamicSixDoFPileSleep.
      Builder volume_cache tests (11 failing) appear to need OpenGL context setup or 
      rendering pipeline initialization beyond test mocks.
+     flashlight_shadow_test.go: deprecated (uses removed ResolveOrigin/ResolveAim APIs);
+     needs rewrite against live Flashlight.Resolve/UpdateWithHand API.
 R.4  Test articulated_dynamics (mr_tech/physics/articulated_dynamics): coperture mancanti.
 R.5  Mantenere: zero allocazioni per frame negli hot path engine; determinismo Gauss-Seidel per
      isola (dt fisso identico a ogni substep, in ordine); test Engine.Compute() senza argomenti

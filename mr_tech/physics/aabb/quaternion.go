@@ -74,6 +74,13 @@ func (q *Quaternion) SetEulerZYX(rollX, pitchY, yawZ float64) {
 	q.data[3] = cr*cp*cy + sr*sp*sy
 }
 
+// QuaternionFromEuler creates a new Quaternion from Euler angles (yaw around Z, pitch around Y, roll around X) in radians.
+func QuaternionFromEuler(yaw, pitch, roll float64) *Quaternion {
+	q := NewQuaternionEmpty()
+	q.SetEulerZYX(roll, pitch, yaw)
+	return q
+}
+
 // Rotate applies the quaternion rotation (q * v * q^*) to the vector components and returns the rotated components.
 func (q *Quaternion) Rotate(vX, vY, vZ float64) (float64, float64, float64) {
 	qx, qy, qz, qw := q.data[0], q.data[1], q.data[2], q.data[3]

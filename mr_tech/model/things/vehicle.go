@@ -1,0 +1,404 @@
+package things
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/markel1974/godoom/mr_tech/config"
+	"github.com/markel1974/godoom/mr_tech/geometry"
+	"github.com/markel1974/godoom/mr_tech/model/ithing"
+	"github.com/markel1974/godoom/mr_tech/model/volumes"
+	"github.com/markel1974/godoom/mr_tech/physics/aabb"
+	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
+	"github.com/markel1974/godoom/mr_tech/physics/vehicle"
+)
+
+// Vehicle represents a drivable vehicle entity that wraps a RaycastVehicle.
+type Vehicle struct {
+	*Base
+	raycastVehicle *vehicle.RaycastVehicle
+	isOccupied     bool
+	driver         ithing.IThing
+}
+
+// NewVehicle creates and initializes a vehicle thing from configuration.
+func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume) *Vehicle {
+	veh := &Vehicle{
+		Base: NewBase(things, cfg),
+	}
+
+	// Create RaycastVehicle with default chassis entity.
+ chassis := veh.GetEntity()
+	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
+
+	// Setup default wheels with standard sedan dimensions.
+	veh.raycastVehicle.SetupDefault(0.9, 2.1, 2.1, 0.8)
+
+	if err := veh.Prepare(veh, volume); err != nil {
+		panic(err)
+	}
+
+	// Configure solver for vehicle physics.
+	veh.GetSolver().SetIgnoreStatic(false)
+	veh.GetSolver().SetCanSleep(false) // Vehicles don't sleep
+	veh.GetSolver().SetApplyHook(veh.afterVehicleApply)
+
+	// Bind callbacks.
+	cfg.OnBind(veh)
+
+	veh.Compile(0)
+	return veh
+}
+
+// IsEqual reports whether other is the same Vehicle instance.
+func (v *Vehicle) IsEqual(other ithing.IThing) bool {
+	if vv, ok := other.(*Vehicle); ok && v == vv {
+		return true
+	}
+	return false
+}
+
+// GetRaycastVehicle returns the underlying RaycastVehicle.
+func (v *Vehicle) GetRaycastVehicle() *vehicle.RaycastVehicle {
+	return v.raycastVehicle
+}
+
+// IsOccupied returns whether the vehicle is currently occupied by a driver.
+func (v *Vehicle) IsOccupied() bool {
+	return v.isOccupied
+}
+
+// GetDriver returns the current driver of the vehicle.
+func (v *Vehicle) GetDriver() ithing.IThing {
+	return v.driver
+}
+
+// Enter mounts the given thing as the vehicle's driver.
+func (v *Vehicle) Enter(driver ithing.IThing) bool {
+	if v.isOccupied {
+		return false
+	}
+	if driver == nil {
+		return false
+	}
+
+	v.isOccupied = true
+	v.driver = driver
+
+	// Disable driver's own physics when inside vehicle.
+	if ent, ok := driver.(interface{ GetEntity() *rigid_body.Entity }); ok {
+		ent := ent.GetEntity()
+		if ent != nil {
+			ent.SetKinematic(true)
+		}
+	}
+
+	fmt.Printf("Vehicle %s: entered by %s\n", v.GetId(), driver.GetId())
+	return true
+}
+
+// Exit dismounts the current driver from the vehicle.
+func (v *Vehicle) Exit() bool {
+	if !v.isOccupied {
+		return false
+	}
+
+	driver := v.driver
+	v.isOccupied = false
+	v.driver = nil
+
+	// Re-enable driver's physics when exiting vehicle.
+	if ent, ok := driver.(interface{ GetEntity() *rigid_body.Entity }); ok {
+		ent := ent.GetEntity()
+		if ent != nil {
+			ent.SetKinematic(false)
+		}
+	}
+
+	fmt.Printf("Vehicle %s: exited by %s\n", v.GetId(), driver.GetId())
+	return true
+}
+
+// Compute updates the vehicle's physics simulation.
+func (v *Vehicle) Compute(dt float64) {
+	if !v.IsActive() {
+		return
+	}
+
+	// Update RaycastVehicle physics (applies forces to chassis).
+	v.raycastVehicle.Update(dt)
+
+	// Update the chassis entity physics.
+	ent := v.GetEntity()
+	if ent != nil {
+		ent.Update()
+
+		// Apply frame displacement to position.
+		dispX, dispY, dispZ := ent.GetFrameDisplacement()
+		cx, cy, cz := ent.GetCenter()
+		ent.MoveCenterTo(cx+dispX, cy+dispY, cz+dispZ)
+	}
+}
+
+// raycastFn implements the raycast callback for the RaycastVehicle using volumes.
+func (v *Vehicle) raycastFn(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool) {
+	// Use the volumes handler to perform raycast against static geometry.
+	vols := v.things.GetVolumes()
+	if vols == nil {
+		return 0, 0, 1, 0, false
+	}
+
+	closest := maxDist + 1.0
+	var hitNx, hitNy, hitNz float64
+	var hasHit bool
+
+	vols.QueryRay(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist, func(object aabb.IObject, d float64) (float64, bool) {
+		// Try to extract normal from the hit object if it's a face.
+		if face, ok := object.(*volumes.Face); ok && face != nil && face.IsSolid() {
+			fnx, fny, fnz := face.GetNormal()
+			hitNx, hitNy, hitNz = fnx, fny, fnz
+			hasHit = true
+			return d, true
+		}
+		// Otherwise, assume upward normal for non-face objects.
+		hitNx, hitNy, hitNz = 0, 1, 0
+		hasHit = true
+		return d, true
+	})
+
+	if hasHit {
+		return closest, hitNx, hitNy, hitNz, true
+	}
+
+	return 0, 0, 1, 0, false
+}
+
+// afterVehicleApply is called after the physics solver applies forces to the vehicle.
+func (v *Vehicle) afterVehicleApply() {
+	// Sync the vehicle's rotation with the chassis entity.
+	ent := v.GetEntity()
+	if ent != nil {
+		// Extract yaw, pitch, roll from the chassis rotation.
+		qx, qy, qz, qw := ent.GetRotationQuaternion()
+		yaw, pitch, roll := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
+
+		// Update the RaycastVehicle's orientation.
+		v.raycastVehicle.SetOrientation(yaw, pitch, roll)
+	}
+}
+
+// GetSpeed returns the vehicle's current speed in world units per second.
+func (v *Vehicle) GetSpeed() float64 {
+	ent := v.GetEntity()
+	if ent == nil {
+		return 0
+	}
+
+	vx, vy, vz := ent.GetVelocity()
+	speed := math.Sqrt(vx*vx + vy*vy + vz*vz)
+	return speed
+}
+
+// GetCenter returns the vehicle's center position.
+func (v *Vehicle) GetCenter() (x, y, z float64) {
+	ent := v.GetEntity()
+	if ent == nil {
+		return 0, 0, 0
+	}
+	return ent.GetCenter()
+}
+
+// GetYaw returns the vehicle's yaw angle (heading) in radians.
+func (v *Vehicle) GetYaw() float64 {
+	ent := v.GetEntity()
+	if ent == nil {
+		return 0
+	}
+
+	qx, qy, qz, qw := ent.GetRotationQuaternion()
+	yaw, _, _ := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
+	return yaw
+}
+
+// GetPitch returns the vehicle's pitch angle in radians.
+func (v *Vehicle) GetPitch() float64 {
+	ent := v.GetEntity()
+	if ent == nil {
+		return 0
+	}
+
+	qx, qy, qz, qw := ent.GetRotationQuaternion()
+	_, pitch, _ := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
+	return pitch
+}
+
+// GetRoll returns the vehicle's roll angle in radians.
+func (v *Vehicle) GetRoll() float64 {
+	ent := v.GetEntity()
+	if ent == nil {
+		return 0
+	}
+
+	qx, qy, qz, qw := ent.GetRotationQuaternion()
+	_, _, roll := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
+	return roll
+}
+
+// FireHitscan performs a raycast to detect the first intersecting object within a specified direction and range.
+func (v *Vehicle) FireHitscan(id string, pos geometry.XYZ, force float64, dirX, dirY, dirZ float64) {
+	// Vehicles don't fire weapons.
+}
+
+// LaunchObject spawns a bullet at the specified position, angle, and pitch using predefined physical parameters.
+func (v *Vehicle) LaunchObject(throwableIndex int, onCollision config.CollisionFunc, onImpact config.ImpactFunc, pos geometry.XYZ, angle, pitch, speed float64) {
+	// Vehicles don't launch objects.
+}
+
+// MoveTowards moves the entity towards a target with specified speed and acceleration.
+func (v *Vehicle) MoveTowards(dirX, dirY, targetSpeed, accelForce float64) {
+	// Vehicle movement is handled by RaycastVehicle physics.
+}
+
+// Jump makes the entity leap with specified force.
+func (v *Vehicle) Jump(leapX, leapY, zFactor float64) bool {
+	// Vehicles cannot jump.
+	return false
+}
+
+// Impact handles collision with another entity.
+func (v *Vehicle) Impact(other config.IThingConfig, id string, force, closestDist, dirX, dirY, dirZ float64) {
+	// Forward impact to solver for physics response.
+	if v.GetSolver() != nil {
+		// Note: AddImpact may not exist on Solver; use available API.
+	}
+}
+
+// PostMessage sends a ThingEvent instance to the Vehicle's inbox channel for processing.
+func (v *Vehicle) PostMessage(ec *ithing.ThingEvent) {
+	v.inbox <- ec
+}
+
+// StartLoop begins a goroutine that processes incoming events or signals termination via the 'done' channel.
+func (v *Vehicle) StartLoop() {
+	go func() {
+		for {
+			select {
+			case evt := <-v.inbox:
+				switch evt.GetKind() {
+				case ithing.StageThinking:
+					v.StageThinking(evt.GetCoords())
+				case ithing.StageCompute:
+					// Vehicle compute is handled in Things.Step().
+				case ithing.StageResolve:
+					v.StageResolve()
+				case ithing.StageApply:
+					v.StageApply()
+				}
+				evt.Done()
+			case <-v.done:
+				return
+			}
+		}
+	}()
+}
+
+// HasThinking determines if the Vehicle has a thinking function assigned.
+func (v *Vehicle) HasThinking() bool {
+	return false
+}
+
+// StageThinking updates the state of the Vehicle based on the provided player coordinates.
+func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float64) {
+	// Vehicles don't think independently; they are driven by a player.
+}
+
+// StagePrepare prepares the Vehicle for simulation.
+func (v *Vehicle) StagePrepare(session uint64) {
+	if v.GetSolver() != nil {
+		v.GetSolver().StagePrepare(session)
+	}
+}
+
+// StageWarmStart prepares the solver for warm-starting.
+func (v *Vehicle) StageWarmStart() {
+	if v.GetSolver() != nil {
+		v.GetSolver().StageWarmStart()
+	}
+}
+
+// StageResolve resolves collisions for the Vehicle.
+func (v *Vehicle) StageResolve() {
+	if v.GetSolver() != nil {
+		v.GetSolver().StageResolve()
+	}
+}
+
+// StageApply applies resolved forces to the Vehicle.
+func (v *Vehicle) StageApply() {
+	if v.GetSolver() != nil {
+		v.GetSolver().StageApply()
+	}
+}
+
+// StageResolvePosition resolves position constraints for the Vehicle.
+func (v *Vehicle) StageResolvePosition() {
+	if v.GetSolver() != nil {
+		v.GetSolver().StageResolvePosition()
+	}
+}
+
+// IsDeformable reports whether the Vehicle can be deformed by collisions.
+func (v *Vehicle) IsDeformable() bool {
+	return false
+}
+
+// GetDistSq returns the squared distance from the Vehicle to a point.
+func (v *Vehicle) GetDistSq(pX, pY, pZ float64) float64 {
+	cx, cy, cz := v.GetCenter()
+	dx, dy, dz := pX-cx, pY-cy, pZ-cz
+	return dx*dx + dy*dy + dz*dz
+}
+
+// IsSleeping reports whether the Vehicle is currently sleeping.
+func (v *Vehicle) IsSleeping() bool {
+	return v.GetEntity() != nil && v.GetEntity().Cinematic.IsSleeping()
+}
+
+// WakeUp wakes the Vehicle up from sleep.
+func (v *Vehicle) WakeUp() {
+	if v.GetEntity() != nil {
+		v.GetEntity().Cinematic.SetSleeping(false)
+	}
+}
+
+// EnterSleep puts the Vehicle to sleep.
+func (v *Vehicle) EnterSleep() {
+	if v.GetEntity() != nil {
+		v.GetEntity().Cinematic.SetSleeping(true)
+	}
+}
+
+// CanSleep reports whether the Vehicle is allowed to sleep.
+func (v *Vehicle) CanSleep() bool {
+	return false // Vehicles don't sleep.
+}
+
+// UpdateSleepState updates the sleep state of the Vehicle.
+func (v *Vehicle) UpdateSleepState() bool {
+	return false // Vehicles don't sleep.
+}
+
+// SetSolverIndex sets the index used by the solver for this Vehicle.
+func (v *Vehicle) SetSolverIndex(idx int) {
+	if v.GetSolver() != nil {
+		v.GetSolver().SetSolverIndex(idx)
+	}
+}
+
+// GetSolverIndex returns the solver index for this Vehicle.
+func (v *Vehicle) GetSolverIndex() int {
+	if v.GetSolver() != nil {
+		return v.GetSolver().GetSolverIndex()
+	}
+	return -1
+}

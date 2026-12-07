@@ -127,17 +127,6 @@ func (v *Vehicle) Compute(dt float64) {
 
 	// Update RaycastVehicle physics (applies forces to chassis).
 	v.raycastVehicle.Update(dt)
-
-	// Update the chassis entity physics.
-	ent := v.GetEntity()
-	if ent != nil {
-		ent.Update()
-
-		// Apply frame displacement to position.
-		dispX, dispY, dispZ := ent.GetFrameDisplacement()
-		cx, cy, cz := ent.GetCenter()
-		ent.MoveCenterTo(cx+dispX, cy+dispY, cz+dispZ)
-	}
 }
 
 // raycastFn implements the raycast callback for the RaycastVehicle using volumes.

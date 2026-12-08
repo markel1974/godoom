@@ -201,6 +201,11 @@ func (v *RaycastVehicle) Update(dt float64) {
 			a2x, a2y, a2z)
 	}
 
+	// Debug: log steering input
+	if v.throttleInput > 0 || v.steerInput != 0.0 {
+		fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
+	}
+
 	// Distribute driver inputs across wheels
 	driveWheelCount := 0
 	for i := 0; i < v.wheelsLen; i++ {

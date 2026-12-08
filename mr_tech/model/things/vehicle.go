@@ -36,6 +36,7 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	// Create RaycastVehicle with default chassis entity (now that Prepare has created it).
 	solver := veh.GetSolver()
 	ent := solver.GetEntity()
+	//ent.Cinematic.SetBypassSleepLogic(true) // Vehicles need to move at low velocities without being zeroed by sleep logic
 
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(ent, cfg.Vehicle, veh.raycastFn)
 
@@ -239,9 +240,9 @@ func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float6
 	//x1, y1, z1 := chassisAfter.BoundingBox.GetCenter()
 	//fmt.Printf("[SPAWN] posBefore=(%.2f,%.2f,%.2f) posAfter=(%.2f,%.2f,%.2f)\n", x0, y0, z0, x1, y1, z1)
 	// Debug: log chassis velocity after Update to see if forces are being applied
-	//chassis := v.raycastVehicle.GetChassis()
-	//vx, vy, vz := chassis.Cinematic.GetVelocity()
-	//fmt.Printf("[VEHICLE] StageThinking: vel=(%.3f, %.3f, %.3f)\n", vx, vy, vz)
+	chassis := v.raycastVehicle.GetChassis()
+	vx, vy, vz := chassis.Cinematic.GetVelocity()
+	fmt.Printf("[VEHICLE] StageThinking: vel=(%.3f, %.3f, %.3f)\n", vx, vy, vz)
 }
 
 // StagePrepare prepares the Vehicle for simulation.

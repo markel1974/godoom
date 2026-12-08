@@ -35,7 +35,7 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	solver := veh.GetSolver()
 	ent := solver.GetEntity()
 
-	veh.raycastVehicle = vehicle.NewRaycastVehicle(ent, veh.raycastFn)
+	veh.raycastVehicle = vehicle.NewRaycastVehicle(ent, cfg.Vehicle, veh.raycastFn)
 
 	// Configure solver for vehicle physics.
 	solver.SetIgnoreStatic(false)
@@ -343,7 +343,7 @@ func (v *Vehicle) Ready() {
 	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
 	downDist := depth * 0.5  // Wheels at mid-depth
 	downDist = -2.0
-	v.raycastVehicle.SetupDefault(halfWidth, frontDist, rearDist, downDist)
+	v.raycastVehicle.Setup(halfWidth, frontDist, rearDist, downDist)
 	// Spawn raycast: drop chassis so the wheels are in contact with positive compression.
 	// Cast a ray from the lowest wheel mount point downward, then set chassis Z so
 	// that suspension compression is at least minCompression at rest.
@@ -352,7 +352,7 @@ func (v *Vehicle) Ready() {
 	const wheelRadius = 2.5
 	const maxDropDist = 500.0
 	const minCompression = 0.2 // Ensure at least this much compression at rest
-	const restLen = 3.5        // Must match SetupDefault restLen
+	const restLen = 4.5        // Must match SetupDefault restLen (derived: wheelRadius + |downDist|)
 
 	cx, cy, cz := v.GetEntity().GetCenter()
 	// Find the lowest wheel mount point Z relative to chassis center.

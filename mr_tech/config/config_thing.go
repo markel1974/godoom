@@ -33,17 +33,6 @@ const (
 	ThingVehicleDef
 )
 
-// VehicleSpec holds configuration for a driveable vehicle entity.
-type VehicleSpec struct {
-	WheelRadius     float64 `json:"wheelRadius"`
-	WheelWidth      float64 `json:"wheelWidth"`
-	SuspensionRest  float64 `json:"suspensionRest"`
-	SuspensionStiff float64 `json:"suspensionStiff"`
-	MaxEngineForce  float64 `json:"maxEngineForce"`
-	MaxSteerAngle   float64 `json:"maxSteerAngle"`
-	FrictionSlip    float64 `json:"frictionSlip"`
-}
-
 // Thing represents a game entity with physical, visual, and behavior attributes in a simulation environment.
 type Thing struct {
 	Id                 string       `json:"id"`
@@ -127,21 +116,6 @@ func NewConfigPlatform(id string, pos geometry.XYZ, angle float64, mass, speed f
 // NewConfigButton creates a button Thing configuration.
 func NewConfigButton(id string, pos geometry.XYZ, angle float64, mass, speed float64) *Thing {
 	return NewConfigThing(id, pos, angle, ThingButtonDef, mass, 0, 0, speed)
-}
-
-// NewConfigVehicle creates a vehicle Thing configuration with sensible defaults.
-func NewConfigVehicle(id string, pos geometry.XYZ, angle float64, mass float64) *Thing {
-	th := NewConfigThing(id, pos, angle, ThingVehicleDef, mass, 0.4, 0.6, 0.0)
-	th.Vehicle = &VehicleSpec{
-		WheelRadius:     2.5,   // Scale to match medikit size (~23 units wide)
-		WheelWidth:      1.5,
-		SuspensionRest:  2.0,
-		SuspensionStiff: 15000.0,
-		MaxEngineForce:  3000.0,
-		MaxSteerAngle:   0.6,
-		FrictionSlip:    2.0,
-	}
-	return th
 }
 
 // Scale applies the given scaling factors to the Position of the Thing by modifying its X, Y, and Z coordinates.

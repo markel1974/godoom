@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
@@ -16,13 +17,6 @@ import (
 type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool)
 
 // DriveType specifies which axles receive engine drive torque.
-type DriveType int
-
-const (
-	DriveRearWheel  DriveType = iota // RWD: classic 1930s-1950s Mafia cars
-	DriveFrontWheel                  // FWD: modern compact cars
-	DriveAllWheel                    // AWD / 4WD: trucks and military jeeps
-)
 
 // RaycastVehicle implements a 4-wheel (or N-wheel) raycast car dynamics simulator.
 // It applies suspension spring-damper forces, longitudinal traction/braking, lateral cornering
@@ -34,7 +28,7 @@ type RaycastVehicle struct {
 	raycastFn RaycastFn
 
 	// Drivetrain configuration
-	driveType            DriveType
+	driveType            config.DriveType
 	maxEngineTorque      float64 // Peak engine torque in N*m
 	maxBrakeTorque       float64 // Peak service brake torque in N*m
 	maxSteerAngle        float64 // Maximum steering lock (radians)
@@ -46,6 +40,7 @@ type RaycastVehicle struct {
 	brakeInput     float64 // [0..1]
 	steerInput     float64 // [-1..+1]
 	handbrakeInput bool
+	configWheels   []*config.WheelSpec
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -63,20 +58,23 @@ func (v *RaycastVehicle) GetChassis() *rigid_body.Entity {
 }
 
 // NewRaycastVehicle creates a vehicle bound to the dynamic chassis entity with raycast terrain queries.
-func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn) *RaycastVehicle {
+func NewRaycastVehicle(entity *rigid_body.Entity, spec *config.VehicleSpec, raycastFn RaycastFn) *RaycastVehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
-	return &RaycastVehicle{
+	rv := &RaycastVehicle{
 		entity:               entity,
 		wheels:               make([]*Wheel, 0, 8),
 		raycastFn:            raycastFn,
-		driveType:            DriveRearWheel,
-		maxEngineTorque:      2500.0,
-		maxBrakeTorque:       4000.0,
-		maxSteerAngle:        math.Pi * 0.18, // ~32.4 degrees lock
-		antiRollBarStiffness: 8000.0,
-		downforceCoeff:       0.25,
+		driveType:            spec.DriveType,
+		maxEngineTorque:      spec.MaxEngineTorque,
+		maxBrakeTorque:       spec.MaxBrakeTorque,
+		maxSteerAngle:        spec.MaxSteerAngle, // ~32.4 degrees lock
+		antiRollBarStiffness: spec.AntiRollBarStiffness,
+		downforceCoeff:       spec.DownforceCoeff,
+		configWheels:         spec.Wheels,
 		qChassisScratch:      aabb.NewQuaternionIdentity(),
 	}
+
+	return rv
 }
 
 // AddWheel attaches a new wheel to the vehicle chassis at local position (hx, hy, hz).
@@ -87,33 +85,19 @@ func (v *RaycastVehicle) AddWheel(hx, hy, hz float64, radius, restLength, maxTra
 	return v.wheelsLen - 1
 }
 
-// SetupDefault configures a default four-wheel rear-drive sedan layout using the given wheel placement offsets.
-func (v *RaycastVehicle) SetupDefault(halfWidth, frontDist, rearDist, downDist float64) {
-	// Configures a classic 1930s heavy 4-door sedan chassis.
-	// Width ~1.8m, length ~4.2m, height ~1.6m, mass ~1500 kg.
-	// NOTE: For Quake 2 medikit vehicles, these dimensions are scaled to match
-	// the medikit model size (~23x23x12 units).
-	//TODO FROM CONFIG
-	const (
-		radius      = 2.5    // Wheels (scaled for medikit size)
-		restLen     = 3.5    // Suspension rest length (downDist -2.0 + radius 2.5 = 4.5 needed; 3.5 gives slight pre-compression)
-		maxTravel   = 40.0   // Suspension travel (increased for medikits, ground is ~38 units below mount point)
-		stiffness   = 32000. // Spring stiffness
-		dampComp    = 2800.  // Bump damping
-		dampReb     = 4200.  // Rebound damping
-		grip        = 200.0  // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
-		cornerStiff = 1.0    // Cornering stiffness (reduced for medikit scale)
-	)
-	// Front-Left (0), Front-Right (1)
-	v.AddWheel(halfWidth, frontDist, downDist, radius, restLen, maxTravel, stiffness, dampComp, dampReb, grip, cornerStiff, true, true, false)
-	v.AddWheel(-halfWidth, frontDist, downDist, radius, restLen, maxTravel, stiffness, dampComp, dampReb, grip, cornerStiff, true, true, false)
-	// Rear-Left (2), Rear-Right (3) - RWD
-	v.AddWheel(halfWidth, -rearDist, downDist, radius, restLen, maxTravel, stiffness, dampComp, dampReb, grip, cornerStiff, false, false, true)
-	v.AddWheel(-halfWidth, -rearDist, downDist, radius, restLen, maxTravel, stiffness, dampComp, dampReb, grip, cornerStiff, false, false, true)
-	v.driveType = DriveRearWheel
-	v.maxEngineTorque = 2000000.0 // Further increased: user needs stronger acceleration for medikit (1500 kg)
-	v.maxBrakeTorque = 3000000.0  // Proportional increase
-	v.antiRollBarStiffness = 9500.0
+// Setup configures a default four-wheel rear-drive sedan layout using the given wheel placement offsets.
+func (v *RaycastVehicle) Setup(halfWidth, frontDist, rearDist, downDist float64) {
+	for _, wheel := range v.configWheels {
+		dist := frontDist
+		hWidth := -halfWidth
+		if !wheel.IsFront {
+			dist = rearDist
+		}
+		if !wheel.IsLeft {
+			hWidth = halfWidth
+		}
+		v.AddWheel(hWidth, dist, downDist, wheel.Radius, wheel.RestLen, wheel.MaxTravel, wheel.Stiffness, wheel.DampComp, wheel.DampReb, wheel.Grip, wheel.CornerStiff, wheel.IsFront, wheel.IsSteerable, wheel.IsDrive)
+	}
 }
 
 // GetWheel returns the wheel at index i.
@@ -150,7 +134,7 @@ func (v *RaycastVehicle) SetHandbrake(engaged bool) {
 }
 
 // SetDriveType sets the vehicle drivetrain layout (RWD, FWD, AWD).
-func (v *RaycastVehicle) SetDriveType(dt DriveType) {
+func (v *RaycastVehicle) SetDriveType(dt config.DriveType) {
 	v.driveType = dt
 }
 
@@ -218,11 +202,11 @@ func (v *RaycastVehicle) Update(dt float64) {
 		w := v.wheels[i]
 		isDrive := false
 		switch v.driveType {
-		case DriveRearWheel:
+		case config.DriveRearWheel:
 			isDrive = !w.IsFront
-		case DriveFrontWheel:
+		case config.DriveFrontWheel:
 			isDrive = w.IsFront
-		case DriveAllWheel:
+		case config.DriveAllWheel:
 			isDrive = true
 		}
 		w.IsDrive = isDrive
@@ -339,6 +323,17 @@ func (v *RaycastVehicle) Update(dt float64) {
 		v.applyAntiRollPair(v.wheels[2], v.wheels[3], a2x, a2y, a2z)
 	}
 
+	// Debug: log all wheel states after suspension calculation
+	if v.throttleInput > 0 {
+		fmt.Printf("[WHEEL STATES] throttle=%.2f\n", v.throttleInput)
+		for i := 0; i < v.wheelsLen; i++ {
+			w := v.wheels[i]
+			fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n",
+				i, w.InContact, w.SuspensionLength, w.SuspensionRestLength-w.SuspensionLength, w.SuspensionForce,
+				w.HardpointX, w.HardpointY, w.HardpointZ)
+		}
+	}
+
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]
@@ -354,7 +349,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 		my := cy + w.HardpointX*a0y + w.HardpointY*a1y + w.HardpointZ*a2y
 		mz := cz + w.HardpointX*a0z + w.HardpointY*a1z + w.HardpointZ*a2z
 
-		v.applyWorldForceAtPoint(fx*dt, fy*dt, fz*dt, mx, my, mz, cx, cy, cz)
+		v.applyWorldForceAtPoint(fx, fy, fz, mx, my, mz, cx, cy, cz)
 	}
 
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
@@ -392,13 +387,20 @@ func (v *RaycastVehicle) Update(dt float64) {
 		fn := w.SuspensionForce
 		maxFrictionForce := fn * w.FrictionSlip
 
+		if v.throttleInput > 0 {
+			fmt.Printf("[WHEEL %d] fn=%.2f maxFrictionForce=%.2f grip=%.2f\n", i, fn, maxFrictionForce, w.FrictionSlip)
+		}
+
 		// A. Lateral force (Cornering stiffness + Pacejka-like grip saturation)
-		// Reduced multiplier from 800 to 50 for medikit-scale vehicles (1500 kg mass)
-		latForce := -vLat * w.CorneringStiffness * 50.0
-		if latForce > maxFrictionForce {
-			latForce = maxFrictionForce
-		} else if latForce < -maxFrictionForce {
-			latForce = -maxFrictionForce
+		// Only apply lateral grip when steering to avoid imbalance between front/rear wheels.
+		latForce := 0.0
+		if math.Abs(v.steerInput) > 0.0 {
+			latForce = -vLat * w.CorneringStiffness * 50.0
+			if latForce > maxFrictionForce {
+				latForce = maxFrictionForce
+			} else if latForce < -maxFrictionForce {
+				latForce = -maxFrictionForce
+			}
 		}
 
 		// Skid factor proportional to relative side-slip
@@ -435,14 +437,14 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 
 		// Combined force in world space
-		// NOTE: Swapping X/Y because chassis forward (local Y) points to world Y, not world X
-		totalFx := (wfY*longForce + wlY*latForce) * dt
-		totalFy := (wfX*longForce + wlX*latForce) * dt
-		totalFz := (wfZ*longForce + wlZ*latForce) * dt
+		// Drive force acts along chassis X axis (a0), lateral grip along wheel lateral axis (wl)
+		totalFx := a0x*longForce + wlX*latForce
+		totalFy := a0y*longForce + wlY*latForce
+		totalFz := a0z*longForce + wlZ*latForce
 
 		if v.throttleInput > 0 {
-			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) dt=%.6f\n",
-				i, longForce, latForce, wfX, wfY, wfZ, wlX, wlY, wlZ, dt)
+			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) steer=%.2f Hardpoint=(%.2f,%.2f,%.2f)\n",
+				i, longForce, latForce, wfX, wfY, wfZ, wlX, wlY, wlZ, w.SteeringAngle, w.HardpointX, w.HardpointY, w.HardpointZ)
 		}
 
 		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, w.HitPoint[0], w.HitPoint[1], w.HitPoint[2], cx, cy, cz)
@@ -454,6 +456,14 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 		w.AngularVelocity = wheelSpeed
 		w.RotationAngle += wheelSpeed * dt
+	}
+
+	// Debug: log chassis state before downforce
+	if v.throttleInput > 0 {
+		curVx, curVy, curVz := v.entity.GetVelocity()
+		wx, wy, wz := v.entity.GetAngularVelocity()
+		fmt.Printf("[CHASSIS END] vel=(%.2f,%.2f,%.2f) angVel=(%.2f,%.2f,%.2f)\n",
+			curVx, curVy, curVz, wx, wy, wz)
 	}
 
 	// Aerodynamic Downforce (prevents high-speed takeoff over crests)
@@ -497,35 +507,19 @@ func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel, upX, upY, upZ float64)
 	}
 }
 
-// applyWorldForceAtPoint applies a 3D impulse (fx, fy, fz) at world point (px, py, pz) to the vehicle chassis.
+// applyWorldForceAtPoint applies a 3D force (fx, fy, fz) at world point (px, py, pz) to the vehicle chassis.
+// The force is accumulated by the cinematic entity and integrated during its Update step.
 func (v *RaycastVehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, cz float64) {
 	ent := v.entity
-	mass := ent.GetMass()
-	if mass <= 0.0 {
+	if ent.GetMass() <= 0.0 {
 		return
 	}
-	invMass := 1.0 / mass
-
-	// Linear delta velocity
-	curVx, curVy, curVz := ent.GetVelocity()
 
 	if v.throttleInput > 0 {
 		fmt.Printf("Throttle input: %f, fx: %f, fy: %f, fz: %f\n", v.throttleInput, fx, fy, fz)
 	}
 
-	ent.SetV(curVx+fx*invMass, curVy+fy*invMass, curVz+fz*invMass)
-
-	// Torque lever arm: r = p - COM
-	rx := px - cx
-	ry := py - cy
-	rz := pz - cz
-
-	// Torque = r x F
-	tx := ry*fz - rz*fy
-	ty := rz*fx - rx*fz
-	tz := rx*fy - ry*fx
-
-	// Rotational response using chassis inverse inertia tensor
-	dwx, dwy, dwz := ent.ApplyWorldInvInertia(tx, ty, tz)
-	ent.ApplyClampedAngularDelta(dwx, dwy, dwz)
+	// Accumulate force and torque via the cinematic entity's force buffer.
+	// Entity.AddForceAtPoint internally computes the lever arm from the entity's center of mass.
+	ent.AddForceAtPoint(fx, fy, fz, px, py, pz)
 }

@@ -394,6 +394,9 @@ func (th *Things) create(ct *config.Thing, volume *volumes.Volume) ithing.IThing
 			entity.MoveTo(ct.Position.X, ct.Position.Y, ct.Position.Z)
 		}
 	}
+
+	thing.Ready()
+
 	return thing
 }
 
@@ -564,14 +567,6 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 		}
 		th.pendingStageLen = 0
 	}
-
-	// Update vehicle physics before collision resolution.
-	//const defaultDt = 1.0 / 60.0
-	//for _, veh := range th.vehicles {
-	//	if veh.IsActive() {
-	//		veh.Compute(defaultDt)
-	//	}
-	//}
 
 	th.coordinator.Step()
 	th.flushPendingRemovals()

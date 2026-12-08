@@ -48,11 +48,7 @@ func NewWheelSpec() *WheelSpec {
 
 // VehicleSpec defines physical and control parameters for a raycast vehicle simulation.
 type VehicleSpec struct {
-	DriveType DriveType `json:"driveType"`
-	//WheelRadius          float64   `json:"wheelRadius"`
-	//WheelWidth           float64   `json:"wheelWidth"`
-	//SuspensionRest       float64   `json:"suspensionRest"`
-	//SuspensionStiff      float64   `json:"suspensionStiff"`
+	DriveType            DriveType    `json:"driveType"`
 	MaxEngineTorque      float64      `json:"maxEngineTorque"`
 	MaxBrakeTorque       float64      `json:"maxBrakeTorque"`
 	MaxSteerAngle        float64      `json:"maxSteerAngle"`
@@ -60,6 +56,12 @@ type VehicleSpec struct {
 	AntiRollBarStiffness float64      `json:"antiRollBarStiffness"`
 	DownforceCoeff       float64      `json:"downforceCoeff"`
 	Wheels               []*WheelSpec `json:"wheels"`
+
+	// Wheel placement (relative to chassis size, set by Thing.Ready()).
+	WheelHalfWidthScale float64 `json:"wheelHalfWidthScale"`
+	WheelFrontDistScale float64 `json:"wheelFrontDistScale"`
+	WheelRearDistScale  float64 `json:"wheelRearDistScale"`
+	WheelDownDist       float64 `json:"wheelDownDist"`
 }
 
 // NewVehicleDefault creates a VehicleSpec with default wheel, suspension, steering, engine, and friction settings.
@@ -73,6 +75,11 @@ func NewVehicleDefault() *VehicleSpec {
 		AntiRollBarStiffness: 8000.0,
 		DownforceCoeff:       0.25,
 		Wheels:               make([]*WheelSpec, 4),
+
+		WheelHalfWidthScale: 0.4,
+		WheelFrontDistScale: 0.3,
+		WheelRearDistScale:  0.3,
+		WheelDownDist:       2.0,
 	}
 	for i := range v.Wheels {
 		v.Wheels[i] = NewWheelSpec()

@@ -17,14 +17,16 @@ type Vehicle struct {
 	raycastVehicle *vehicle.RaycastVehicle
 	driver         ithing.IThing
 	things         IThingHandler
+	vehicleSpec    *config.VehicleSpec
 }
 
 // NewVehicle creates and initializes a vehicle thing from configuration.
 func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume) *Vehicle {
 	veh := &Vehicle{
-		Base:   NewBase(things, cfg),
-		things: things,
-		driver: nil,
+		Base:        NewBase(things, cfg),
+		things:      things,
+		driver:      nil,
+		vehicleSpec: cfg.Vehicle,
 	}
 
 	if err := veh.Prepare(veh, volume); err != nil {
@@ -337,47 +339,55 @@ func (v *Vehicle) Ready() {
 	ent := v.GetEntity()
 	width, _, depth := ent.GetSize()
 
-	//TODO scales FROM CONFIG
-	halfWidth := width * 0.4 // Wheels at 40% of the width
-	frontDist := depth * 0.3 // Front wheels at 30% of the depth
-	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
-	downDist := depth * 0.5  // Wheels at mid-depth
-	downDist = -2.0
+	// Vehicle placement derived from chassis size and config.
+	halfWidth := width * v.vehicleSpec.WheelHalfWidthScale
+	frontDist := depth * v.vehicleSpec.WheelFrontDistScale
+	rearDist := depth * v.vehicleSpec.WheelRearDistScale
+	downDist := -v.vehicleSpec.WheelDownDist // Wheels hang below chassis
 	v.raycastVehicle.Setup(halfWidth, frontDist, rearDist, downDist)
-	// Spawn raycast: drop chassis so the wheels are in contact with positive compression.
-	// Cast a ray from the lowest wheel mount point downward, then set chassis Z so
-	// that suspension compression is at least minCompression at rest.
 
-	//TODO FROM CONFIG
-	const wheelRadius = 2.5
+	// Spawn raycast: drop chassis so ALL wheels are in contact with positive compression.
 	const maxDropDist = 500.0
-	const minCompression = 0.2 // Ensure at least this much compression at rest
-	const restLen = 4.5        // Must match SetupDefault restLen (derived: wheelRadius + |downDist|)
+	const minCompression = 0.2
 
 	cx, cy, cz := v.GetEntity().GetCenter()
-	// Find the lowest wheel mount point Z relative to chassis center.
-	// downDist is negative (wheels below center), so the lowest mount is at cz + downDist.
-	lowerMountZ := cz + downDist
-	// Cast ray from the lowest wheel mount point straight down.
-	hitDist, _, _, _, hit := v.things.GetVolumes().QueryRaySolid(cx, cy, lowerMountZ, 0, 0, -1, maxDropDist)
-	//fmt.Printf("[SPAWN] cx=%.2f cy=%.2f cz=%.2f lowerMountZ=%.2f hitDist=%.2f hit=%v\n", cx, cy, cz, lowerMountZ, hitDist, hit)
-	if hit {
-		// We want suspension compression >= minCompression at rest.
-		// compression = restLen - suspLen, where suspLen = hitDist - wheelRadius.
-		// So: restLen - (hitDist - wheelRadius) >= minCompression
-		// hitDist <= restLen + wheelRadius - minCompression
+	maxRequiredDrop := 0.0
 
-		targetHitDist := restLen + wheelRadius - minCompression // 2.0 + 2.5 - 0.2 = 4.3
-		// Drop chassis by the excess distance so hitDist becomes targetHitDist.
+	// Use the actual wheel hardpoints from RaycastVehicle (already computed in Setup).
+	for i := 0; i < v.raycastVehicle.WheelsLen(); i++ {
+		wheel := v.raycastVehicle.GetWheel(i)
+		if wheel == nil {
+			continue
+		}
+		hx, hy, hz := wheel.HardpointX, wheel.HardpointY, wheel.HardpointZ
+		// Mount point in world space (chassis is axis-aligned at spawn).
+		mountX := cx + hx
+		mountY := cy + hy
+		mountZ := cz + hz
+		// Cast ray down from this wheel mount.
+		hitDist, _, _, _, hit := v.things.GetVolumes().QueryRaySolid(mountX, mountY, mountZ, 0, 0, -1, maxDropDist)
+		if !hit {
+			continue
+		}
+		// We want compression >= minCompression: restLen - (hitDist - wheelRadius) >= minCompression.
+		targetHitDist := wheel.SuspensionRestLength + wheel.WheelRadius - minCompression
 		dropAmount := hitDist - targetHitDist
-		if dropAmount > 0 {
-			targetZ := cz - dropAmount
-			ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
-			// Update the config position so addThing doesn't overwrite it.
-			//cfg.Position.Z = targetZ
-			fmt.Printf("[SPAWN] DROPPED: targetZ=%.2f newLowerMountZ=%.2f cfg.Position.Z updated\n", targetZ, targetZ+downDist)
+		if dropAmount > maxRequiredDrop {
+			maxRequiredDrop = dropAmount
 		}
 	}
 
+	// Drop chassis by the maximum required amount so all wheels are on the ground.
+	if maxRequiredDrop > 0 {
+		targetZ := cz - maxRequiredDrop
+		ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
+		fmt.Printf("[SPAWN] DROPPED: targetZ=%.2f (maxDrop=%.2f)\n", targetZ, maxRequiredDrop)
+	}
+
 	v.Compile(0)
+}
+
+// GetVehicleSpec returns the vehicle specification.
+func (v *Vehicle) GetVehicleSpec() *config.VehicleSpec {
+	return v.vehicleSpec
 }

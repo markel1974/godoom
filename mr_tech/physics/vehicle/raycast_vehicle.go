@@ -113,6 +113,15 @@ func (v *RaycastVehicle) WheelsLen() int {
 	return v.wheelsLen
 }
 
+// GetWheelHardpoint returns the local hardpoint position of wheel i.
+func (v *RaycastVehicle) GetWheelHardpoint(i int) (x, y, z float64) {
+	if i < 0 || i >= v.wheelsLen {
+		return 0, 0, 0
+	}
+	w := v.wheels[i]
+	return w.HardpointX, w.HardpointY, w.HardpointZ
+}
+
 // GetEntity returns the chassis rigid-body entity.
 func (v *RaycastVehicle) GetEntity() *rigid_body.Entity {
 	return v.entity

@@ -77,12 +77,14 @@ func NewRaycastVehicle(entity *rigid_body.Entity, spec *config.VehicleSpec, rayc
 }
 
 // Setup configures a default four-wheel rear-drive sedan layout using the given wheel placement offsets.
+// frontDist is positive toward the front axle (+Y), rearDist is positive toward the rear axle
+// (stored as negative local Y).
 func (v *RaycastVehicle) Setup(halfWidth, frontDist, rearDist, downDist float64) {
 	for _, wheel := range v.configWheels {
 		dist := frontDist
 		hWidth := -halfWidth
 		if !wheel.IsFront {
-			dist = rearDist
+			dist = -rearDist
 		}
 		if !wheel.IsLeft {
 			hWidth = halfWidth
@@ -193,6 +195,10 @@ func (v *RaycastVehicle) Update(dt float64) {
 
 	if v.throttleInput > 0 {
 		fmt.Printf("[CHASSIS] center=(%.2f,%.2f,%.2f) vel=(%.2f,%.2f,%.2f)\n", cx, cy, cz, vx, vy, vz)
+		fmt.Printf("a0=(%.3f,%.3f,%.3f) a1=(%.3f,%.3f,%.3f) a2=(%.3f,%.3f,%.3f)\n",
+			a0x, a0y, a0z,
+			a1x, a1y, a1z,
+			a2x, a2y, a2z)
 	}
 
 	// Distribute driver inputs across wheels
@@ -358,17 +364,19 @@ func (v *RaycastVehicle) Update(dt float64) {
 			continue
 		}
 
-		// Wheel orientation considering steering angle around chassis Z
+		// Wheel orientation considering steering angle around chassis Z (a2)
+		// Positive SteeringAngle = left turn. With X right, Y forward, Z up:
+		// forward wheel direction rotates from a1 (forward) toward -a0 (left).
 		cosS := math.Cos(w.SteeringAngle)
 		sinS := math.Sin(w.SteeringAngle)
-		// Forward wheel direction on horizontal plane (a0 is forward)
-		wfX := a0x*cosS + a1x*sinS
-		wfY := a0y*cosS + a1y*sinS
-		wfZ := a0z*cosS + a1z*sinS
-		// Lateral right wheel direction (a1 is lateral)
-		wlX := a1x*cosS - a0x*sinS
-		wlY := a1y*cosS - a0y*sinS
-		wlZ := a1z*cosS - a0z*sinS
+		// Forward wheel direction
+		wfX := a1x*cosS - a0x*sinS
+		wfY := a1y*cosS - a0y*sinS
+		wfZ := a1z*cosS - a0z*sinS
+		// Lateral right wheel direction (rotates with the wheel)
+		wlX := a0x*cosS + a1x*sinS
+		wlY := a0y*cosS + a1y*sinS
+		wlZ := a0z*cosS + a1z*sinS
 
 		// Velocity of tire contact point: V_contact = V_chassis + w x r
 		rx := w.HitPoint[0] - cx
@@ -395,15 +403,12 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 
 		// A. Lateral force (Cornering stiffness + Pacejka-like grip saturation)
-		// Only apply lateral grip when steering to avoid imbalance between front/rear wheels.
-		latForce := 0.0
-		if math.Abs(v.steerInput) > 0.0 {
-			latForce = -vLat * w.CorneringStiffness * 50.0
-			if latForce > maxFrictionForce {
-				latForce = maxFrictionForce
-			} else if latForce < -maxFrictionForce {
-				latForce = -maxFrictionForce
-			}
+		// Tires must resist lateral sliding even when the wheel is straight.
+		latForce := -vLat * w.CorneringStiffness * 50.0
+		if latForce > maxFrictionForce {
+			latForce = maxFrictionForce
+		} else if latForce < -maxFrictionForce {
+			latForce = -maxFrictionForce
 		}
 
 		if v.throttleInput > 0 {
@@ -443,11 +448,11 @@ func (v *RaycastVehicle) Update(dt float64) {
 			w.SkidFactor = math.Max(w.SkidFactor, 0.75)
 		}
 
-		// Combined force in world space
-		// Drive force acts along chassis forward axis (a0), lateral grip along wheel lateral axis (wl)
-		totalFx := a0x*longForce + wlX*latForce
-		totalFy := a0y*longForce + wlY*latForce
-		totalFz := a0z*longForce + wlZ*latForce
+		// Combined force in world space: both traction and lateral grip act along
+		// the (steered) wheel axes, so steering rotates the drive force too.
+		totalFx := wfX*longForce + wlX*latForce
+		totalFy := wfY*longForce + wlY*latForce
+		totalFz := wfZ*longForce + wlZ*latForce
 
 		if v.throttleInput > 0 {
 			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f totalFx=%.2f totalFy=%.2f totalFz=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) steer=%.2f Hardpoint=(%.2f,%.2f,%.2f)\n",

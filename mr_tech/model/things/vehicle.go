@@ -43,7 +43,6 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	solver.SetIgnoreStatic(false)
 	solver.SetCanSleep(false) // Vehicles don't sleep
 	solver.SetPrepareHooks(veh.beforePrepare, veh.afterVehiclePrepare)
-	solver.SetApplyHook(veh.afterVehicleApply)
 
 	// Bind callbacks.
 	cfg.OnBind(veh)
@@ -107,17 +106,6 @@ func (v *Vehicle) raycastFn(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float
 		return 0, 0, 1, 0, false
 	}
 	return dist, nx, ny, nz, true
-}
-
-// afterVehicleApply is called after the physics solver applies forces to the vehicle.
-func (v *Vehicle) afterVehicleApply() {
-	// Sync the vehicle's rotation with the chassis entity.
-	ent := v.GetEntity()
-	// Extract yaw, pitch, roll from the chassis rotation.
-	qx, qy, qz, qw := ent.GetRotationQuaternion()
-	yaw, pitch, roll := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
-	// Update the RaycastVehicle's orientation.
-	v.raycastVehicle.SetOrientation(yaw, pitch, roll)
 }
 
 // SetThrottle sets the accelerator pedal input in range [0..1].

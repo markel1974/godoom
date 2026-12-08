@@ -77,19 +77,19 @@ func NewRaycastVehicle(entity *rigid_body.Entity, spec *config.VehicleSpec, rayc
 }
 
 // Setup configures a default four-wheel rear-drive sedan layout using the given wheel placement offsets.
-// frontDist is positive toward the front axle (+Y), rearDist is positive toward the rear axle
-// (stored as negative local Y).
+// frontDist is positive toward the front axle (+X), rearDist is positive toward the rear axle
+// (stored as negative local X), and halfWidth is positive toward left (+Y) and negative toward right (-Y).
 func (v *RaycastVehicle) Setup(halfWidth, frontDist, rearDist, downDist float64) {
 	for _, wheel := range v.configWheels {
-		dist := frontDist
-		hWidth := -halfWidth
+		longX := frontDist
+		latY := halfWidth
 		if !wheel.IsFront {
-			dist = -rearDist
+			longX = -rearDist
 		}
 		if !wheel.IsLeft {
-			hWidth = halfWidth
+			latY = -halfWidth
 		}
-		v.AddWheel(hWidth, dist, downDist, wheel.Radius, wheel.RestLen, wheel.MaxTravel, wheel.Stiffness, wheel.DampComp, wheel.DampReb, wheel.Grip, wheel.CornerStiff, wheel.IsFront, wheel.IsSteerable, wheel.IsDrive)
+		v.AddWheel(longX, latY, downDist, wheel.Radius, wheel.RestLen, wheel.MaxTravel, wheel.Stiffness, wheel.DampComp, wheel.DampReb, wheel.Grip, wheel.CornerStiff, wheel.IsFront, wheel.IsSteerable, wheel.IsDrive)
 	}
 }
 
@@ -185,9 +185,9 @@ func (v *RaycastVehicle) Update(dt float64) {
 	v.qChassisScratch.CopyFrom(qChassis)
 
 	// Chassis local axes transformed to world space:
-	// a0: lateral right (X)
-	// a1: forward longitudinal (Y)
-	// a2: vertical upward (Z)
+	// a0: forward longitudinal (+X)
+	// a1: lateral left (+Y)
+	// a2: vertical upward (+Z)
 	a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z := qChassis.ToAxes()
 	cx, cy, cz := v.entity.GetCenter()
 	vx, vy, vz := v.entity.GetVelocity()
@@ -365,18 +365,24 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 
 		// Wheel orientation considering steering angle around chassis Z (a2)
-		// Positive SteeringAngle = left turn. With X right, Y forward, Z up:
-		// forward wheel direction rotates from a1 (forward) toward -a0 (left).
+		// Positive SteeringAngle = left turn. With X forward (a0), Y left (a1), Z up (a2):
+		// forward wheel direction rotates from a0 (forward) toward +a1 (left).
 		cosS := math.Cos(w.SteeringAngle)
 		sinS := math.Sin(w.SteeringAngle)
-		// Forward wheel direction
-		wfX := a1x*cosS - a0x*sinS
-		wfY := a1y*cosS - a0y*sinS
-		wfZ := a1z*cosS - a0z*sinS
-		// Lateral right wheel direction (rotates with the wheel)
-		wlX := a0x*cosS + a1x*sinS
-		wlY := a0y*cosS + a1y*sinS
-		wlZ := a0z*cosS + a1z*sinS
+		// Forward wheel direction: rotate chassis forward a0 around chassis up a2
+		wfX := a0x*cosS + a1x*sinS
+		wfY := a0y*cosS + a1y*sinS
+		wfZ := a0z*cosS + a1z*sinS
+		// Lateral left wheel direction (rotates with the wheel)
+		wlX := a1x*cosS - a0x*sinS
+		wlY := a1y*cosS - a0y*sinS
+		wlZ := a1z*cosS - a0z*sinS
+
+		// DEBUG: print wf when it should be forward
+		if v.throttleInput > 0 && i == 0 && w.SteeringAngle == 0.0 {
+			fmt.Printf("[WHEEL %d] steer=0 wf=(%.3f,%.3f,%.3f) a1=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) a0=(%.3f,%.3f,%.3f)\n",
+				i, wfX, wfY, wfZ, a1x, a1y, a1z, wlX, wlY, wlZ, a0x, a0y, a0z)
+		}
 
 		// Velocity of tire contact point: V_contact = V_chassis + w x r
 		rx := w.HitPoint[0] - cx

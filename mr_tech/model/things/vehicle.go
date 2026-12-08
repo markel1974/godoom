@@ -325,12 +325,12 @@ func (v *Vehicle) GetSolverIndex() int {
 // Ready initializes the vehicle after addThing has positioned it.
 func (v *Vehicle) Ready() {
 	ent := v.GetEntity()
-	width, _, depth := ent.GetSize()
+	width, height, _ := ent.GetSize()
 
-	// Vehicle placement derived from chassis size and config.
-	halfWidth := width * v.vehicleSpec.WheelHalfWidthScale
-	frontDist := depth * v.vehicleSpec.WheelFrontDistScale
-	rearDist := depth * v.vehicleSpec.WheelRearDistScale
+	// Vehicle placement derived from chassis size and config (X = forward length, Y = lateral width).
+	halfWidth := height * v.vehicleSpec.WheelHalfWidthScale
+	frontDist := width * v.vehicleSpec.WheelFrontDistScale
+	rearDist := width * v.vehicleSpec.WheelRearDistScale
 	downDist := -v.vehicleSpec.WheelDownDist // Wheels hang below chassis
 	v.raycastVehicle.Setup(halfWidth, frontDist, rearDist, downDist)
 
@@ -371,6 +371,10 @@ func (v *Vehicle) Ready() {
 		ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
 		fmt.Printf("[SPAWN] DROPPED: targetZ=%.2f (maxDrop=%.2f)\n", targetZ, maxRequiredDrop)
 	}
+
+	// Force chassis to be horizontal (no pitch/roll) to ensure stable suspension.
+	// This prevents the vehicle from being tilted due to BSP geometry or model misalignment.
+	ent.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
 
 	v.Compile(0)
 }

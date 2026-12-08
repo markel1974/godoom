@@ -11,6 +11,8 @@ type IThing interface {
 
 	IVertices
 
+	Ready()
+
 	IsDeformable() bool
 
 	GetSolver() *collisions.Solver

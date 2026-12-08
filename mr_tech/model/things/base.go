@@ -150,6 +150,11 @@ func (t *Base) Prepare(thing ithing.IThing, location *volumes.Volume) error {
 	return nil
 }
 
+// Ready marks the base as ready.
+func (t *Base) Ready() {
+
+}
+
 // GetId returns the identifier string of the Base instance.
 func (t *Base) GetId() string {
 	return t.id

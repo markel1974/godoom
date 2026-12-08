@@ -37,9 +37,8 @@ func (w *RenderOpenGL) RenderEnterVehicle() {
 	player := en.GetPlayer()
 	ent := player.GetEntity()
 	px, py, pz := player.GetLocation().GetCentroid()
-	//px, py, pz := ent.GetCenter()
-	// Create a search box around the player (3 unit radius).
-	searchRadius := ent.GetDepth() * 3
+	// Create a search box around the player (generous radius to find nearby vehicles).
+	searchRadius := ent.GetDepth() * 3 // 500 units should be enough to find vehicles in the same room
 	searchBox := aabb.NewAABB()
 	searchBox.Rebuild(px-searchRadius, py-searchRadius, pz-searchRadius, px+searchRadius, py+searchRadius, pz+searchRadius)
 	// Wrap the search box to implement aabb.IObject.

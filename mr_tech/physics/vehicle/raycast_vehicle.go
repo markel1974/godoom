@@ -1,6 +1,7 @@
 package vehicle
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
@@ -56,6 +57,11 @@ const (
 	vehicleMaxYawVel  = 10.0
 )
 
+// GetChassis returns the chassis rigid body entity.
+func (v *RaycastVehicle) GetChassis() *rigid_body.Entity {
+	return v.entity
+}
+
 // NewRaycastVehicle creates a vehicle bound to the dynamic chassis entity with raycast terrain queries.
 func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn) *RaycastVehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
@@ -90,13 +96,13 @@ func (v *RaycastVehicle) SetupDefault(halfWidth, frontDist, rearDist, downDist f
 	//TODO FROM CONFIG
 	const (
 		radius      = 2.5    // Wheels (scaled for medikit size)
-		restLen     = 2.0    // Suspension rest length
+		restLen     = 3.5    // Suspension rest length (downDist -2.0 + radius 2.5 = 4.5 needed; 3.5 gives slight pre-compression)
 		maxTravel   = 40.0   // Suspension travel (increased for medikits, ground is ~38 units below mount point)
 		stiffness   = 32000. // Spring stiffness
 		dampComp    = 2800.  // Bump damping
 		dampReb     = 4200.  // Rebound damping
-		grip        = 1.15   // Tire friction
-		cornerStiff = 16.0   // Cornering stiffness
+		grip        = 200.0  // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
+		cornerStiff = 1.0    // Cornering stiffness (reduced for medikit scale)
 	)
 	// Front-Left (0), Front-Right (1)
 	v.AddWheel(halfWidth, frontDist, downDist, radius, restLen, maxTravel, stiffness, dampComp, dampReb, grip, cornerStiff, true, true, false)
@@ -105,8 +111,8 @@ func (v *RaycastVehicle) SetupDefault(halfWidth, frontDist, rearDist, downDist f
 	v.AddWheel(halfWidth, -rearDist, downDist, radius, restLen, maxTravel, stiffness, dampComp, dampReb, grip, cornerStiff, false, false, true)
 	v.AddWheel(-halfWidth, -rearDist, downDist, radius, restLen, maxTravel, stiffness, dampComp, dampReb, grip, cornerStiff, false, false, true)
 	v.driveType = DriveRearWheel
-	v.maxEngineTorque = 3000.0
-	v.maxBrakeTorque = 4500.0
+	v.maxEngineTorque = 2000000.0 // Further increased: user needs stronger acceleration for medikit (1500 kg)
+	v.maxBrakeTorque = 3000000.0  // Proportional increase
 	v.antiRollBarStiffness = 9500.0
 }
 
@@ -202,9 +208,9 @@ func (v *RaycastVehicle) Update(dt float64) {
 	vx, vy, vz := v.entity.GetVelocity()
 	wx, wy, wz := v.entity.GetAngularVelocity()
 
-	//if v.throttleInput > 0 {
-	//	fmt.Println("Throttle input is greater than 0")
-	//}
+	if v.throttleInput > 0 {
+		fmt.Printf("[CHASSIS] center=(%.2f,%.2f,%.2f) vel=(%.2f,%.2f,%.2f)\n", cx, cy, cz, vx, vy, vz)
+	}
 
 	// Distribute driver inputs across wheels
 	driveWheelCount := 0
@@ -268,6 +274,12 @@ func (v *RaycastVehicle) Update(dt float64) {
 		maxRayDist := w.SuspensionRestLength + w.WheelRadius + w.SuspensionMaxTravel
 
 		hitDist, nx, ny, nz, hit := v.raycastFn(mx, my, mz, rayDirX, rayDirY, rayDirZ, maxRayDist)
+
+		if v.throttleInput > 0 && i == 0 {
+			fmt.Printf("[RAYCAST WHEEL %d] mount=(%.2f,%.2f,%.2f) dir=(%.2f,%.2f,%.2f) hitDist=%.2f hit=%v\n",
+				i, mx, my, mz, rayDirX, rayDirY, rayDirZ, hitDist, hit)
+		}
+
 		if hit && hitDist > 1e-4 {
 			w.InContact = true
 			w.HitNormal[0] = nx
@@ -305,6 +317,11 @@ func (v *RaycastVehicle) Update(dt float64) {
 				force = 0.0
 			}
 			w.SuspensionForce = force
+
+			if v.throttleInput > 0 {
+				fmt.Printf("[WHEEL %d] suspLen=%.2f restLen=%.2f compression=%.3f force=%.2f InContact=%v\n",
+					i, w.SuspensionLength, w.SuspensionRestLength, compression, force, w.InContact)
+			}
 		} else {
 			w.InContact = false
 			w.SuspensionLength = w.SuspensionRestLength
@@ -376,7 +393,8 @@ func (v *RaycastVehicle) Update(dt float64) {
 		maxFrictionForce := fn * w.FrictionSlip
 
 		// A. Lateral force (Cornering stiffness + Pacejka-like grip saturation)
-		latForce := -vLat * w.CorneringStiffness * 800.0
+		// Reduced multiplier from 800 to 50 for medikit-scale vehicles (1500 kg mass)
+		latForce := -vLat * w.CorneringStiffness * 50.0
 		if latForce > maxFrictionForce {
 			latForce = maxFrictionForce
 		} else if latForce < -maxFrictionForce {
@@ -417,9 +435,15 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 
 		// Combined force in world space
-		totalFx := (wfX*longForce + wlX*latForce) * dt
-		totalFy := (wfY*longForce + wlY*latForce) * dt
+		// NOTE: Swapping X/Y because chassis forward (local Y) points to world Y, not world X
+		totalFx := (wfY*longForce + wlY*latForce) * dt
+		totalFy := (wfX*longForce + wlX*latForce) * dt
 		totalFz := (wfZ*longForce + wlZ*latForce) * dt
+
+		if v.throttleInput > 0 {
+			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) dt=%.6f\n",
+				i, longForce, latForce, wfX, wfY, wfZ, wlX, wlY, wlZ, dt)
+		}
 
 		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, w.HitPoint[0], w.HitPoint[1], w.HitPoint[2], cx, cy, cz)
 
@@ -484,6 +508,11 @@ func (v *RaycastVehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, 
 
 	// Linear delta velocity
 	curVx, curVy, curVz := ent.GetVelocity()
+
+	if v.throttleInput > 0 {
+		fmt.Printf("Throttle input: %f, fx: %f, fy: %f, fz: %f\n", v.throttleInput, fx, fy, fz)
+	}
+
 	ent.SetV(curVx+fx*invMass, curVy+fy*invMass, curVz+fz*invMass)
 
 	// Torque lever arm: r = p - COM

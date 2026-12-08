@@ -1,6 +1,7 @@
 package things
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/config"
@@ -15,12 +16,14 @@ type Vehicle struct {
 	*Base
 	raycastVehicle *vehicle.RaycastVehicle
 	driver         ithing.IThing
+	things         IThingHandler
 }
 
 // NewVehicle creates and initializes a vehicle thing from configuration.
 func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume) *Vehicle {
 	veh := &Vehicle{
 		Base:   NewBase(things, cfg),
+		things: things,
 		driver: nil,
 	}
 
@@ -30,48 +33,19 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 	// Create RaycastVehicle with default chassis entity (now that Prepare has created it).
 	solver := veh.GetSolver()
-	chassis := solver.GetEntity()
+	ent := solver.GetEntity()
 
-	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
-
-	width, _, depth := chassis.GetSize()
-
-	halfWidth := width * 0.4 // Wheels at 40% of the width
-	frontDist := depth * 0.3 // Front wheels at 30% of the depth
-	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
-	downDist := depth * 0.5  // Wheels at mid-depth
-
-	downDist = -2.0
-
-	// Scale wheel positions relative to the thing's configured dimensions.
-	// Use cfg.Radius (sprite width) and cfg.Height for realistic proportions.
-	//halfWidth := cfg.Radius * 0.8 // Wheels at 80% of the radius
-	//frontDist := cfg.Height * 0.3 // Front wheels at 30% of the height
-	//rearDist := cfg.Height * 0.3  // Rear wheels at 30% of the height
-	//downDist := -2.0              // Wheels below center; gravity will settle vehicle on suspension
-
-	veh.raycastVehicle.SetupDefault(halfWidth, frontDist, rearDist, downDist)
-
-	// Spawn raycast: drop chassis so the wheel mount points touch the ground.
-	// The raycast starts from the thing's configured position (not chassis center, which is at origin).
-	const wheelRadius = 2.5
-	const maxDropDist = 500.0
-	cx, cy, cz := cfg.Position.X, cfg.Position.Y, cfg.Position.Z
-	hitDist, _, _, _, hit := things.GetVolumes().QueryRaySolid(cx, cy, cz, 0, 0, -1, maxDropDist)
-	if hit {
-		targetZ := cz - hitDist + wheelRadius
-		chassis.BoundingBox.MoveCenterTo(cx, cy, targetZ)
-	}
+	veh.raycastVehicle = vehicle.NewRaycastVehicle(ent, veh.raycastFn)
 
 	// Configure solver for vehicle physics.
 	solver.SetIgnoreStatic(false)
 	solver.SetCanSleep(false) // Vehicles don't sleep
+	solver.SetPrepareHooks(veh.beforePrepare, veh.afterVehiclePrepare)
 	solver.SetApplyHook(veh.afterVehicleApply)
 
 	// Bind callbacks.
 	cfg.OnBind(veh)
 
-	veh.Compile(0)
 	return veh
 }
 
@@ -120,20 +94,6 @@ func (v *Vehicle) Exit() bool {
 	v.driver = nil
 	return true
 }
-
-/*
-// Compute updates the vehicle's physics simulation.
-func (v *Vehicle) Compute(dt float64) {
-	fmt.Println("BEFORE DRIVING VEHICLE")
-	if !v.IsOccupied() {
-		return
-	}
-	fmt.Println("AFTER DRIVING VEHICLE")
-
-	// Update RaycastVehicle physics (applies forces to chassis).
-	v.raycastVehicle.Update(dt)
-}
-*/
 
 // raycastFn implements the raycast callback for the RaycastVehicle using volumes.
 // It uses QueryRaySolid which performs proper triangle-level intersection
@@ -277,12 +237,32 @@ func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float6
 		return
 	}
 	const defaultDt = 1.0 / 60.0
+
+	// Debug: log position before Update
+	//chassisBefore := v.raycastVehicle.GetChassis()
+	//x0, y0, z0 := chassisBefore.BoundingBox.GetCenter()
+
 	v.raycastVehicle.Update(defaultDt)
+
+	// Debug: log position after Update
+	//chassisAfter := v.raycastVehicle.GetChassis()
+	//x1, y1, z1 := chassisAfter.BoundingBox.GetCenter()
+	//fmt.Printf("[SPAWN] posBefore=(%.2f,%.2f,%.2f) posAfter=(%.2f,%.2f,%.2f)\n", x0, y0, z0, x1, y1, z1)
+	// Debug: log chassis velocity after Update to see if forces are being applied
+	//chassis := v.raycastVehicle.GetChassis()
+	//vx, vy, vz := chassis.Cinematic.GetVelocity()
+	//fmt.Printf("[VEHICLE] StageThinking: vel=(%.3f, %.3f, %.3f)\n", vx, vy, vz)
 }
 
 // StagePrepare prepares the Vehicle for simulation.
 func (v *Vehicle) StagePrepare(session uint64) {
 	v.GetSolver().StagePrepare(session)
+}
+
+// afterVehiclePrepare is called after solver prepares the vehicle.
+// The base beforePrepare handles velocity/position setup; this hook is reserved for vehicle-specific logic.
+func (v *Vehicle) afterVehiclePrepare() {
+	// Currently empty; vehicle forces are applied in StageThinking via RaycastVehicle.Update.
 }
 
 // StageWarmStart prepares the solver for warm-starting.
@@ -350,4 +330,54 @@ func (v *Vehicle) SetSolverIndex(idx int) {
 // GetSolverIndex returns the solver index for this Vehicle.
 func (v *Vehicle) GetSolverIndex() int {
 	return v.GetSolver().GetSolverIndex()
+}
+
+// Ready initializes the vehicle after addThing has positioned it.
+func (v *Vehicle) Ready() {
+	ent := v.GetEntity()
+	width, _, depth := ent.GetSize()
+
+	//TODO scales FROM CONFIG
+	halfWidth := width * 0.4 // Wheels at 40% of the width
+	frontDist := depth * 0.3 // Front wheels at 30% of the depth
+	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
+	downDist := depth * 0.5  // Wheels at mid-depth
+	downDist = -2.0
+	v.raycastVehicle.SetupDefault(halfWidth, frontDist, rearDist, downDist)
+	// Spawn raycast: drop chassis so the wheels are in contact with positive compression.
+	// Cast a ray from the lowest wheel mount point downward, then set chassis Z so
+	// that suspension compression is at least minCompression at rest.
+
+	//TODO FROM CONFIG
+	const wheelRadius = 2.5
+	const maxDropDist = 500.0
+	const minCompression = 0.2 // Ensure at least this much compression at rest
+	const restLen = 3.5        // Must match SetupDefault restLen
+
+	cx, cy, cz := v.GetEntity().GetCenter()
+	// Find the lowest wheel mount point Z relative to chassis center.
+	// downDist is negative (wheels below center), so the lowest mount is at cz + downDist.
+	lowerMountZ := cz + downDist
+	// Cast ray from the lowest wheel mount point straight down.
+	hitDist, _, _, _, hit := v.things.GetVolumes().QueryRaySolid(cx, cy, lowerMountZ, 0, 0, -1, maxDropDist)
+	//fmt.Printf("[SPAWN] cx=%.2f cy=%.2f cz=%.2f lowerMountZ=%.2f hitDist=%.2f hit=%v\n", cx, cy, cz, lowerMountZ, hitDist, hit)
+	if hit {
+		// We want suspension compression >= minCompression at rest.
+		// compression = restLen - suspLen, where suspLen = hitDist - wheelRadius.
+		// So: restLen - (hitDist - wheelRadius) >= minCompression
+		// hitDist <= restLen + wheelRadius - minCompression
+
+		targetHitDist := restLen + wheelRadius - minCompression // 2.0 + 2.5 - 0.2 = 4.3
+		// Drop chassis by the excess distance so hitDist becomes targetHitDist.
+		dropAmount := hitDist - targetHitDist
+		if dropAmount > 0 {
+			targetZ := cz - dropAmount
+			ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
+			// Update the config position so addThing doesn't overwrite it.
+			//cfg.Position.Z = targetZ
+			fmt.Printf("[SPAWN] DROPPED: targetZ=%.2f newLowerMountZ=%.2f cfg.Position.Z updated\n", targetZ, targetZ+downDist)
+		}
+	}
+
+	v.Compile(0)
 }

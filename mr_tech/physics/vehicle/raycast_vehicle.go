@@ -87,6 +87,7 @@ func (v *RaycastVehicle) SetupDefault(halfWidth, frontDist, rearDist, downDist f
 	// Width ~1.8m, length ~4.2m, height ~1.6m, mass ~1500 kg.
 	// NOTE: For Quake 2 medikit vehicles, these dimensions are scaled to match
 	// the medikit model size (~23x23x12 units).
+	//TODO FROM CONFIG
 	const (
 		radius      = 2.5    // Wheels (scaled for medikit size)
 		restLen     = 2.0    // Suspension rest length
@@ -125,11 +126,6 @@ func (v *RaycastVehicle) WheelsLen() int {
 // GetEntity returns the chassis rigid-body entity.
 func (v *RaycastVehicle) GetEntity() *rigid_body.Entity {
 	return v.entity
-}
-
-// SetThrottle sets the accelerator pedal input in range [0..1].
-func (v *RaycastVehicle) SetThrottle(throttle float64) {
-	v.throttleInput = math.Max(0.0, math.Min(1.0, throttle))
 }
 
 // SetBrake sets the service brake pedal input in range [0..1].
@@ -181,6 +177,11 @@ func (v *RaycastVehicle) SetOrientation(yaw, pitch, roll float64) {
 	v.entity.SetRotationQuaternion(qx, qy, qz, qw)
 }
 
+// SetThrottle sets the accelerator pedal input in range [0..1].
+func (v *RaycastVehicle) SetThrottle(throttle float64) {
+	v.throttleInput = math.Max(0.0, math.Min(1.0, throttle))
+}
+
 // Update advances the vehicle simulation by dt seconds.
 // It executes raycasts, computes suspension reaction, tire friction (traction and cornering),
 // anti-roll bar forces, and integrates wheel visuals without heap allocations.
@@ -200,6 +201,10 @@ func (v *RaycastVehicle) Update(dt float64) {
 	cx, cy, cz := v.entity.GetCenter()
 	vx, vy, vz := v.entity.GetVelocity()
 	wx, wy, wz := v.entity.GetAngularVelocity()
+
+	//if v.throttleInput > 0 {
+	//	fmt.Println("Throttle input is greater than 0")
+	//}
 
 	// Distribute driver inputs across wheels
 	driveWheelCount := 0

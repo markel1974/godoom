@@ -34,12 +34,21 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(chassis, veh.raycastFn)
 
+	width, _, depth := chassis.GetSize()
+
+	halfWidth := width * 0.4 // Wheels at 40% of the width
+	frontDist := depth * 0.3 // Front wheels at 30% of the depth
+	rearDist := depth * 0.3  // Rear wheels at 30% of the depth
+	downDist := depth * 0.5  // Wheels at mid-depth
+
+	downDist = -2.0
+
 	// Scale wheel positions relative to the thing's configured dimensions.
 	// Use cfg.Radius (sprite width) and cfg.Height for realistic proportions.
-	halfWidth := cfg.Radius * 0.8 // Wheels at 80% of the radius
-	frontDist := cfg.Height * 0.3 // Front wheels at 30% of the height
-	rearDist := cfg.Height * 0.3  // Rear wheels at 30% of the height
-	downDist := -2.0              // Wheels below center; gravity will settle vehicle on suspension
+	//halfWidth := cfg.Radius * 0.8 // Wheels at 80% of the radius
+	//frontDist := cfg.Height * 0.3 // Front wheels at 30% of the height
+	//rearDist := cfg.Height * 0.3  // Rear wheels at 30% of the height
+	//downDist := -2.0              // Wheels below center; gravity will settle vehicle on suspension
 
 	veh.raycastVehicle.SetupDefault(halfWidth, frontDist, rearDist, downDist)
 
@@ -112,14 +121,19 @@ func (v *Vehicle) Exit() bool {
 	return true
 }
 
+/*
 // Compute updates the vehicle's physics simulation.
 func (v *Vehicle) Compute(dt float64) {
+	fmt.Println("BEFORE DRIVING VEHICLE")
 	if !v.IsOccupied() {
 		return
 	}
+	fmt.Println("AFTER DRIVING VEHICLE")
+
 	// Update RaycastVehicle physics (applies forces to chassis).
 	v.raycastVehicle.Update(dt)
 }
+*/
 
 // raycastFn implements the raycast callback for the RaycastVehicle using volumes.
 // It uses QueryRaySolid which performs proper triangle-level intersection
@@ -254,12 +268,16 @@ func (v *Vehicle) StartLoop() {
 
 // HasThinking determines if the Vehicle has a thinking function assigned.
 func (v *Vehicle) HasThinking() bool {
-	return false
+	return true
 }
 
 // StageThinking updates the state of the Vehicle based on the provided player coordinates.
 func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float64) {
-	// Vehicles don't think independently; they are driven by a player.
+	if !v.IsOccupied() {
+		return
+	}
+	const defaultDt = 1.0 / 60.0
+	v.raycastVehicle.Update(defaultDt)
 }
 
 // StagePrepare prepares the Vehicle for simulation.

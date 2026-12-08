@@ -16,6 +16,8 @@ import (
 	"github.com/markel1974/godoom/mr_tech/utils"
 )
 
+//TODO ADD ALWAYS ON THINGS (like vehicles etc.)
+
 // solverJitter defines a small epsilon used to stabilize solver event calculations.
 const solverJitter = 1e-6
 
@@ -90,7 +92,6 @@ type Things struct {
 	maxOverlapsThings int
 	coordinator       *collisions.Coordinator
 	throwable         []*config.Thing
-	vehicles          []*things.Vehicle
 }
 
 // NewThings creates and initializes a Things manager from thing configs, volumes, materials, and collision settings.
@@ -116,7 +117,6 @@ func NewThings(maxOverlaps int, solverIterations int, cfg []*config.Thing, vols 
 		materials:         materials,
 		event:             ithing.NewThingEvent(0, solverJitter),
 		statics:           make([]ithing.IThing, 0, 16),
-		vehicles:          make([]*things.Vehicle, 0, 4),
 	}
 	e.coordinator = collisions.NewCoordinator(solverIterations, defaultLen, e.querySolverContacts, e.ClampStaticCage)
 	e.pendingLen.Store(0)
@@ -380,9 +380,6 @@ func (th *Things) create(ct *config.Thing, volume *volumes.Volume) ithing.IThing
 		thing = things.NewUI(th, ct)
 	case config.ThingVehicleDef:
 		thing = things.NewVehicle(th, ct, volume)
-		if veh, ok := thing.(*things.Vehicle); ok {
-			th.vehicles = append(th.vehicles, veh)
-		}
 	case config.ThingItemDef:
 		thing = things.NewItem(th, ct, volume)
 		th.throwable = append(th.throwable, ct)
@@ -569,12 +566,12 @@ func (th *Things) Compute(pX float64, pY float64, pZ float64) {
 	}
 
 	// Update vehicle physics before collision resolution.
-	const defaultDt = 1.0 / 60.0
-	for _, veh := range th.vehicles {
-		if veh.IsActive() {
-			veh.Compute(defaultDt)
-		}
-	}
+	//const defaultDt = 1.0 / 60.0
+	//for _, veh := range th.vehicles {
+	//	if veh.IsActive() {
+	//		veh.Compute(defaultDt)
+	//	}
+	//}
 
 	th.coordinator.Step()
 	th.flushPendingRemovals()

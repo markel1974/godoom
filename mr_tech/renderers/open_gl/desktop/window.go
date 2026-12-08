@@ -596,6 +596,9 @@ func (w *Window) doRun() {
 
 		var up, down, left, right bool
 
+		var throttle, brake, steer float64
+		var handbrake bool
+
 		if _, scrollY, hasScroll := w.input.GetScroll(); hasScroll {
 			if scrollY > 0 {
 				up = true
@@ -613,13 +616,17 @@ func (w *Window) doRun() {
 				return
 			case KeyW, KeyUp:
 				up = true
+				throttle = 1.0
 			case KeyS, KeyDown:
 				down = true
 				impulse *= 0.5
+				brake = 1.0
 			case KeyLeft, KeyA:
 				left = true
+				steer = 1.0
 			case KeyRight, KeyD:
 				right = true
+				steer = -1.0
 			case KeyL:
 				w.increaseFlashFactorFn()
 			case KeyK:
@@ -652,6 +659,7 @@ func (w *Window) doRun() {
 				w.playerJumpFn(true)
 				//}
 			case KeySpace, MouseButton1:
+				handbrake = true
 				if present {
 					w.playerFireFn()
 				}
@@ -686,25 +694,6 @@ func (w *Window) doRun() {
 
 		// Vehicle controls: map WASD/arrow keys to throttle/brake/steer.
 		// Use IsKeyDown for continuous state (not keysPressed which is one-shot).
-		var throttle, brake, steer float64
-		var handbrake bool
-
-		if w.input.IsKeyDown(KeyW) || w.input.IsKeyDown(KeyUp) {
-			throttle = 1.0
-		}
-		if w.input.IsKeyDown(KeyS) || w.input.IsKeyDown(KeyDown) {
-			brake = 1.0
-		}
-		if w.input.IsKeyDown(KeyA) || w.input.IsKeyDown(KeyLeft) {
-			steer = 1.0
-		}
-		if w.input.IsKeyDown(KeyD) || w.input.IsKeyDown(KeyRight) {
-			steer = -1.0
-		}
-		// Handbrake on Space.
-		if w.input.IsKeyDown(KeySpace) {
-			handbrake = true
-		}
 
 		w.vehicleControlsFn(throttle, brake, steer, handbrake)
 

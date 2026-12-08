@@ -67,22 +67,13 @@ func NewRaycastVehicle(entity *rigid_body.Entity, spec *config.VehicleSpec, rayc
 		driveType:            spec.DriveType,
 		maxEngineTorque:      spec.MaxEngineTorque,
 		maxBrakeTorque:       spec.MaxBrakeTorque,
-		maxSteerAngle:        spec.MaxSteerAngle, // ~32.4 degrees lock
+		maxSteerAngle:        spec.MaxSteerAngle,
 		antiRollBarStiffness: spec.AntiRollBarStiffness,
 		downforceCoeff:       spec.DownforceCoeff,
 		configWheels:         spec.Wheels,
 		qChassisScratch:      aabb.NewQuaternionIdentity(),
 	}
-
 	return rv
-}
-
-// AddWheel attaches a new wheel to the vehicle chassis at local position (hx, hy, hz).
-func (v *RaycastVehicle) AddWheel(hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) int {
-	w := NewWheel(hx, hy, hz, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
-	v.wheels = append(v.wheels, w)
-	v.wheelsLen = len(v.wheels)
-	return v.wheelsLen - 1
 }
 
 // Setup configures a default four-wheel rear-drive sedan layout using the given wheel placement offsets.
@@ -100,6 +91,14 @@ func (v *RaycastVehicle) Setup(halfWidth, frontDist, rearDist, downDist float64)
 	}
 }
 
+// AddWheel attaches a new wheel to the vehicle chassis at local position (hx, hy, hz).
+func (v *RaycastVehicle) AddWheel(hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) int {
+	w := NewWheel(hx, hy, hz, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
+	v.wheels = append(v.wheels, w)
+	v.wheelsLen = len(v.wheels)
+	return v.wheelsLen - 1
+}
+
 // GetWheel returns the wheel at index i.
 func (v *RaycastVehicle) GetWheel(i int) *Wheel {
 	if i < 0 || i >= v.wheelsLen {
@@ -111,15 +110,6 @@ func (v *RaycastVehicle) GetWheel(i int) *Wheel {
 // WheelsLen returns the total number of wheels.
 func (v *RaycastVehicle) WheelsLen() int {
 	return v.wheelsLen
-}
-
-// GetWheelHardpoint returns the local hardpoint position of wheel i.
-func (v *RaycastVehicle) GetWheelHardpoint(i int) (x, y, z float64) {
-	if i < 0 || i >= v.wheelsLen {
-		return 0, 0, 0
-	}
-	w := v.wheels[i]
-	return w.HardpointX, w.HardpointY, w.HardpointZ
 }
 
 // GetEntity returns the chassis rigid-body entity.
@@ -371,14 +361,14 @@ func (v *RaycastVehicle) Update(dt float64) {
 		// Wheel orientation considering steering angle around chassis Z
 		cosS := math.Cos(w.SteeringAngle)
 		sinS := math.Sin(w.SteeringAngle)
-		// Forward wheel direction on horizontal plane
-		wfX := a1x*cosS + a0x*sinS
-		wfY := a1y*cosS + a0y*sinS
-		wfZ := a1z*cosS + a0z*sinS
-		// Lateral right wheel direction
-		wlX := a0x*cosS - a1x*sinS
-		wlY := a0y*cosS - a1y*sinS
-		wlZ := a0z*cosS - a1z*sinS
+		// Forward wheel direction on horizontal plane (a0 is forward)
+		wfX := a0x*cosS + a1x*sinS
+		wfY := a0y*cosS + a1y*sinS
+		wfZ := a0z*cosS + a1z*sinS
+		// Lateral right wheel direction (a1 is lateral)
+		wlX := a1x*cosS - a0x*sinS
+		wlY := a1y*cosS - a0y*sinS
+		wlZ := a1z*cosS - a0z*sinS
 
 		// Velocity of tire contact point: V_contact = V_chassis + w x r
 		rx := w.HitPoint[0] - cx
@@ -391,6 +381,10 @@ func (v *RaycastVehicle) Update(dt float64) {
 		// Decompose contact velocity into longitudinal and lateral speeds
 		vLong := vcx*wfX + vcy*wfY + vcz*wfZ
 		vLat := vcx*wlX + vcy*wlY + vcz*wlZ
+
+		if v.throttleInput > 0 {
+			fmt.Printf("[WHEEL %d] vcx=%.2f vcy=%.2f vcz=%.2f vLong=%.2f vLat=%.2f\n", i, vcx, vcy, vcz, vLong, vLat)
+		}
 
 		// Normal load on tire
 		fn := w.SuspensionForce
@@ -412,10 +406,14 @@ func (v *RaycastVehicle) Update(dt float64) {
 			}
 		}
 
+		if v.throttleInput > 0 {
+			fmt.Printf("[WHEEL %d] steerInput=%.2f latForce=%.2f maxFrictionForce=%.2f\n", i, v.steerInput, latForce, maxFrictionForce)
+		}
+
 		// Skid factor proportional to relative side-slip
 		w.SkidFactor = math.Min(1.0, math.Abs(vLat)/(math.Abs(vLong)+2.0))
 
-		// B. Longitudinal force (Engine traction vs Braking)
+		// Longitudinal force (Engine traction vs Braking)
 		longForce := 0.0
 		if w.Handbrake {
 			// Rear locked: maximum opposing friction up to sliding limit
@@ -446,14 +444,14 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 
 		// Combined force in world space
-		// Drive force acts along chassis X axis (a0), lateral grip along wheel lateral axis (wl)
+		// Drive force acts along chassis forward axis (a0), lateral grip along wheel lateral axis (wl)
 		totalFx := a0x*longForce + wlX*latForce
 		totalFy := a0y*longForce + wlY*latForce
 		totalFz := a0z*longForce + wlZ*latForce
 
 		if v.throttleInput > 0 {
-			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) steer=%.2f Hardpoint=(%.2f,%.2f,%.2f)\n",
-				i, longForce, latForce, wfX, wfY, wfZ, wlX, wlY, wlZ, w.SteeringAngle, w.HardpointX, w.HardpointY, w.HardpointZ)
+			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f totalFx=%.2f totalFy=%.2f totalFz=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) steer=%.2f Hardpoint=(%.2f,%.2f,%.2f)\n",
+				i, longForce, latForce, totalFx, totalFy, totalFz, wfX, wfY, wfZ, wlX, wlY, wlZ, w.SteeringAngle, w.HardpointX, w.HardpointY, w.HardpointZ)
 		}
 
 		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, w.HitPoint[0], w.HitPoint[1], w.HitPoint[2], cx, cy, cz)
@@ -470,9 +468,8 @@ func (v *RaycastVehicle) Update(dt float64) {
 	// Debug: log chassis state before downforce
 	if v.throttleInput > 0 {
 		curVx, curVy, curVz := v.entity.GetVelocity()
-		wx, wy, wz := v.entity.GetAngularVelocity()
-		fmt.Printf("[CHASSIS END] vel=(%.2f,%.2f,%.2f) angVel=(%.2f,%.2f,%.2f)\n",
-			curVx, curVy, curVz, wx, wy, wz)
+		avx, avy, avz := v.entity.GetAngularVelocity()
+		fmt.Printf("[CHASSIS END] vel=(%.2f,%.2f,%.2f) angVel=(%.2f,%.2f,%.2f)\n", curVx, curVy, curVz, avx, avy, avz)
 	}
 
 	// Aerodynamic Downforce (prevents high-speed takeoff over crests)

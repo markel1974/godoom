@@ -321,11 +321,6 @@ func (th *Things) GetTextures() textures.ITextures {
 	return th.materials.GetTextures()
 }
 
-// GetVehicles returns all vehicles managed by this Things instance.
-func (th *Things) GetVehicles() []*things.Vehicle {
-	return th.vehicles
-}
-
 // QueryOverlaps calls callback for each object whose AABB overlaps the given object's AABB.
 // Querying stops if callback returns false.
 func (th *Things) QueryOverlaps(object aabb.IObject, callback func(object aabb.IObject) bool) {

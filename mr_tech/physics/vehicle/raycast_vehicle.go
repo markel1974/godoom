@@ -175,10 +175,6 @@ func (v *RaycastVehicle) SetAntiRollBarStiffness(stiffness float64) {
 // SetOrientation sets the vehicle's orientation using Euler angles (yaw, pitch, roll) in radians.
 // This updates the chassis entity's rotation quaternion.
 func (v *RaycastVehicle) SetOrientation(yaw, pitch, roll float64) {
-	if v.entity == nil {
-		return
-	}
-
 	// Convert Euler angles to quaternion and apply to the entity.
 	q := aabb.QuaternionFromEuler(yaw, pitch, roll)
 	qx, qy, qz, qw := q.Get()
@@ -189,7 +185,7 @@ func (v *RaycastVehicle) SetOrientation(yaw, pitch, roll float64) {
 // It executes raycasts, computes suspension reaction, tire friction (traction and cornering),
 // anti-roll bar forces, and integrates wheel visuals without heap allocations.
 func (v *RaycastVehicle) Update(dt float64) {
-	if dt <= 0.0 || v.entity == nil || v.wheelsLen == 0 {
+	if dt <= 0.0 || v.wheelsLen == 0 {
 		return
 	}
 
@@ -205,7 +201,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 	vx, vy, vz := v.entity.GetVelocity()
 	wx, wy, wz := v.entity.GetAngularVelocity()
 
-	// 1. Distribute driver inputs across wheels
+	// Distribute driver inputs across wheels
 	driveWheelCount := 0
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]

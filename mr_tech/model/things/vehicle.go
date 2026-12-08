@@ -7,7 +7,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/ithing"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 	"github.com/markel1974/godoom/mr_tech/physics/vehicle"
 )
 
@@ -15,14 +14,14 @@ import (
 type Vehicle struct {
 	*Base
 	raycastVehicle *vehicle.RaycastVehicle
-	isOccupied     bool
 	driver         ithing.IThing
 }
 
 // NewVehicle creates and initializes a vehicle thing from configuration.
 func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume) *Vehicle {
 	veh := &Vehicle{
-		Base: NewBase(things, cfg),
+		Base:   NewBase(things, cfg),
+		driver: nil,
 	}
 
 	if err := veh.Prepare(veh, volume); err != nil {
@@ -82,7 +81,7 @@ func (v *Vehicle) GetRaycastVehicle() *vehicle.RaycastVehicle {
 
 // IsOccupied returns whether the vehicle is currently occupied by a driver.
 func (v *Vehicle) IsOccupied() bool {
-	return v.isOccupied
+	return v.driver != nil
 }
 
 // GetDriver returns the current driver of the vehicle.
@@ -92,48 +91,32 @@ func (v *Vehicle) GetDriver() ithing.IThing {
 
 // Enter mounts the given thing as the vehicle's driver.
 func (v *Vehicle) Enter(driver ithing.IThing) bool {
-	if v.isOccupied {
-		return false
-	}
 	if driver == nil {
 		return false
 	}
-
-	v.isOccupied = true
-	v.driver = driver
-
-	// Disable driver's own physics when inside vehicle.
-	if ent, ok := driver.(interface{ GetEntity() *rigid_body.Entity }); ok {
-		ent.GetEntity().SetKinematic(true)
+	if v.IsOccupied() {
+		return false
 	}
-
+	driver.GetEntity().SetKinematic(true)
+	v.driver = driver
 	return true
 }
 
 // Exit dismounts the current driver from the vehicle.
 func (v *Vehicle) Exit() bool {
-	if !v.isOccupied {
+	if !v.IsOccupied() {
 		return false
 	}
-
-	driver := v.driver
-	v.isOccupied = false
+	v.driver.GetEntity().SetKinematic(false)
 	v.driver = nil
-
-	// Re-enable driver's physics when exiting vehicle.
-	if ent, ok := driver.(interface{ GetEntity() *rigid_body.Entity }); ok {
-		ent.GetEntity().SetKinematic(false)
-	}
-
 	return true
 }
 
 // Compute updates the vehicle's physics simulation.
 func (v *Vehicle) Compute(dt float64) {
-	if !v.IsActive() {
+	if !v.IsOccupied() {
 		return
 	}
-
 	// Update RaycastVehicle physics (applies forces to chassis).
 	v.raycastVehicle.Update(dt)
 }
@@ -154,14 +137,11 @@ func (v *Vehicle) raycastFn(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float
 func (v *Vehicle) afterVehicleApply() {
 	// Sync the vehicle's rotation with the chassis entity.
 	ent := v.GetEntity()
-	if ent != nil {
-		// Extract yaw, pitch, roll from the chassis rotation.
-		qx, qy, qz, qw := ent.GetRotationQuaternion()
-		yaw, pitch, roll := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
-
-		// Update the RaycastVehicle's orientation.
-		v.raycastVehicle.SetOrientation(yaw, pitch, roll)
-	}
+	// Extract yaw, pitch, roll from the chassis rotation.
+	qx, qy, qz, qw := ent.GetRotationQuaternion()
+	yaw, pitch, roll := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
+	// Update the RaycastVehicle's orientation.
+	v.raycastVehicle.SetOrientation(yaw, pitch, roll)
 }
 
 // SetThrottle sets the accelerator pedal input in range [0..1].
@@ -186,53 +166,32 @@ func (v *Vehicle) SetHandbrake(engaged bool) {
 
 // GetSpeed returns the vehicle's current speed in world units per second.
 func (v *Vehicle) GetSpeed() float64 {
-	ent := v.GetEntity()
-
-	vx, vy, vz := ent.GetVelocity()
+	vx, vy, vz := v.GetEntity().GetVelocity()
 	return math.Sqrt(vx*vx + vy*vy + vz*vz)
 }
 
 // GetCenter returns the vehicle's center position.
 func (v *Vehicle) GetCenter() (x, y, z float64) {
-	ent := v.GetEntity()
-	if ent == nil {
-		return 0, 0, 0
-	}
-	return ent.GetCenter()
+	return v.GetEntity().GetCenter()
 }
 
 // GetYaw returns the vehicle's yaw angle (heading) in radians.
 func (v *Vehicle) GetYaw() float64 {
-	ent := v.GetEntity()
-	if ent == nil {
-		return 0
-	}
-
-	qx, qy, qz, qw := ent.GetRotationQuaternion()
+	qx, qy, qz, qw := v.GetEntity().GetRotationQuaternion()
 	yaw, _, _ := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
 	return yaw
 }
 
 // GetPitch returns the vehicle's pitch angle in radians.
 func (v *Vehicle) GetPitch() float64 {
-	ent := v.GetEntity()
-	if ent == nil {
-		return 0
-	}
-
-	qx, qy, qz, qw := ent.GetRotationQuaternion()
+	qx, qy, qz, qw := v.GetEntity().GetRotationQuaternion()
 	_, pitch, _ := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
 	return pitch
 }
 
 // GetRoll returns the vehicle's roll angle in radians.
 func (v *Vehicle) GetRoll() float64 {
-	ent := v.GetEntity()
-	if ent == nil {
-		return 0
-	}
-
-	qx, qy, qz, qw := ent.GetRotationQuaternion()
+	qx, qy, qz, qw := v.GetEntity().GetRotationQuaternion()
 	_, _, roll := vehicle.EulerFromQuaternion(qx, qy, qz, qw)
 	return roll
 }
@@ -261,9 +220,7 @@ func (v *Vehicle) Jump(leapX, leapY, zFactor float64) bool {
 // Impact handles collision with another entity.
 func (v *Vehicle) Impact(other config.IThingConfig, id string, force, closestDist, dirX, dirY, dirZ float64) {
 	// Forward impact to solver for physics response.
-	if v.GetSolver() != nil {
-		// Note: AddImpact may not exist on Solver; use available API.
-	}
+	// Note: AddImpact may not exist on Solver; use available API.
 }
 
 // PostMessage sends a ThingEvent instance to the Vehicle's inbox channel for processing.
@@ -307,37 +264,27 @@ func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float6
 
 // StagePrepare prepares the Vehicle for simulation.
 func (v *Vehicle) StagePrepare(session uint64) {
-	if v.GetSolver() != nil {
-		v.GetSolver().StagePrepare(session)
-	}
+	v.GetSolver().StagePrepare(session)
 }
 
 // StageWarmStart prepares the solver for warm-starting.
 func (v *Vehicle) StageWarmStart() {
-	if v.GetSolver() != nil {
-		v.GetSolver().StageWarmStart()
-	}
+	v.GetSolver().StageWarmStart()
 }
 
 // StageResolve resolves collisions for the Vehicle.
 func (v *Vehicle) StageResolve() {
-	if v.GetSolver() != nil {
-		v.GetSolver().StageResolve()
-	}
+	v.GetSolver().StageResolve()
 }
 
 // StageApply applies resolved forces to the Vehicle.
 func (v *Vehicle) StageApply() {
-	if v.GetSolver() != nil {
-		v.GetSolver().StageApply()
-	}
+	v.GetSolver().StageApply()
 }
 
 // StageResolvePosition resolves position constraints for the Vehicle.
 func (v *Vehicle) StageResolvePosition() {
-	if v.GetSolver() != nil {
-		v.GetSolver().StageResolvePosition()
-	}
+	v.GetSolver().StageResolvePosition()
 }
 
 // IsDeformable reports whether the Vehicle can be deformed by collisions.

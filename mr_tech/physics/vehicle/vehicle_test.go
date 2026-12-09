@@ -31,7 +31,7 @@ func newTestVehicleChassis(mass, cx, cy, cz, w, h, d float64) *rigid_body.Entity
 
 func newTestVehicle(chassis *rigid_body.Entity) *Vehicle {
 	spec := config.NewVehicleDefault()
-	spec.MaxEngineTorque = 4000.0
+	spec.MaxEngineTorque = 350.0
 	spec.MaxBrakeTorque = 6000.0
 	spec.MaxSpeed = 40.0
 	spec.AntiRollBarStiffness = 2000.0

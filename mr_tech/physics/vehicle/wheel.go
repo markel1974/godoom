@@ -143,8 +143,8 @@ func (w *Wheel) GetRadius() float64 {
 }
 
 // GetHardPointY returns the wheel hardpoint's local Y coordinate.
-func (d *Wheel) GetHardPointY() float64 {
-	return d.hardpointY
+func (w *Wheel) GetHardPointY() float64 {
+	return w.hardpointY
 }
 
 // GetMaxRayDist returns the maximum raycast distance including suspension rest length, wheel radius, and max travel.
@@ -570,6 +570,34 @@ func (w *Wheel) NormalLoad() float64 {
 		return 0.0
 	}
 	return f
+}
+
+// GetAntiPitchForce returns the vertical (+a2) geometric suspension-link reaction force
+// that counteracts longitudinal tire pitch torque according to the suspension anti-squat/anti-dive factor.
+func (w *Wheel) GetAntiPitchForce(cz float64) float64 {
+	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointX) < 1e-4 {
+		return 0.0
+	}
+	antiFactor := w.suspension.GetAntiGeometry()
+	if antiFactor <= 0.0 {
+		return 0.0
+	}
+	dz := cz - w.hitPoint[2]
+	return -antiFactor * w.longForce * dz / w.hardpointX
+}
+
+// GetRollCenterForce returns the vertical (+a2) geometric suspension-link reaction force
+// at hardpointY that models the suspension roll center height ratio.
+func (w *Wheel) GetRollCenterForce(cz float64) float64 {
+	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointY) < 1e-4 {
+		return 0.0
+	}
+	rcRatio := w.suspension.GetRollCenterRatio()
+	if rcRatio <= 0.0 {
+		return 0.0
+	}
+	dz := cz - w.hitPoint[2]
+	return -rcRatio * w.latForce * dz / w.hardpointY
 }
 
 /*

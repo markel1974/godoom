@@ -64,7 +64,7 @@ const (
 func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque, maxBrakeTorque, maxSteerAngle, antiRollBarStiffness, downforceCoeff float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	engine := NewEngine()
-	differential := NewDifferential(0.35, 0.25, 0.65, antiRollBarStiffness)
+	differential := NewDifferential(0.35, 0.25, 0.65)
 	transmission := NewTransmission(engine, _gearTopFractions, _gearTorqueMults)
 	antiRollBar := NewAntiRollBar(differential, antiRollBarStiffness)
 
@@ -98,7 +98,7 @@ func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
 // SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
 func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
 	n := v.differential.GetWheelsLen()
-	for i := 0; i < n; i++ {
+	for i := range n {
 		w := v.differential.GetWheelAt(i)
 		if w.isFront == isFront {
 			w.suspension.SetGeometry(motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
@@ -336,8 +336,8 @@ func (v *Vehicle) Update(dt float64) {
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 
-	// Apply Anti-Roll Bar coupling explicitly by axle
-	v.antiRollBar.Compute()
+	// Apply Anti-Roll Bar coupling directly at chassis hardpoints
+	v.antiRollBar.Compute(v.entity, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
 	if v.maxSpeed > 0.0 && driveWheelCount > 0 && axleTorque > 0.0 {
@@ -370,10 +370,18 @@ func (v *Vehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		// Apply tire forces at contact point modulated by suspension anti-dive/anti-squat geometry (0.04)
-		// so pitch/roll load transfer emerges naturally without wheelie lift-off under high arcade torque.
-		applyZ := cz + 0.04*(wheel.GetHitPoint2()-cz)
-		v.entity.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, applyZ)
+		// Apply tire forces at the physical ground contact point
+		v.entity.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, wheel.GetHitPoint2())
+		// Apply geometric suspension-link anti-squat / anti-dive & roll-center reaction couples along +a2
+		hpX, hpY, _ := wheel.GetHardpoint()
+		if antiF := wheel.GetAntiPitchForce(cz); antiF != 0.0 {
+			v.entity.AddForceAtPoint(a2x*antiF, a2y*antiF, a2z*antiF, cx+hpX*a0x, cy+hpX*a0y, cz+hpX*a0z)
+			v.entity.AddForce(-a2x*antiF, -a2y*antiF, -a2z*antiF)
+		}
+		if rcF := wheel.GetRollCenterForce(cz); rcF != 0.0 {
+			v.entity.AddForceAtPoint(a2x*rcF, a2y*rcF, a2z*rcF, cx+hpY*a1x, cy+hpY*a1y, cz+hpY*a1z)
+			v.entity.AddForce(-a2x*rcF, -a2y*rcF, -a2z*rcF)
+		}
 		wheel.ComputeRollingVisualRotationAngle(dt)
 	}
 

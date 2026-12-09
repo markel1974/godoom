@@ -17,7 +17,7 @@ type Differential struct {
 }
 
 // NewDifferential creates a differential with the given front torque bias and front/rear lock ratios.
-func NewDifferential(frontBias, frontLock, rearLock float64, antiRollBarStiffness float64) *Differential {
+func NewDifferential(frontBias, frontLock, rearLock float64) *Differential {
 	d := &Differential{
 		wheels:      make([]*Wheel, 0, 8),
 		wheelsDrive: make([]*Wheel, 0, 8),

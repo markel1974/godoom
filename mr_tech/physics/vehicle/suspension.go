@@ -17,6 +17,8 @@ type Suspension struct {
 	progressiveCoeff  float64 // Quadratic spring stiffening factor over travel
 	bumpStopStart     float64 // Normalized compression fraction [0..1] where bump stop engages
 	bumpStopStiffness float64 // Additional bump-stop spring stiffness (N/m)
+	antiSquatDive     float64 // Suspension link anti-squat / anti-dive geometry factor [0..1]
+	rollCenterRatio   float64 // Geometric roll-center height ratio relative to CoM height [0..1]
 }
 
 // NewSuspension creates a Suspension with the given rest length, travel, stiffness, and damping coefficients.
@@ -33,7 +35,29 @@ func NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb flo
 		progressiveCoeff:         0.15,
 		bumpStopStart:            0.90,
 		bumpStopStiffness:        stiffness * 1.5,
+		antiSquatDive:            0.90,
+		rollCenterRatio:          0.92,
 	}
+}
+
+// SetAntiGeometry configures the suspension link anti-squat / anti-dive geometry factor [0..1].
+func (w *Suspension) SetAntiGeometry(factor float64) {
+	w.antiSquatDive = clamp01(factor)
+}
+
+// GetAntiGeometry returns the suspension link anti-squat / anti-dive geometry factor.
+func (w *Suspension) GetAntiGeometry() float64 {
+	return w.antiSquatDive
+}
+
+// SetRollCenterRatio configures the suspension geometric roll-center height ratio [0..1].
+func (w *Suspension) SetRollCenterRatio(ratio float64) {
+	w.rollCenterRatio = clamp01(ratio)
+}
+
+// GetRollCenterRatio returns the suspension geometric roll-center height ratio.
+func (w *Suspension) GetRollCenterRatio() float64 {
+	return w.rollCenterRatio
 }
 
 // SetGeometry configures the suspension kinematic motion ratio, progressive spring rate, and bump stop.

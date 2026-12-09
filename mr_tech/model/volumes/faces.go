@@ -62,17 +62,7 @@ type Faces struct {
 	renderHashReady   bool
 }
 
-// NewFaces creates a Faces collection sized to the given tree capacity.
-// If fill is true, the collection length is initialized to initSize.
-//func NewFaces(tree *aabb.Tree, fill bool) *Faces {
-//initSize := 0
-//if tree != nil {
-//	initSize := int(tree.Capacity())
-//}
-//	return NewFacesSized(tree, initSize, fill)
-//}
-
-// NewFacesSized creates a Faces collection with an explicit initial slice capacity and optional tree.
+// NewFaces creates a Faces collection with an explicit initial slice capacity and optional tree.
 // If fill is true, the collection length is initialized to initSize.
 func NewFaces(tree *aabb.Tree, initSize int, fill bool) *Faces {
 	if initSize < 0 {

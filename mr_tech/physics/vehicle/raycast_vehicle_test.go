@@ -55,7 +55,7 @@ func TestVehicleSuspensionSettling(t *testing.T) {
 	// All 4 wheels must be contacting ground with positive suspension support force
 	for i := 0; i < veh.WheelsLen(); i++ {
 		w := veh.GetWheel(i)
-		if !w.InContact {
+		if !w.inContact {
 			t.Fatalf("expected wheel %d to contact ground", i)
 		}
 		if w.SuspensionForce < 1000.0 {
@@ -174,9 +174,9 @@ func TestVehicleHandbrakeDrift(t *testing.T) {
 	// Rear wheels must have high skid factor indicating drift
 	rearLeft := veh.GetWheel(2)
 	rearRight := veh.GetWheel(3)
-	if rearLeft.SkidFactor < 0.5 && rearRight.SkidFactor < 0.5 {
+	if rearLeft.skidFactor < 0.5 && rearRight.skidFactor < 0.5 {
 		t.Fatalf("expected rear wheels to break traction during handbrake drift: left=%.2f, right=%.2f",
-			rearLeft.SkidFactor, rearRight.SkidFactor)
+			rearLeft.skidFactor, rearRight.skidFactor)
 	}
 }
 

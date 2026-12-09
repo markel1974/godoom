@@ -88,13 +88,17 @@ type Base struct {
 
 // NewBase creates a new Base instance with specified configuration, material, sector, world, and things.
 func NewBase(things IThingHandler, cfg *config.Thing) *Base {
-	return NewBaseWithVertices(things, cfg, _factory.Create(cfg, things.GetMaterials()))
+	vertices := _factory.Create(cfg, things.GetMaterials())
+	return NewBaseWithVertices(things, cfg, vertices)
 }
 
 // NewBaseWithVertices creates a Base instance using a caller-supplied IVertices implementation.
 func NewBaseWithVertices(things IThingHandler, cfg *config.Thing, vertices ithing.IVertices) *Base {
 	if cfg.Mass == 0 {
 		panic("mass is zero for thing:" + cfg.Id)
+	}
+	if vertices == nil {
+		panic("vertices is nil for thing:" + cfg.Id)
 	}
 	t := &Base{
 		IVertices:      vertices,

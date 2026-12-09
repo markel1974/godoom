@@ -48,7 +48,6 @@ func NewWheelSpec() *WheelSpec {
 
 // VehicleSpec defines physical and control parameters for a raycast vehicle simulation.
 type VehicleSpec struct {
-	DriveType            DriveType    `json:"driveType"`
 	MaxEngineTorque      float64      `json:"maxEngineTorque"`
 	MaxBrakeTorque       float64      `json:"maxBrakeTorque"`
 	MaxSteerAngle        float64      `json:"maxSteerAngle"`
@@ -67,7 +66,6 @@ type VehicleSpec struct {
 // NewVehicleDefault creates a VehicleSpec with default wheel, suspension, steering, engine, and friction settings.
 func NewVehicleDefault() *VehicleSpec {
 	v := &VehicleSpec{
-		DriveType:            DriveRearWheel,
 		FrictionSlip:         2.0,
 		MaxEngineTorque:      2000000.0, //2500.0,
 		MaxBrakeTorque:       3000000.0, // 4000.0,

@@ -28,7 +28,6 @@ type RaycastVehicle struct {
 	raycastFn RaycastFn
 
 	// Drivetrain configuration
-	driveType            config.DriveType
 	maxEngineTorque      float64 // Peak engine torque in N*m
 	maxBrakeTorque       float64 // Peak service brake torque in N*m
 	maxSteerAngle        float64 // Maximum steering lock (radians)
@@ -52,57 +51,37 @@ const (
 	vehicleMaxYawVel  = 10.0
 )
 
-// GetChassis returns the chassis rigid body entity.
-func (v *RaycastVehicle) GetChassis() *rigid_body.Entity {
-	return v.entity
-}
-
 // NewRaycastVehicle creates a vehicle bound to the dynamic chassis entity with raycast terrain queries.
-func NewRaycastVehicle(entity *rigid_body.Entity, spec *config.VehicleSpec, raycastFn RaycastFn) *RaycastVehicle {
+func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque, maxBrakeTorque, maxSteerAngle, antiRollBarStiffness, downforceCoeff float64) *RaycastVehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	rv := &RaycastVehicle{
 		entity:               entity,
 		wheels:               make([]*Wheel, 0, 8),
 		raycastFn:            raycastFn,
-		driveType:            spec.DriveType,
-		maxEngineTorque:      spec.MaxEngineTorque,
-		maxBrakeTorque:       spec.MaxBrakeTorque,
-		maxSteerAngle:        spec.MaxSteerAngle,
-		antiRollBarStiffness: spec.AntiRollBarStiffness,
-		downforceCoeff:       spec.DownforceCoeff,
-		configWheels:         spec.Wheels,
+		maxEngineTorque:      maxEngineTorque,
+		maxBrakeTorque:       maxBrakeTorque,
+		maxSteerAngle:        maxSteerAngle,
+		antiRollBarStiffness: antiRollBarStiffness,
+		downforceCoeff:       downforceCoeff,
 		qChassisScratch:      aabb.NewQuaternionIdentity(),
 	}
 	return rv
 }
 
-// Setup configures a default four-wheel rear-drive sedan layout using the given wheel placement offsets.
-// frontDist is positive toward the front axle (+X), rearDist is positive toward the rear axle
-// (stored as negative local X), and halfWidth is positive toward left (+Y) and negative toward right (-Y).
-func (v *RaycastVehicle) Setup(halfWidth, frontDist, rearDist, downDist float64) {
-	for _, wheel := range v.configWheels {
-		longX := frontDist
-		latY := halfWidth
-		if !wheel.IsFront {
-			longX = -rearDist
-		}
-		if !wheel.IsLeft {
-			latY = -halfWidth
-		}
-		v.AddWheel(longX, latY, downDist, wheel.Radius, wheel.RestLen, wheel.MaxTravel, wheel.Stiffness, wheel.DampComp, wheel.DampReb, wheel.Grip, wheel.CornerStiff, wheel.IsFront, wheel.IsSteerable, wheel.IsDrive)
-	}
-}
-
-// AddWheel attaches a new wheel to the vehicle chassis at local position (hx, hy, hz).
-func (v *RaycastVehicle) AddWheel(hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) int {
-	w := NewWheel(hx, hy, hz, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
-	v.wheels = append(v.wheels, w)
+// AddWheel appends wheel to the vehicle and returns its index.
+func (v *RaycastVehicle) AddWheel(wheel *Wheel) int {
+	v.wheels = append(v.wheels, wheel)
 	v.wheelsLen = len(v.wheels)
 	return v.wheelsLen - 1
 }
 
-// GetWheel returns the wheel at index i.
-func (v *RaycastVehicle) GetWheel(i int) *Wheel {
+// GetChassis returns the chassis rigid body entity.
+func (v *RaycastVehicle) GetChassis() *rigid_body.Entity {
+	return v.entity
+}
+
+// GetWheelAt returns the wheel at index i.
+func (v *RaycastVehicle) GetWheelAt(i int) *Wheel {
 	if i < 0 || i >= v.wheelsLen {
 		return nil
 	}
@@ -135,9 +114,9 @@ func (v *RaycastVehicle) SetHandbrake(engaged bool) {
 }
 
 // SetDriveType sets the vehicle drivetrain layout (RWD, FWD, AWD).
-func (v *RaycastVehicle) SetDriveType(dt config.DriveType) {
-	v.driveType = dt
-}
+//func (v *RaycastVehicle) SetDriveType(dt DriveType) {
+//	v.driveType = dt
+//}
 
 // SetMaxEngineTorque configures the peak engine output torque.
 func (v *RaycastVehicle) SetMaxEngineTorque(torque float64) {
@@ -204,133 +183,41 @@ func (v *RaycastVehicle) Update(dt float64) {
 	// Debug: log steering input
 	if v.throttleInput > 0 || v.steerInput != 0.0 {
 		fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
+
 	}
 
-	// Distribute driver inputs across wheels
 	driveWheelCount := 0
 	for i := 0; i < v.wheelsLen; i++ {
-		w := v.wheels[i]
-		isDrive := false
-		switch v.driveType {
-		case config.DriveRearWheel:
-			isDrive = !w.IsFront
-		case config.DriveFrontWheel:
-			isDrive = w.IsFront
-		case config.DriveAllWheel:
-			isDrive = true
-		}
-		w.IsDrive = isDrive
-		if isDrive {
+		if v.wheels[i].IsDrive() {
 			driveWheelCount++
 		}
-
-		if w.IsSteerable {
-			w.SteeringAngle = v.steerInput * v.maxSteerAngle
-		} else {
-			w.SteeringAngle = 0.0
-		}
-
-		// Brake distribution: 60% front, 40% rear for natural pitch balance
-		brakeBias := 0.60
-		if !w.IsFront {
-			brakeBias = 0.40
-		}
-		w.BrakeTorque = v.brakeInput * v.maxBrakeTorque * brakeBias
-		w.Handbrake = v.handbrakeInput && !w.IsFront
 	}
-
+	// Distribute driver inputs across wheels
+	steeringAngle := v.steerInput * v.maxSteerAngle
 	torquePerWheel := 0.0
 	if driveWheelCount > 0 {
 		torquePerWheel = (v.throttleInput * v.maxEngineTorque) / float64(driveWheelCount)
 	}
+
 	for i := 0; i < v.wheelsLen; i++ {
-		w := v.wheels[i]
-		if w.IsDrive {
-			w.DriveTorque = torquePerWheel
-		} else {
-			w.DriveTorque = 0.0
-		}
+		wheel := v.wheels[i]
+		wheel.SetDriveTorque(torquePerWheel)
+		wheel.SetSteeringAngle(steeringAngle)
+		wheel.SetBrake(v.brakeInput, v.maxBrakeTorque, v.handbrakeInput)
 	}
 
 	// Perform suspension raycasts and compute spring compression
 	for i := 0; i < v.wheelsLen; i++ {
-		w := v.wheels[i]
-
-		// Mount point in world space
-		mx := cx + w.HardpointX*a0x + w.HardpointY*a1x + w.HardpointZ*a2x
-		my := cy + w.HardpointX*a0y + w.HardpointY*a1y + w.HardpointZ*a2y
-		mz := cz + w.HardpointX*a0z + w.HardpointY*a1z + w.HardpointZ*a2z
-
-		// Raycast down along chassis negative Z axis
-		rayDirX := -a2x
-		rayDirY := -a2y
-		rayDirZ := -a2z
-		maxRayDist := w.SuspensionRestLength + w.WheelRadius + w.SuspensionMaxTravel
-
-		hitDist, nx, ny, nz, hit := v.raycastFn(mx, my, mz, rayDirX, rayDirY, rayDirZ, maxRayDist)
-
-		if v.throttleInput > 0 && i == 0 {
-			fmt.Printf("[RAYCAST WHEEL %d] mount=(%.2f,%.2f,%.2f) dir=(%.2f,%.2f,%.2f) hitDist=%.2f hit=%v\n",
-				i, mx, my, mz, rayDirX, rayDirY, rayDirZ, hitDist, hit)
-		}
-
-		if hit && hitDist > 1e-4 {
-			w.InContact = true
-			w.HitNormal[0] = nx
-			w.HitNormal[1] = ny
-			w.HitNormal[2] = nz
-			w.HitPoint[0] = mx + rayDirX*hitDist
-			w.HitPoint[1] = my + rayDirY*hitDist
-			w.HitPoint[2] = mz + rayDirZ*hitDist
-
-			// Compressed suspension length
-			suspLen := hitDist - w.WheelRadius
-			if suspLen < w.SuspensionRestLength-w.SuspensionMaxTravel {
-				suspLen = w.SuspensionRestLength - w.SuspensionMaxTravel
-			}
-			if suspLen > w.SuspensionRestLength+w.SuspensionMaxTravel {
-				suspLen = w.SuspensionRestLength + w.SuspensionMaxTravel
-			}
-			w.SuspensionLength = suspLen
-
-			// Spring compression distance x > 0 when compressed
-			compression := w.SuspensionRestLength - w.SuspensionLength
-
-			// Spring velocity (positive = compressing, negative = extending)
-			suspVel := (w.prevSuspensionLength - w.SuspensionLength) / dt
-			w.prevSuspensionLength = w.SuspensionLength
-
-			damping := w.SpringDampingCompression
-			if suspVel < 0.0 {
-				damping = w.SpringDampingRebound
-			}
-
-			// Hooke's spring force with viscous damping: F = k*x + c*v
-			force := w.SpringStiffness*compression + damping*suspVel
-			if force < 0.0 {
-				force = 0.0
-			}
-			w.SuspensionForce = force
-
-			if v.throttleInput > 0 {
-				fmt.Printf("[WHEEL %d] suspLen=%.2f restLen=%.2f compression=%.3f force=%.2f InContact=%v\n",
-					i, w.SuspensionLength, w.SuspensionRestLength, compression, force, w.InContact)
-			}
-		} else {
-			w.InContact = false
-			w.SuspensionLength = w.SuspensionRestLength
-			w.prevSuspensionLength = w.SuspensionRestLength
-			w.SuspensionForce = 0.0
-			w.SkidFactor = 0.0
-		}
+		wheel := v.wheels[i]
+		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 
 	// Apply Anti-Roll Bar coupling (left vs right per axle)
 	if v.antiRollBarStiffness > 0.0 && v.wheelsLen >= 4 {
-		// Front axle: wheels 0 & 1
+		// Front axle
 		v.applyAntiRollPair(v.wheels[0], v.wheels[1], a2x, a2y, a2z)
-		// Rear axle: wheels 2 & 3
-		v.applyAntiRollPair(v.wheels[2], v.wheels[3], a2x, a2y, a2z)
+		// Rear axle
+		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1], a2x, a2y, a2z)
 	}
 
 	// Debug: log all wheel states after suspension calculation
@@ -339,41 +226,32 @@ func (v *RaycastVehicle) Update(dt float64) {
 		for i := 0; i < v.wheelsLen; i++ {
 			w := v.wheels[i]
 			fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n",
-				i, w.InContact, w.SuspensionLength, w.SuspensionRestLength-w.SuspensionLength, w.SuspensionForce,
-				w.HardpointX, w.HardpointY, w.HardpointZ)
+				i, w.inContact, w.suspensionLength, w.suspensionRestLength-w.suspensionLength, w.suspensionForce,
+				w.hardpointX, w.hardpointY, w.hardpointZ)
 		}
 	}
 
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]
-		if !w.InContact || w.SuspensionForce <= 0.0 {
+		fx, fy, fz, mx, my, mz, ok := w.ApplySuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+		if !ok {
 			continue
 		}
-		// Suspension pushes chassis upward along chassis vertical axis
-		fx := a2x * w.SuspensionForce
-		fy := a2y * w.SuspensionForce
-		fz := a2z * w.SuspensionForce
-
-		mx := cx + w.HardpointX*a0x + w.HardpointY*a1x + w.HardpointZ*a2x
-		my := cy + w.HardpointX*a0y + w.HardpointY*a1y + w.HardpointZ*a2y
-		mz := cz + w.HardpointX*a0z + w.HardpointY*a1z + w.HardpointZ*a2z
-
 		v.applyWorldForceAtPoint(fx, fy, fz, mx, my, mz, cx, cy, cz)
 	}
 
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]
-		if !w.InContact || w.SuspensionForce <= 0.0 {
+		if !w.inContact || w.suspensionForce <= 0.0 {
 			continue
 		}
-
 		// Wheel orientation considering steering angle around chassis Z (a2)
 		// Positive SteeringAngle = left turn. With X forward (a0), Y left (a1), Z up (a2):
 		// forward wheel direction rotates from a0 (forward) toward +a1 (left).
-		cosS := math.Cos(w.SteeringAngle)
-		sinS := math.Sin(w.SteeringAngle)
+		cosS := math.Cos(w.steeringAngle)
+		sinS := math.Sin(w.steeringAngle)
 		// Forward wheel direction: rotate chassis forward a0 around chassis up a2
 		wfX := a0x*cosS + a1x*sinS
 		wfY := a0y*cosS + a1y*sinS
@@ -384,15 +262,15 @@ func (v *RaycastVehicle) Update(dt float64) {
 		wlZ := a1z*cosS - a0z*sinS
 
 		// DEBUG: print wf when it should be forward
-		if v.throttleInput > 0 && i == 0 && w.SteeringAngle == 0.0 {
+		if v.throttleInput > 0 && i == 0 && w.steeringAngle == 0.0 {
 			fmt.Printf("[WHEEL %d] steer=0 wf=(%.3f,%.3f,%.3f) a1=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) a0=(%.3f,%.3f,%.3f)\n",
 				i, wfX, wfY, wfZ, a1x, a1y, a1z, wlX, wlY, wlZ, a0x, a0y, a0z)
 		}
 
 		// Velocity of tire contact point: V_contact = V_chassis + w x r
-		rx := w.HitPoint[0] - cx
-		ry := w.HitPoint[1] - cy
-		rz := w.HitPoint[2] - cz
+		rx := w.hitPoint[0] - cx
+		ry := w.hitPoint[1] - cy
+		rz := w.hitPoint[2] - cz
 		vcx := vx + (wy*rz - wz*ry)
 		vcy := vy + (wz*rx - wx*rz)
 		vcz := vz + (wx*ry - wy*rx)
@@ -406,16 +284,15 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 
 		// Normal load on tire
-		fn := w.SuspensionForce
-		maxFrictionForce := fn * w.FrictionSlip
+		fn := w.suspensionForce
+		maxFrictionForce := fn * w.frictionSlip
 
 		if v.throttleInput > 0 {
-			fmt.Printf("[WHEEL %d] fn=%.2f maxFrictionForce=%.2f grip=%.2f\n", i, fn, maxFrictionForce, w.FrictionSlip)
+			fmt.Printf("[WHEEL %d] fn=%.2f maxFrictionForce=%.2f grip=%.2f\n", i, fn, maxFrictionForce, w.frictionSlip)
 		}
 
-		// A. Lateral force (Cornering stiffness + Pacejka-like grip saturation)
-		// Tires must resist lateral sliding even when the wheel is straight.
-		latForce := -vLat * w.CorneringStiffness * 50.0
+		// Lateral force (Cornering stiffness + Pacejka-like grip saturation). Tires must resist lateral sliding even when the wheel is straight.
+		latForce := -vLat * w.corneringStiffness * 50.0
 		if latForce > maxFrictionForce {
 			latForce = maxFrictionForce
 		} else if latForce < -maxFrictionForce {
@@ -424,25 +301,35 @@ func (v *RaycastVehicle) Update(dt float64) {
 
 		if v.throttleInput > 0 {
 			fmt.Printf("[WHEEL %d] steerInput=%.2f latForce=%.2f maxFrictionForce=%.2f\n", i, v.steerInput, latForce, maxFrictionForce)
+
+			if w.isFront {
+				fmt.Printf(
+					"[STEER-DEBUG] front steer=%.3f wf=(%.3f,%.3f,%.3f) vLat=%.3f latForce=%.3f\n",
+					w.steeringAngle,
+					wfX, wfY, wfZ,
+					vLat,
+					latForce,
+				)
+			}
 		}
 
 		// Skid factor proportional to relative side-slip
-		w.SkidFactor = math.Min(1.0, math.Abs(vLat)/(math.Abs(vLong)+2.0))
+		w.skidFactor = math.Min(1.0, math.Abs(vLat)/(math.Abs(vLong)+2.0))
 
 		// Longitudinal force (Engine traction vs Braking)
 		longForce := 0.0
-		if w.Handbrake {
+		if w.handbrake {
 			// Rear locked: maximum opposing friction up to sliding limit
 			longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(vLong)*1200.0), vLong)
-			w.SkidFactor = 1.0
+			w.skidFactor = 1.0
 		} else {
 			// Drive traction
-			if w.DriveTorque != 0.0 && w.WheelRadius > 0.0 {
-				longForce += w.DriveTorque / w.WheelRadius
+			if w.driveTorque != 0.0 && w.radius > 0.0 {
+				longForce += w.driveTorque / w.radius
 			}
 			// Brake friction
-			if w.BrakeTorque > 0.0 && w.WheelRadius > 0.0 {
-				maxBrakeF := w.BrakeTorque / w.WheelRadius
+			if w.brakeTorque > 0.0 && w.radius > 0.0 {
+				maxBrakeF := w.brakeTorque / w.radius
 				if math.Abs(vLong) > 0.05 {
 					longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(vLong)*1500.0), vLong)
 				}
@@ -456,7 +343,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 			scale := math.Sqrt(maxGripSq / totalGripSq)
 			longForce *= scale
 			latForce *= scale
-			w.SkidFactor = math.Max(w.SkidFactor, 0.75)
+			w.skidFactor = math.Max(w.skidFactor, 0.75)
 		}
 
 		// Combined force in world space: both traction and lateral grip act along
@@ -467,18 +354,20 @@ func (v *RaycastVehicle) Update(dt float64) {
 
 		if v.throttleInput > 0 {
 			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f totalFx=%.2f totalFy=%.2f totalFz=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) steer=%.2f Hardpoint=(%.2f,%.2f,%.2f)\n",
-				i, longForce, latForce, totalFx, totalFy, totalFz, wfX, wfY, wfZ, wlX, wlY, wlZ, w.SteeringAngle, w.HardpointX, w.HardpointY, w.HardpointZ)
+				i, longForce, latForce, totalFx, totalFy, totalFz, wfX, wfY, wfZ, wlX, wlY, wlZ, w.steeringAngle, w.hardpointX, w.hardpointY, w.hardpointZ)
 		}
 
-		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, w.HitPoint[0], w.HitPoint[1], w.HitPoint[2], cx, cy, cz)
+		// Apply tire forces at COM height (cz) to preserve yaw steering torque (rx*Fy - ry*Fx)
+		// without inducing unrealistic wheelie pitch torque from high drive forces below COM.
+		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, w.hitPoint[0], w.hitPoint[1], cz, cx, cy, cz)
 
 		// Update wheel rolling visual rotation angle
-		wheelSpeed := vLong / w.WheelRadius
-		if w.Handbrake {
+		wheelSpeed := vLong / w.radius
+		if w.handbrake {
 			wheelSpeed = 0.0
 		}
-		w.AngularVelocity = wheelSpeed
-		w.RotationAngle += wheelSpeed * dt
+		w.angularVelocity = wheelSpeed
+		w.rotationAngle += wheelSpeed * dt
 	}
 
 	// Debug: log chassis state before downforce
@@ -501,30 +390,30 @@ func (v *RaycastVehicle) Update(dt float64) {
 
 // applyAntiRollPair applies torsion bar balancing between left and right wheels of one axle.
 func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel, upX, upY, upZ float64) {
-	if !wL.InContact && !wR.InContact {
+	if !wL.inContact && !wR.inContact {
 		return
 	}
 	travelL := 1.0
-	if wL.InContact {
-		travelL = (wL.SuspensionLength - (wL.SuspensionRestLength - wL.SuspensionMaxTravel)) / (2.0 * wL.SuspensionMaxTravel)
+	if wL.inContact {
+		travelL = (wL.suspensionLength - (wL.suspensionRestLength - wL.suspensionMaxTravel)) / (2.0 * wL.suspensionMaxTravel)
 	}
 	travelR := 1.0
-	if wR.InContact {
-		travelR = (wR.SuspensionLength - (wR.SuspensionRestLength - wR.SuspensionMaxTravel)) / (2.0 * wR.SuspensionMaxTravel)
+	if wR.inContact {
+		travelR = (wR.suspensionLength - (wR.suspensionRestLength - wR.suspensionMaxTravel)) / (2.0 * wR.suspensionMaxTravel)
 	}
 
 	diff := travelL - travelR
 	antiRollForce := diff * v.antiRollBarStiffness
-	if wL.InContact {
-		wL.SuspensionForce -= antiRollForce
-		if wL.SuspensionForce < 0.0 {
-			wL.SuspensionForce = 0.0
+	if wL.inContact {
+		wL.suspensionForce -= antiRollForce
+		if wL.suspensionForce < 0.0 {
+			wL.suspensionForce = 0.0
 		}
 	}
-	if wR.InContact {
-		wR.SuspensionForce += antiRollForce
-		if wR.SuspensionForce < 0.0 {
-			wR.SuspensionForce = 0.0
+	if wR.inContact {
+		wR.suspensionForce += antiRollForce
+		if wR.suspensionForce < 0.0 {
+			wR.suspensionForce = 0.0
 		}
 	}
 }
@@ -533,14 +422,9 @@ func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel, upX, upY, upZ float64)
 // The force is accumulated by the cinematic entity and integrated during its Update step.
 func (v *RaycastVehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, cz float64) {
 	ent := v.entity
-	if ent.GetMass() <= 0.0 {
-		return
-	}
-
 	if v.throttleInput > 0 {
 		fmt.Printf("Throttle input: %f, fx: %f, fy: %f, fz: %f\n", v.throttleInput, fx, fy, fz)
 	}
-
 	// Accumulate force and torque via the cinematic entity's force buffer.
 	// Entity.AddForceAtPoint internally computes the lever arm from the entity's center of mass.
 	ent.AddForceAtPoint(fx, fy, fz, px, py, pz)

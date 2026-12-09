@@ -160,7 +160,7 @@ func ConvertAnimation(r *config.Actions, animations []string, intervals [][2]int
 		case "run":
 			r.Add(config.EnemyStateRun, idx, frames)
 		case "gesture":
-			//r.Add(config.EnemyStateRun, idx, frames)
+			//r.AddWheel(config.EnemyStateRun, idx, frames)
 		case "prowl":
 			r.Add(config.EnemyStateProwl, idx, frames)
 		case "jump", "jumpb", "jumpcr":

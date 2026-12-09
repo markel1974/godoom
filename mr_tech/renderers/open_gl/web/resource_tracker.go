@@ -15,7 +15,7 @@ func NewResourceTracker() ResourceTracker {
 	return ResourceTracker{items: []js.Value{js.Null()}} // 0 is reserved/null
 }
 
-// Add inserts the given `js.Value` into the tracker and returns its index. Reuses an existing free index if available.
+// AddWheel inserts the given `js.Value` into the tracker and returns its index. Reuses an existing free index if available.
 func (r *ResourceTracker) Add(val js.Value) uint32 {
 	if len(r.free) > 0 {
 		idx := r.free[len(r.free)-1]

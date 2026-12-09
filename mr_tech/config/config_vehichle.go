@@ -28,6 +28,7 @@ type WheelSpec struct {
 	IsLeft      bool    `json:"isLeft"`
 	IsSteerable bool    `json:"isSteerable"`
 	IsDrive     bool    `json:"isDrive"`
+	Axel        int     `json:"axel"`
 }
 
 func NewWheelSpec() *WheelSpec {
@@ -48,12 +49,13 @@ func NewWheelSpec() *WheelSpec {
 	}
 }
 
-func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft bool, brakeBias float64) {
+func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft bool, brakeBias float64, axel int) {
 	v.IsDrive = isDrive
 	v.IsSteerable = isSteerable
 	v.IsFront = isFront
 	v.IsLeft = isLeft
 	v.BrakeBias = brakeBias
+	v.Axel = axel
 }
 
 // VehicleSpec defines physical and control parameters for a raycast vehicle simulation.
@@ -92,11 +94,11 @@ func NewVehicleDefault() *VehicleSpec {
 		v.Wheels[i] = NewWheelSpec()
 	}
 	//FRONT
-	v.Wheels[0].Setup(false, true, true, true, 0.6)
-	v.Wheels[1].Setup(false, true, true, false, 0.6)
+	v.Wheels[0].Setup(false, true, true, true, 0.6, 0)
+	v.Wheels[1].Setup(false, true, true, false, 0.6, 0)
 	//REAR
-	v.Wheels[2].Setup(true, false, false, true, 0.4)
-	v.Wheels[3].Setup(true, false, false, false, 0.4)
+	v.Wheels[2].Setup(true, false, false, true, 0.4, 1)
+	v.Wheels[3].Setup(true, false, false, false, 0.4, 1)
 	return v
 }
 

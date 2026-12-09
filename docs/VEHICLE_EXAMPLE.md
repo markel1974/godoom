@@ -83,7 +83,7 @@ func setupLevel() {
     // Create the vehicle with callbacks
     veh := common.NewVehicleFromConfig(vehCfg)
     
-    // Add to your level's things list
+    // AddWheel to your level's things list
     things := []*config.Thing{
         vehCfg,
         // ... other things in your level

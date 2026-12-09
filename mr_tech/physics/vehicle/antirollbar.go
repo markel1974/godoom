@@ -4,15 +4,15 @@ import "github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 
 // AntiRollBar applies axle-wise roll-resisting force pairs F = k * (xL - xR) directly at chassis hardpoints.
 type AntiRollBar struct {
-	differential   *Differential
+	wheels         *WheelsStore
 	frontStiffness float64 // Front axle anti-roll bar stiffness (N/m)
 	rearStiffness  float64 // Rear axle anti-roll bar stiffness (N/m)
 }
 
-// NewAntiRollBar creates an anti-roll bar using the given differential and coupling stiffness for both axles.
-func NewAntiRollBar(differential *Differential, stiffness float64) *AntiRollBar {
+// NewAntiRollBar creates an anti-roll bar for the given wheels with the same stiffness on both axles.
+func NewAntiRollBar(wheels *WheelsStore, stiffness float64) *AntiRollBar {
 	return &AntiRollBar{
-		differential:   differential,
+		wheels:         wheels,
 		frontStiffness: stiffness,
 		rearStiffness:  stiffness,
 	}
@@ -48,9 +48,9 @@ func (d *AntiRollBar) Compute(entity *rigid_body.Entity, cx, cy, cz, a0x, a0y, a
 // applyAntiRollAxle applies anti-roll coupling to the selected front or rear axle.
 func (d *AntiRollBar) applyAntiRollAxle(entity *rigid_body.Entity, isFront bool, stiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
 	var wL, wR *Wheel
-	wheelsLen := d.differential.GetWheelsLen()
+	wheelsLen := d.wheels.GetWheelsLen()
 	for i := range wheelsLen {
-		wheel := d.differential.GetWheelAt(i)
+		wheel := d.wheels.GetWheelAt(i)
 		if wheel.IsFront() != isFront {
 			continue
 		}

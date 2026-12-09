@@ -292,8 +292,9 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 		w.suspension.suspensionForce = 4000.0
 	}
 
+	wheels := veh.GetWheels()
+	wheels.Finalize()
 	diff := veh.GetDifferential()
-	diff.Finalize()
 	diff.SetFrontBias(0.30)
 	diff.SetLock(0.0, 1.0)
 	diff.SetCenterLock(0.0)
@@ -342,7 +343,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	veh.GetWheelAt(1).isDrive = true
 	veh.GetWheelAt(2).isDrive = false
 	veh.GetWheelAt(3).isDrive = false
-	diff.Finalize()
+	wheels.Finalize()
 	diff.Distribute(1000.0)
 	if math.Abs(veh.GetWheelAt(0).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(1).driveTorque-500.0) > 1e-6 ||
 		veh.GetWheelAt(2).driveTorque != 0.0 || veh.GetWheelAt(3).driveTorque != 0.0 {
@@ -355,7 +356,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	veh.GetWheelAt(1).isDrive = false
 	veh.GetWheelAt(2).isDrive = true
 	veh.GetWheelAt(3).isDrive = true
-	diff.Finalize()
+	wheels.Finalize()
 	diff.Distribute(1000.0)
 	if veh.GetWheelAt(0).driveTorque != 0.0 || veh.GetWheelAt(1).driveTorque != 0.0 ||
 		math.Abs(veh.GetWheelAt(2).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(3).driveTorque-500.0) > 1e-6 {
@@ -518,7 +519,7 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 		veh.GetWheelAt(0).inContact = false
 		veh.GetWheelAt(1).inContact = false
 
-		veh.GetDifferential().Finalize()
+		veh.GetWheels().Finalize()
 		veh.GetDifferential().SetFrontBias(0.40)
 		veh.GetDifferential().SetCenterLock(0.0)
 		veh.GetDifferential().Distribute(1000.0)
@@ -1120,7 +1121,7 @@ func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
 		w.SetAntiRollLoad(0.0)
 		w.suspension.suspensionForce = 4000.0
 	}
-	veh.GetDifferential().Finalize()
+	veh.GetWheels().Finalize()
 	veh.SetDifferential(0.5, 0.0, 0.0)
 	veh.GetDifferential().SetCenterLock(1.0)
 	// Reversing: rear wheels spinning faster backward (-20) than front (-10)

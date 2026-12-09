@@ -216,7 +216,7 @@ func TestPerMaterialCullStateAndShadowDoubleSidedAndTransparentSort(t *testing.T
 		runCycle(true)
 	})
 	if cycleAllocs != 0 {
-		t.Fatalf("expected 0 allocs in TransparentDrawItems Begin/Add/End cycle, got %.2f", cycleAllocs)
+		t.Fatalf("expected 0 allocs in TransparentDrawItems Begin/AddWheel/End cycle, got %.2f", cycleAllocs)
 	}
 	transItems.Clear()
 	if transItems.Len() != 0 || transItems.data[0] != nil {

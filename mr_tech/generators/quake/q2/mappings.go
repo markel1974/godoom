@@ -198,9 +198,9 @@ func ConvertAnimation(r *config.Actions, animations []string, intervals [][2]int
 		case "run":
 			r.Add(config.EnemyStateRun, idx, frames)
 		case "runs":
-			//r.Add(config.EnemyStateRun, idx, frames)
+			//r.AddWheel(config.EnemyStateRun, idx, frames)
 		case "runt":
-			//r.Add(config.EnemyStateRun, idx, frames) //CADUTA
+			//r.AddWheel(config.EnemyStateRun, idx, frames) //CADUTA
 		case "prowl":
 			r.Add(config.EnemyStateProwl, idx, frames)
 		case "leap":
@@ -212,7 +212,7 @@ func ConvertAnimation(r *config.Actions, animations []string, intervals [][2]int
 		case "shoot":
 			r.Add(config.EnemyStateShoot, idx, frames)
 		case "gun":
-			//r.Add(config.EnemyStateShoot, idx, frames)
+			//r.AddWheel(config.EnemyStateShoot, idx, frames)
 		case "smash":
 			r.Add(config.EnemyStateSmash, idx, frames)
 		case "load":

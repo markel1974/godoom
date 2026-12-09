@@ -378,7 +378,7 @@ func TestShadowTileBuilderResetAddGrowAndPrepare(t *testing.T) {
 		tb.Prepare(99)
 	})
 	if allocs > 0 {
-		t.Fatalf("steady-state ShadowTileBuilder Reset+Add+Prepare allocated %.2f objects/op, want 0", allocs)
+		t.Fatalf("steady-state ShadowTileBuilder Reset+AddWheel+Prepare allocated %.2f objects/op, want 0", allocs)
 	}
 
 	tb.Reset()
@@ -389,7 +389,7 @@ func TestShadowTileBuilderResetAddGrowAndPrepare(t *testing.T) {
 	var zeroTB ShadowTileBuilder
 	zeroTB.Add(rm, 128, 3)
 	if zeroTB.instRangesLen != 1 || zeroTB.instRanges[0].GetMesh() != rm {
-		t.Fatalf("expected zero-value ShadowTileBuilder.Add to grow cleanly")
+		t.Fatalf("expected zero-value ShadowTileBuilder.AddWheel to grow cleanly")
 	}
 }
 
@@ -484,7 +484,7 @@ func TestShadowsRigidGroupAssignAddGrowAndAt(t *testing.T) {
 		_ = grp.At(15)
 	})
 	if allocs > 0 {
-		t.Fatalf("steady-state ShadowsRigidGroup Assign+Add+At allocated %.2f objects/op, want 0", allocs)
+		t.Fatalf("steady-state ShadowsRigidGroup Assign+AddWheel+At allocated %.2f objects/op, want 0", allocs)
 	}
 }
 

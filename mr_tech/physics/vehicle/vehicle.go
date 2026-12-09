@@ -48,6 +48,7 @@ type Vehicle struct {
 	frontDist    float64
 	rearDist     float64
 	downDist     float64
+	wheels       *WheelsStore
 	transmission *Transmission
 	engine       *Engine
 	differential *Differential
@@ -72,10 +73,11 @@ const (
 func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque, maxBrakeTorque, maxSteerAngle, antiRollBarStiffness, downforceCoeff float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	engine := NewEngine()
-	differential := NewDifferential(0.35, 0.25, 0.65)
+	wheels := NewWheelsStore()
+	differential := NewDifferential(wheels, 0.35, 0.25, 0.65)
 	transmission := NewTransmission(engine, _gearTopFractions, _gearTorqueMults, _gearRatios, reverseRatio, finalDrive)
 	transmission.SetPeakEngineTorque(maxEngineTorque)
-	antiRollBar := NewAntiRollBar(differential, antiRollBarStiffness)
+	antiRollBar := NewAntiRollBar(wheels, antiRollBarStiffness)
 
 	rv := &Vehicle{
 		entity:          entity,
@@ -85,6 +87,7 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		maxSteerAngle:   maxSteerAngle,
 		downforceCoeff:  downforceCoeff,
 		qChassisScratch: aabb.NewQuaternionIdentity(),
+		wheels:          wheels,
 		transmission:    transmission,
 		engine:          engine,
 		differential:    differential,
@@ -119,22 +122,22 @@ func (v *Vehicle) AddWheel(radius, restLength, maxTravel, stiffness, dampingComp
 	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, brakeBias, isFront, isSteerable, isDrive)
 	wheel.brake.SetABSEnabled(v.absEnabled)
 	wheel.brake.SetEBDEnabled(v.ebdEnabled)
-	v.differential.AddWheel(wheel)
+	v.wheels.AddWheel(wheel)
 	return wheel
 }
 
 // Finalize aligns the vehicle chassis to its wheels by raycasting downward and lowering it as needed.
 // Finalize also resets chassis rotation to keep the vehicle level for stable suspension.
 func (v *Vehicle) Finalize() {
-	v.differential.Finalize()
+	v.wheels.Finalize()
 
 	cx, cy, cz := v.entity.GetCenter()
 	maxRequiredDrop := 0.0
-	wheelsLen := v.differential.GetWheelsLen()
+	wheelsLen := v.wheels.GetWheelsLen()
 
 	staticWheelLoad := (v.entity.GetMass() * v.entity.GetGForce()) / float64(wheelsLen)
 	for id := range wheelsLen {
-		wheel := v.differential.GetWheelAt(id)
+		wheel := v.wheels.GetWheelAt(id)
 		wheel.suspension.EnsureSupportForWeight(staticWheelLoad)
 		if staticWheelLoad > 100.0 {
 			wheel.referenceLoad = staticWheelLoad
@@ -142,7 +145,7 @@ func (v *Vehicle) Finalize() {
 	}
 
 	for id := range wheelsLen {
-		wheel := v.differential.GetWheelAt(id)
+		wheel := v.wheels.GetWheelAt(id)
 		hx, hy, hz := wheel.GetHardpoint()
 		// Mount point in world space (chassis is axis-aligned at spawn).
 		mountX, mountY, mountZ := cx+hx, cy+hy, cz+hz
@@ -169,7 +172,11 @@ func (v *Vehicle) Finalize() {
 	v.entity.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
 }
 
-// GetDifferential returns the vehicle's differential controller.
+// GetWheels returns the wheel collection attached to the vehicle.
+func (v *Vehicle) GetWheels() *WheelsStore {
+	return v.wheels
+}
+
 func (v *Vehicle) GetDifferential() *Differential {
 	return v.differential
 }
@@ -177,9 +184,9 @@ func (v *Vehicle) GetDifferential() *Differential {
 // SetABSEnabled enables or disables ABS slip modulation across all wheels.
 func (v *Vehicle) SetABSEnabled(enabled bool) {
 	v.absEnabled = enabled
-	n := v.differential.GetWheelsLen()
+	n := v.wheels.GetWheelsLen()
 	for i := range n {
-		v.differential.GetWheelAt(i).brake.SetABSEnabled(enabled)
+		v.wheels.GetWheelAt(i).brake.SetABSEnabled(enabled)
 	}
 }
 
@@ -191,9 +198,9 @@ func (v *Vehicle) IsABSEnabled() bool {
 // SetEBDEnabled enables or disables EBD load-proportional brake distribution across all wheels.
 func (v *Vehicle) SetEBDEnabled(enabled bool) {
 	v.ebdEnabled = enabled
-	n := v.differential.GetWheelsLen()
+	n := v.wheels.GetWheelsLen()
 	for i := range n {
-		v.differential.GetWheelAt(i).brake.SetEBDEnabled(enabled)
+		v.wheels.GetWheelAt(i).brake.SetEBDEnabled(enabled)
 	}
 }
 
@@ -210,9 +217,9 @@ func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
 
 // SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
 func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
-	n := v.differential.GetWheelsLen()
+	n := v.wheels.GetWheelsLen()
 	for i := range n {
-		w := v.differential.GetWheelAt(i)
+		w := v.wheels.GetWheelAt(i)
 		if w.isFront == isFront {
 			w.suspension.SetGeometry(motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
 		}
@@ -221,9 +228,9 @@ func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCo
 
 // SetSuspensionKinematics configures travel-dependent camber, motion ratio, and instant-center curves per axle.
 func (v *Vehicle) SetSuspensionKinematics(isFront bool, staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope float64) {
-	n := v.differential.GetWheelsLen()
+	n := v.wheels.GetWheelsLen()
 	for i := range n {
-		w := v.differential.GetWheelAt(i)
+		w := v.wheels.GetWheelAt(i)
 		if w.isFront == isFront {
 			w.suspension.SetKinematics(staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope)
 		}
@@ -237,12 +244,12 @@ func (v *Vehicle) GetChassis() *rigid_body.Entity {
 
 // GetWheelAt returns the wheel at index i, or nil if i is out of range.
 func (v *Vehicle) GetWheelAt(i int) *Wheel {
-	return v.differential.GetWheelAt(i)
+	return v.wheels.GetWheelAt(i)
 }
 
 // WheelsLen returns the number of wheels currently attached to the vehicle.
 func (v *Vehicle) WheelsLen() int {
-	return v.differential.GetWheelsLen()
+	return v.wheels.GetWheelsLen()
 }
 
 // GetEntity returns the rigid body entity associated with the vehicle.
@@ -316,7 +323,7 @@ func (v *Vehicle) SetThrottle(throttle float64) {
 
 // Update advances the vehicle simulation by dt, applying inputs, suspension, tire forces, and downforce.
 func (v *Vehicle) Update(dt float64) {
-	if dt <= 0.0 || v.differential.GetWheelsLen() == 0 {
+	if dt <= 0.0 || v.wheels.GetWheelsLen() == 0 {
 		return
 	}
 
@@ -373,11 +380,11 @@ func (v *Vehicle) Update(dt float64) {
 	}
 
 	var avgDriveOmega float64
-	driveWheelCount := v.differential.GetWheelDriveLen()
+	driveWheelCount := v.wheels.GetWheelsDriveLen()
 
 	if driveWheelCount > 0 {
 		for i := range driveWheelCount {
-			wheel := v.differential.GetWheelDriveAt(i)
+			wheel := v.wheels.GetWheelDriveAt(i)
 			avgDriveOmega += wheel.GetAngularVelocity()
 		}
 		avgDriveOmega /= float64(driveWheelCount)
@@ -397,17 +404,17 @@ func (v *Vehicle) Update(dt float64) {
 
 	steeringAngle := v.currentSteer * v.maxSteerAngle
 	wheelbase := v.frontDist + v.rearDist
-	wheelsLen := v.differential.GetWheelsLen()
+	wheelsLen := v.wheels.GetWheelsLen()
 
 	for i := range wheelsLen {
-		wheel := v.differential.GetWheelAt(i)
+		wheel := v.wheels.GetWheelAt(i)
 		wheel.SetSteeringAngle(computeAckermannAngle(steeringAngle, wheelbase, v.halfWidth, wheel.hardpointY))
 		wheel.SetBrake(brakeInput, v.maxBrakeTorque, v.handbrakeInput)
 	}
 
 	// Perform suspension raycasts and compute spring compression
 	for i := range wheelsLen {
-		wheel := v.differential.GetWheelAt(i)
+		wheel := v.wheels.GetWheelAt(i)
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 
@@ -418,7 +425,7 @@ func (v *Vehicle) Update(dt float64) {
 	if v.maxSpeed > 0.0 && driveWheelCount > 0 && axleTorque > 0.0 {
 		var avgWheelSpeed float64
 		for i := range driveWheelCount {
-			wheel := v.differential.GetWheelDriveAt(i)
+			wheel := v.wheels.GetWheelDriveAt(i)
 			avgWheelSpeed += wheel.GetAngularVelocity() * wheel.GetRadius()
 		}
 		avgWheelSpeed /= float64(driveWheelCount)
@@ -430,7 +437,7 @@ func (v *Vehicle) Update(dt float64) {
 
 	// Apply suspension normal forces to chassis
 	for i := range wheelsLen {
-		wheel := v.differential.GetWheelAt(i)
+		wheel := v.wheels.GetWheelAt(i)
 		fx, fy, fz, mx, my, mz, ok := wheel.ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 		if !ok {
 			continue
@@ -440,7 +447,7 @@ func (v *Vehicle) Update(dt float64) {
 
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
 	for i := range wheelsLen {
-		wheel := v.differential.GetWheelAt(i)
+		wheel := v.wheels.GetWheelAt(i)
 		totalFx, totalFy, totalFz, hitPoint0, hitPoint1, ok := wheel.ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z)
 		if !ok {
 			continue

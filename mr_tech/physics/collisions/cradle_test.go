@@ -226,7 +226,7 @@ func TestCageHasFloorCachingAndTessellation(t *testing.T) {
 		t.Fatal("empty cage unexpectedly reports HasFloor() == true")
 	}
 
-	// Add 1024 tessellated slots along a single slope direction (+X/+Y, nZ=0.50).
+	// AddWheel 1024 tessellated slots along a single slope direction (+X/+Y, nZ=0.50).
 	// Use distinct IFace objects and XY contact offsets so the mesh simulates heavy tessellation > 128 slots.
 	invSqrt2 := 1.0 / math.Sqrt2
 	for i := 0; i < 1024; i++ {
@@ -249,7 +249,7 @@ func TestCageHasFloorCachingAndTessellation(t *testing.T) {
 		t.Fatal("cached HasFloor() changed unexpectedly")
 	}
 
-	// Add an opposite steep-compatible bumper -> invalidates cache -> HasFloor becomes true.
+	// AddWheel an opposite steep-compatible bumper -> invalidates cache -> HasFloor becomes true.
 	oppFace := newTestFace([3]float64{-50, -50, 0}, [3]float64{-50, -49, 0}, [3]float64{-50, -50, 1}, -1, 0, 0)
 	cage.addToBucketEntry(BucketWallWest, nil, oppFace, 0, 0.05, -1.0, 0.0, 0.0, -50, -50, 0, 10, ImpactInelastic)
 	if !cage.HasFloor() {

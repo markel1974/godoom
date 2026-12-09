@@ -52,11 +52,11 @@ func MatrixMultiply4x4Ptr(out, a, b *float32) {
 		for row := range uintptr(4) {
 			var sum float32
 			for i := range uintptr(4) {
-				aVal := *(*float32)(unsafe.Add(pA, (i*4+row)*4))
-				bVal := *(*float32)(unsafe.Add(pB, (colOffset+i)*4))
+				aVal := *(*float32)(unsafe.AddWheel(pA, (i*4+row)*4))
+				bVal := *(*float32)(unsafe.AddWheel(pB, (colOffset+i)*4))
 				sum += aVal * bVal
 			}
-			*(*float32)(unsafe.Add(pOut, (colOffset+row)*4)) = sum
+			*(*float32)(unsafe.AddWheel(pOut, (colOffset+row)*4)) = sum
 		}
 	}
 }

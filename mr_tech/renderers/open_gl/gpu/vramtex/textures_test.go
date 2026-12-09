@@ -264,7 +264,7 @@ func TestDynamicPrepareAddCommitPreservesLayersAndGrows(t *testing.T) {
 	texB := textures.NewTexture("b", 2, 32, 32, false)
 	texC := textures.NewTexture("c", 3, 32, 32, false)
 
-	// Batch 1: duplicate Add in same batch must be deduplicated.
+	// Batch 1: duplicate AddWheel in same batch must be deduplicated.
 	if err := tx.Prepare(); err != nil {
 		t.Fatal(err)
 	}

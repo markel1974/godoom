@@ -7,6 +7,12 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
+// Defines per-gear speed thresholds and torque multipliers used for drivetrain calculations.
+var (
+	_gearTopFractions = []float64{0.22, 0.44, 0.68, 0.86, 1.00}
+	_gearTorqueMults  = []float64{1.00, 0.95, 0.90, 0.85, 0.80}
+)
+
 // RaycastFn casts a ray from a world point along a direction up to a maximum distance.
 // It returns the hit distance, surface normal, and whether an intersection occurred.
 type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool)
@@ -71,7 +77,7 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		downforceCoeff:       downforceCoeff,
 		driveWheelCount:      0,
 		qChassisScratch:      aabb.NewQuaternionIdentity(),
-		transmission:         NewTransmission(engine),
+		transmission:         NewTransmission(engine, _gearTopFractions, _gearTorqueMults),
 		engine:               engine,
 	}
 	return rv
@@ -250,11 +256,6 @@ func (v *Vehicle) Update(dt float64) {
 	vx, vy, vz := v.entity.GetVelocity()
 	wx, wy, wz := v.entity.GetAngularVelocity()
 
-	// Debug: log steering input
-	//if v.throttleInput > 0 || v.steerInput != 0.0 {
-	//	fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
-	//}
-
 	// Distribute driver inputs across wheels (service brake transitions to reverse near zero forward speed).
 	const reverseEngageSpeed = 2.0
 	const reverseTorqueRatio = 0.65
@@ -292,9 +293,6 @@ func (v *Vehicle) Update(dt float64) {
 	for i := 0; i < v.wheelsLen; i++ {
 		wheel := v.wheels[i]
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
-		//if v.throttleInput > 0 {
-		//	wheel.DebugSpringCompression()
-		//}
 	}
 
 	// Apply Anti-Roll Bar coupling (left vs right per axle)
@@ -310,7 +308,7 @@ func (v *Vehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		v.applyWorldForceAtPoint(fx, fy, fz, mx, my, mz, cx, cy, cz)
+		v.entity.AddForceAtPoint(fx, fy, fz, mx, my, mz)
 	}
 
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
@@ -320,26 +318,12 @@ func (v *Vehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		//if v.throttleInput > 0 {
-		//	w.DebugSteeringAngle()
-		//	_, _, avz := v.entity.GetAngularVelocity()
-		//	fmt.Printf("[CHASSIS] yawRate=%.6f\n", avz)
-		//}
-
 		// Apply tire forces with controlled longitudinal squat/dive (12% of vertical lever arm)
 		// to transfer weight naturally during braking/acceleration without inducing wheelies.
 		applyZ := cz + squatDiveFactor*(w.hitPoint[2]-cz)
-		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, applyZ, cx, cy, cz)
-
+		v.entity.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, applyZ)
 		w.ComputeRollingVisualRotationAngle(dt)
 	}
-
-	// Debug: log chassis state before downforce
-	//if v.throttleInput > 0 {
-	//	curVx, curVy, curVz := v.entity.GetVelocity()
-	//	avx, avy, avz := v.entity.GetAngularVelocity()
-	//	fmt.Printf("[CHASSIS END] vel=(%.2f,%.2f,%.2f) angVel=(%.2f,%.2f,%.2f)\n", curVx, curVy, curVz, avx, avy, avz)
-	//}
 
 	// Aerodynamic Downforce (prevents high-speed takeoff over crests)
 	curVx, curVy, curVz := v.entity.GetVelocity()
@@ -380,13 +364,4 @@ func (v *Vehicle) applyAntiRollPair(wL, wR *Wheel) {
 			wR.suspensionForce = 0.0
 		}
 	}
-}
-
-// applyWorldForceAtPoint applies a world-space force at a world-space point on the vehicle chassis.
-// The force is accumulated on the entity, including torque from the point's offset.
-func (v *Vehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, cz float64) {
-	ent := v.entity
-	// Accumulate force and torque via the cinematic entity's force buffer.
-	// Entity.AddForceAtPoint internally computes the lever arm from the entity's center of mass.
-	ent.AddForceAtPoint(fx, fy, fz, px, py, pz)
 }

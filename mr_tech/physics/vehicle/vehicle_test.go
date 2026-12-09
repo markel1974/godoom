@@ -265,9 +265,8 @@ func TestVehicleChassisAngularVelocityLimits(t *testing.T) {
 	if maxTilt != vehicleMaxTiltVel || maxYaw != vehicleMaxYawVel {
 		t.Fatalf("expected vehicle limits (%v, %v), got (%v, %v)", vehicleMaxTiltVel, vehicleMaxYawVel, maxTilt, maxYaw)
 	}
-
 	// Apply strong off-center side impact producing > 2.5 rad/s roll and > 4.5 rad/s yaw without exceeding vehicle caps.
-	veh.applyWorldForceAtPoint(0.0, 500000.0, 0.0, 2.0, 0.9, 1.2, 0.0, 0.0, 2.0)
+	veh.entity.AddForceAtPoint(0.0, 500000.0, 0.0, 2.0, 0.9, 1.2)
 	dt := 1.0 / 60.0
 	chassis.SetDt(dt)
 	stepTestChassis(chassis)

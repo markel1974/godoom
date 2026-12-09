@@ -29,13 +29,13 @@ func newTestVehicleChassis(mass, cx, cy, cz, w, h, d float64) *rigid_body.Entity
 	return ent
 }
 
-func newTestVehicle(chassis *rigid_body.Entity) *RaycastVehicle {
+func newTestVehicle(chassis *rigid_body.Entity) *Vehicle {
 	spec := config.NewVehicleDefault()
 	spec.MaxEngineTorque = 4000.0
 	spec.MaxBrakeTorque = 6000.0
 	spec.MaxSpeed = 40.0
 	spec.AntiRollBarStiffness = 2000.0
-	veh := NewRaycastVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
 	veh.SetMaxSpeed(spec.MaxSpeed)
 	veh.Setup(0.4, 0.35, 0.35, 0.2)
 	for _, w := range spec.Wheels {

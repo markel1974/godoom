@@ -13,8 +13,8 @@ type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dis
 
 // DriveType specifies which axles receive engine drive torque.
 
-// RaycastVehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
-type RaycastVehicle struct {
+// Vehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
+type Vehicle struct {
 	entity    *rigid_body.Entity
 	wheels    []*Wheel
 	wheelsLen int
@@ -34,13 +34,14 @@ type RaycastVehicle struct {
 	brakeInput     float64 // [0..1]
 	steerInput     float64 // [-1..+1]
 	handbrakeInput bool
-	currentGear    int     // -1 = reverse, 0 = neutral, 1..5 = forward gears
-	engineRPM      float64 // normalized [0.2..1.0]
 
 	halfWidth float64
 	frontDist float64
 	rearDist  float64
 	downDist  float64
+
+	transmission *Transmission
+	engine       *Engine
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -54,16 +55,12 @@ const (
 	squatDiveFactor   = 0.0
 )
 
-var (
-	gearTopFractions = [5]float64{0.22, 0.44, 0.68, 0.86, 1.00}
-	gearTorqueMults  = [5]float64{1.00, 0.95, 0.90, 0.85, 0.80}
-)
-
-// NewRaycastVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
+// NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
 // It applies vehicle angular limits and initializes raycasting, wheel storage, and drivetrain settings.
-func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque, maxBrakeTorque, maxSteerAngle, antiRollBarStiffness, downforceCoeff float64) *RaycastVehicle {
+func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque, maxBrakeTorque, maxSteerAngle, antiRollBarStiffness, downforceCoeff float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
-	rv := &RaycastVehicle{
+	engine := NewEngine()
+	rv := &Vehicle{
 		entity:               entity,
 		wheels:               make([]*Wheel, 0, 8),
 		raycastFn:            raycastFn,
@@ -74,12 +71,14 @@ func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngine
 		downforceCoeff:       downforceCoeff,
 		driveWheelCount:      0,
 		qChassisScratch:      aabb.NewQuaternionIdentity(),
+		transmission:         NewTransmission(engine),
+		engine:               engine,
 	}
 	return rv
 }
 
 // Setup derives wheel placement offsets from the chassis size and configured distance scales.
-func (v *RaycastVehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistScale, wheelDownDist float64) {
+func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistScale, wheelDownDist float64) {
 	width, height, _ := v.entity.GetSize()
 	// Vehicle placement derived from chassis size and config (X = forward length, Y = lateral width).
 	v.halfWidth = height * wheelHalfWidthScale
@@ -90,7 +89,7 @@ func (v *RaycastVehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRe
 
 // AddWheel creates and registers a wheel at the configured front or rear and left or right chassis offset.
 // It updates the wheel count, recalculates drive wheel count, and returns the new wheel.
-func (v *RaycastVehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isLeft, isSteerable, isDrive bool) *Wheel {
+func (v *Vehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isLeft, isSteerable, isDrive bool) *Wheel {
 	longX := v.frontDist
 	latY := v.halfWidth
 	if !isFront {
@@ -116,7 +115,7 @@ func (v *RaycastVehicle) AddWheel(radius, restLength, maxTravel float64, stiffne
 
 // Finalize aligns the vehicle chassis to its wheels by raycasting downward and lowering it as needed.
 // Finalize also resets chassis rotation to keep the vehicle level for stable suspension.
-func (v *RaycastVehicle) Finalize() {
+func (v *Vehicle) Finalize() {
 	cx, cy, cz := v.entity.GetCenter()
 	maxRequiredDrop := 0.0
 
@@ -148,12 +147,12 @@ func (v *RaycastVehicle) Finalize() {
 }
 
 // GetChassis returns the rigid body entity used as the vehicle chassis.
-func (v *RaycastVehicle) GetChassis() *rigid_body.Entity {
+func (v *Vehicle) GetChassis() *rigid_body.Entity {
 	return v.entity
 }
 
 // GetWheelAt returns the wheel at index i, or nil if i is out of range.
-func (v *RaycastVehicle) GetWheelAt(i int) *Wheel {
+func (v *Vehicle) GetWheelAt(i int) *Wheel {
 	if i < 0 || i >= v.wheelsLen {
 		return nil
 	}
@@ -161,67 +160,67 @@ func (v *RaycastVehicle) GetWheelAt(i int) *Wheel {
 }
 
 // WheelsLen returns the number of wheels currently attached to the vehicle.
-func (v *RaycastVehicle) WheelsLen() int {
+func (v *Vehicle) WheelsLen() int {
 	return v.wheelsLen
 }
 
 // GetEntity returns the rigid body entity associated with the vehicle.
-func (v *RaycastVehicle) GetEntity() *rigid_body.Entity {
+func (v *Vehicle) GetEntity() *rigid_body.Entity {
 	return v.entity
 }
 
 // SetBrake sets the service brake input, clamping brake to the range [0, 1].
-func (v *RaycastVehicle) SetBrake(brake float64) {
+func (v *Vehicle) SetBrake(brake float64) {
 	v.brakeInput = math.Max(0.0, math.Min(1.0, brake))
 }
 
 // SetSteer sets the steering input, clamping steer to the range [-1, 1].
-func (v *RaycastVehicle) SetSteer(steer float64) {
+func (v *Vehicle) SetSteer(steer float64) {
 	v.steerInput = math.Max(-1.0, math.Min(1.0, steer))
 }
 
 // SetHandbrake engages or releases the vehicle handbrake.
-func (v *RaycastVehicle) SetHandbrake(engaged bool) {
+func (v *Vehicle) SetHandbrake(engaged bool) {
 	v.handbrakeInput = engaged
 }
 
 // SetMaxEngineTorque sets the vehicle's peak engine torque in newton-meters.
-func (v *RaycastVehicle) SetMaxEngineTorque(torque float64) {
+func (v *Vehicle) SetMaxEngineTorque(torque float64) {
 	v.maxEngineTorque = torque
 }
 
 // SetMaxBrakeTorque sets the vehicle's maximum service brake torque in N*m.
-func (v *RaycastVehicle) SetMaxBrakeTorque(torque float64) {
+func (v *Vehicle) SetMaxBrakeTorque(torque float64) {
 	v.maxBrakeTorque = torque
 }
 
 // SetMaxSpeed configures the maximum forward longitudinal speed (<= 0 disables the cap).
-func (v *RaycastVehicle) SetMaxSpeed(speed float64) {
+func (v *Vehicle) SetMaxSpeed(speed float64) {
 	v.maxSpeed = speed
 }
 
 // GetGear returns the current simulated gear (-1 = reverse, 0 = neutral, 1..5 = forward).
-func (v *RaycastVehicle) GetGear() int {
-	return v.currentGear
+func (v *Vehicle) GetGear() int {
+	return v.transmission.GetGear()
 }
 
 // GetRPM returns the normalized engine RPM in [0.2..1.0].
-func (v *RaycastVehicle) GetRPM() float64 {
-	return v.engineRPM
+func (v *Vehicle) GetRPM() float64 {
+	return v.engine.GetRPM()
 }
 
 // SetMaxSteerAngle sets the maximum steering lock angle in radians.
-func (v *RaycastVehicle) SetMaxSteerAngle(rad float64) {
+func (v *Vehicle) SetMaxSteerAngle(rad float64) {
 	v.maxSteerAngle = rad
 }
 
 // SetAntiRollBarStiffness sets the anti-roll bar coupling stiffness in newtons per meter.
-func (v *RaycastVehicle) SetAntiRollBarStiffness(stiffness float64) {
+func (v *Vehicle) SetAntiRollBarStiffness(stiffness float64) {
 	v.antiRollBarStiffness = stiffness
 }
 
 // SetOrientation sets the vehicle chassis rotation from yaw, pitch, and roll Euler angles in radians.
-func (v *RaycastVehicle) SetOrientation(yaw, pitch, roll float64) {
+func (v *Vehicle) SetOrientation(yaw, pitch, roll float64) {
 	// Convert Euler angles to quaternion and apply to the entity.
 	q := aabb.QuaternionFromEuler(yaw, pitch, roll)
 	qx, qy, qz, qw := q.Get()
@@ -229,12 +228,12 @@ func (v *RaycastVehicle) SetOrientation(yaw, pitch, roll float64) {
 }
 
 // SetThrottle sets the vehicle throttle input, clamped to the range [-1, 1] (negative = reverse).
-func (v *RaycastVehicle) SetThrottle(throttle float64) {
+func (v *Vehicle) SetThrottle(throttle float64) {
 	v.throttleInput = math.Max(-1.0, math.Min(1.0, throttle))
 }
 
 // Update advances the vehicle simulation by dt, applying inputs, suspension, tire forces, and downforce.
-func (v *RaycastVehicle) Update(dt float64) {
+func (v *Vehicle) Update(dt float64) {
 	if dt <= 0.0 || v.wheelsLen == 0 {
 		return
 	}
@@ -274,64 +273,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 		driveInput = 0.0
 	}
 
-	refMaxSpeed := v.maxSpeed
-	if refMaxSpeed <= 0.0 {
-		refMaxSpeed = 500.0
-	}
-	absFwd := math.Abs(forwardSpeed)
-	speedNorm := math.Min(1.0, absFwd/refMaxSpeed)
-
-	// Simulated 5-speed automatic gearbox + RPM torque curve
-	gearMult := 1.0
-	if driveInput < 0.0 || forwardSpeed < -reverseEngageSpeed {
-		v.currentGear = -1
-		revMax := refMaxSpeed * 0.45
-		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
-		v.engineRPM = 0.25 + 0.75*revRatio
-	} else if absFwd < 0.5 && driveInput == 0.0 {
-		v.currentGear = 0
-		v.engineRPM = 0.2
-	} else {
-		gearIdx := 4
-		prevFrac := 0.0
-		for g := range gearTopFractions {
-			if speedNorm <= gearTopFractions[g] {
-				gearIdx = g
-				break
-			}
-			prevFrac = gearTopFractions[g]
-		}
-		v.currentGear = gearIdx + 1
-		span := math.Max(0.05, gearTopFractions[gearIdx]-prevFrac)
-		inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
-		v.engineRPM = 0.30 + 0.70*inGear
-		// Peak torque in mid-high RPM band (0.85..1.00x) multiplied by gear ratio
-		rpmCurve := 0.85 + 0.15*math.Sin(inGear*math.Pi)
-		gearMult = gearTorqueMults[gearIdx] * rpmCurve
-	}
-
-	if v.maxSpeed > 0.0 && driveInput != 0.0 {
-		if driveInput > 0.0 {
-			if forwardSpeed >= v.maxSpeed {
-				driveInput = 0.0
-			} else if forwardSpeed > 0.0 {
-				r := forwardSpeed / v.maxSpeed
-				driveInput *= (1.0 - r*r) * gearMult
-			} else {
-				driveInput *= gearMult
-			}
-		} else {
-			revMax := v.maxSpeed * 0.45
-			if -forwardSpeed >= revMax {
-				driveInput = 0.0
-			} else if forwardSpeed < 0.0 {
-				r := (-forwardSpeed) / revMax
-				driveInput *= 1.0 - r*r
-			}
-		}
-	} else if driveInput > 0.0 {
-		driveInput *= gearMult
-	}
+	driveInput = v.transmission.Compute(driveInput, forwardSpeed, v.maxSpeed)
 
 	steeringAngle := v.steerInput * v.maxSteerAngle
 	torquePerWheel := 0.0
@@ -357,10 +299,8 @@ func (v *RaycastVehicle) Update(dt float64) {
 
 	// Apply Anti-Roll Bar coupling (left vs right per axle)
 	if v.antiRollBarStiffness > 0.0 && v.wheelsLen >= 4 {
-		// Front axle
-		v.applyAntiRollPair(v.wheels[0], v.wheels[1])
-		// Rear axle
-		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1])
+		v.applyAntiRollPair(v.wheels[0], v.wheels[1])                         // Front axle
+		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1]) // Rear axle
 	}
 
 	// Apply suspension normal forces to chassis
@@ -413,7 +353,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 }
 
 // applyAntiRollPair transfers suspension force between paired wheels to resist chassis roll.
-func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel) {
+func (v *Vehicle) applyAntiRollPair(wL, wR *Wheel) {
 	if !wL.inContact && !wR.inContact {
 		return
 	}
@@ -444,7 +384,7 @@ func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel) {
 
 // applyWorldForceAtPoint applies a world-space force at a world-space point on the vehicle chassis.
 // The force is accumulated on the entity, including torque from the point's offset.
-func (v *RaycastVehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, cz float64) {
+func (v *Vehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, cz float64) {
 	ent := v.entity
 	// Accumulate force and torque via the cinematic entity's force buffer.
 	// Entity.AddForceAtPoint internally computes the lever arm from the entity's center of mass.

@@ -13,7 +13,7 @@ import (
 // Vehicle represents a drivable vehicle entity that wraps a RaycastVehicle.
 type Vehicle struct {
 	*Base
-	raycastVehicle *vehicle.RaycastVehicle
+	raycastVehicle *vehicle.Vehicle
 	driver         ithing.IThing
 	things         IThingHandler
 	vehicleSpec    *config.VehicleSpec
@@ -37,7 +37,7 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 	sc := veh.vehicleSpec
 
-	veh.raycastVehicle = vehicle.NewRaycastVehicle(solver.GetEntity(), veh.raycastFn, sc.MaxEngineTorque, sc.MaxBrakeTorque, sc.MaxSteerAngle, sc.AntiRollBarStiffness, sc.DownforceCoeff)
+	veh.raycastVehicle = vehicle.NewVehicle(solver.GetEntity(), veh.raycastFn, sc.MaxEngineTorque, sc.MaxBrakeTorque, sc.MaxSteerAngle, sc.AntiRollBarStiffness, sc.DownforceCoeff)
 	veh.raycastVehicle.SetMaxSpeed(sc.MaxSpeed)
 
 	// Configure solver for vehicle physics.
@@ -70,7 +70,7 @@ func (v *Vehicle) IsEqual(other ithing.IThing) bool {
 }
 
 // GetRaycastVehicle returns the underlying RaycastVehicle.
-func (v *Vehicle) GetRaycastVehicle() *vehicle.RaycastVehicle {
+func (v *Vehicle) GetRaycastVehicle() *vehicle.Vehicle {
 	return v.raycastVehicle
 }
 

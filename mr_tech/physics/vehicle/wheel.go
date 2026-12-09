@@ -53,8 +53,10 @@ type Wheel struct {
 	angularVelocity  float64    // Angular wheel spin speed (rad/s)
 	skidFactor       float64    // Lateral skid intensity [0..1] for tire smoke / skidmarks
 
-	vLong float64
-	vLat  float64
+	vLong     float64
+	vLat      float64
+	latForce  float64
+	longForce float64
 }
 
 // NewWheel creates a wheel with the given raycast function, mount position, suspension, tire, and role settings.
@@ -173,10 +175,6 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 	rayDirZ := -a2z
 	maxRayDist := w.GetMaxRayDist()
 	hitDist, nx, ny, nz, hit := w.raycastFn(mx, my, mz, rayDirX, rayDirY, rayDirZ, maxRayDist)
-	//if v.throttleInput > 0 && i == 0 {
-	//	fmt.Printf("[RAYCAST WHEEL %d] mount=(%.2f,%.2f,%.2f) dir=(%.2f,%.2f,%.2f) hitDist=%.2f hit=%v\n",
-	//		i, mx, my, mz, rayDirX, rayDirY, rayDirZ, hitDist, hit)
-	//}
 
 	if hit && hitDist > 1e-4 {
 		w.inContact = true
@@ -215,11 +213,6 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 			force = 0.0
 		}
 		w.suspensionForce = force
-
-		//if v.throttleInput > 0 {
-		//	fmt.Printf("[WHEEL %d] suspLen=%.2f restLen=%.2f compression=%.3f force=%.2f InContact=%v\n",
-		//		i, w.suspensionLength, w.suspensionRestLength, compression, force, w.inContact)
-		//}
 	} else {
 		w.inContact = false
 		w.suspensionLength = w.suspensionRestLength
@@ -255,6 +248,7 @@ func (w *Wheel) ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y
 	// forward wheel direction rotates from a0 (forward) toward +a1 (left).
 	cosS := math.Cos(w.steeringAngle)
 	sinS := math.Sin(w.steeringAngle)
+
 	// Forward wheel direction: rotate chassis forward a0 around chassis up a2
 	wfX := a0x*cosS + a1x*sinS
 	wfY := a0y*cosS + a1y*sinS
@@ -277,47 +271,47 @@ func (w *Wheel) ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y
 	fn := w.suspensionForce
 	maxFrictionForce := fn * w.frictionSlip
 	// Lateral force (Cornering stiffness + Pacejka-like grip saturation). Tires must resist lateral sliding even when the wheel is straight.
-	latForce := -w.vLat * w.corneringStiffness * 50.0
-	if latForce > maxFrictionForce {
-		latForce = maxFrictionForce
-	} else if latForce < -maxFrictionForce {
-		latForce = -maxFrictionForce
+	w.latForce = -w.vLat * w.corneringStiffness * 50.0
+	if w.latForce > maxFrictionForce {
+		w.latForce = maxFrictionForce
+	} else if w.latForce < -maxFrictionForce {
+		w.latForce = -maxFrictionForce
 	}
 	// Skid factor proportional to relative side-slip
 	w.skidFactor = math.Min(1.0, math.Abs(w.vLat)/(math.Abs(w.vLong)+2.0))
 	// Longitudinal force (Engine traction vs Braking)
-	longForce := 0.0
+	w.longForce = 0.0
 	if w.handbrake {
 		// Rear locked: maximum opposing friction up to sliding limit
-		longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
+		w.longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
 		w.skidFactor = 1.0
 	} else {
 		// Drive traction
 		if w.driveTorque != 0.0 && w.radius > 0.0 {
-			longForce += w.driveTorque / w.radius
+			w.longForce += w.driveTorque / w.radius
 		}
 		// Brake friction
 		if w.brakeTorque > 0.0 && w.radius > 0.0 {
 			maxBrakeF := w.brakeTorque / w.radius
 			if math.Abs(w.vLong) > 0.05 {
-				longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(w.vLong)*1500.0), w.vLong)
+				w.longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(w.vLong)*1500.0), w.vLong)
 			}
 		}
 	}
 	// Friction circle clamping: F_long^2 + F_lat^2 <= (mu * Fn)^2
-	totalGripSq := longForce*longForce + latForce*latForce
+	totalGripSq := w.longForce*w.longForce + w.latForce*w.latForce
 	maxGripSq := maxFrictionForce * maxFrictionForce
 	if totalGripSq > maxGripSq && totalGripSq > 1e-6 {
 		scale := math.Sqrt(maxGripSq / totalGripSq)
-		longForce *= scale
-		latForce *= scale
+		w.longForce *= scale
+		w.latForce *= scale
 		w.skidFactor = math.Max(w.skidFactor, 0.75)
 	}
 	// Combined force in world space: both traction and lateral grip act along
 	// the (steered) wheel axes, so steering rotates the drive force too.
-	totalFx := wfX*longForce + wlX*latForce
-	totalFy := wfY*longForce + wlY*latForce
-	totalFz := wfZ*longForce + wlZ*latForce
+	totalFx := wfX*w.longForce + wlX*w.latForce
+	totalFy := wfY*w.longForce + wlY*w.latForce
+	totalFz := wfZ*w.longForce + wlZ*w.latForce
 
 	return totalFx, totalFy, totalFz, w.hitPoint[0], w.hitPoint[1], true
 }
@@ -337,4 +331,9 @@ func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 // DebugSpringCompression prints the wheel's contact, suspension compression, force, and hardpoint diagnostics.
 func (w *Wheel) DebugSpringCompression() {
 	fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n", w.idx, w.inContact, w.suspensionLength, w.suspensionRestLength-w.suspensionLength, w.suspensionForce, w.hardpointX, w.hardpointY, w.hardpointZ)
+}
+
+// DebugSteeringAngle prints steering angle, contact state, tire velocities, and tire forces for debugging.
+func (w *Wheel) DebugSteeringAngle() {
+	fmt.Printf("[TIRE %d] contact=%v angle=%.3f  vLong=%.3f vLat=%.3f latForce=%.2f longForce=%.2f\n", w.idx, w.inContact, w.steeringAngle, w.vLong, w.vLat, w.latForce, w.longForce)
 }

@@ -23,6 +23,7 @@ type WheelSpec struct {
 	DampReb     float64 `json:"dampReb"`
 	Grip        float64 `json:"grip"`
 	CornerStiff float64 `json:"cornerStiff"`
+	BrakeBias   float64 `json:"brakeBias"`
 	IsFront     bool    `json:"isFront"`
 	IsLeft      bool    `json:"isLeft"`
 	IsSteerable bool    `json:"isSteerable"`
@@ -39,11 +40,20 @@ func NewWheelSpec() *WheelSpec {
 		DampReb:     4200,  // Rebound damping
 		Grip:        100.0, // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
 		CornerStiff: 500.0, // Cornering stiffness (reduced for medikit scale)
+		BrakeBias:   0.5,
 		IsFront:     false,
 		IsLeft:      false,
 		IsSteerable: false,
 		IsDrive:     false,
 	}
+}
+
+func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft bool, brakeBias float64) {
+	v.IsDrive = isDrive
+	v.IsSteerable = isSteerable
+	v.IsFront = isFront
+	v.IsLeft = isLeft
+	v.BrakeBias = brakeBias
 }
 
 // VehicleSpec defines physical and control parameters for a raycast vehicle simulation.
@@ -73,26 +83,20 @@ func NewVehicleDefault() *VehicleSpec {
 		AntiRollBarStiffness: 8000.0,
 		DownforceCoeff:       0.25,
 		Wheels:               make([]*WheelSpec, 4),
-
-		WheelHalfWidthScale: 0.4,
-		WheelFrontDistScale: 0.3,
-		WheelRearDistScale:  0.3,
-		WheelDownDist:       2.0,
+		WheelHalfWidthScale:  0.4,
+		WheelFrontDistScale:  0.3,
+		WheelRearDistScale:   0.3,
+		WheelDownDist:        2.0,
 	}
 	for i := range v.Wheels {
 		v.Wheels[i] = NewWheelSpec()
 	}
-	v.Wheels[0].IsFront = true
-	v.Wheels[0].IsLeft = true
-	v.Wheels[0].IsSteerable = true
-
-	v.Wheels[1].IsFront = true
-	v.Wheels[1].IsSteerable = true
-
-	v.Wheels[2].IsLeft = true
-	v.Wheels[2].IsDrive = true
-
-	v.Wheels[3].IsDrive = true
+	//FRONT
+	v.Wheels[0].Setup(false, true, true, true, 0.6)
+	v.Wheels[1].Setup(false, true, true, false, 0.6)
+	//REAR
+	v.Wheels[2].Setup(true, false, false, true, 0.4)
+	v.Wheels[3].Setup(true, false, false, false, 0.4)
 	return v
 }
 

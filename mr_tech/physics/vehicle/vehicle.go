@@ -107,7 +107,7 @@ func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistS
 
 // AddWheel creates and registers a wheel at the configured front or rear and left or right chassis offset.
 // It updates the wheel count, recalculates drive wheel count, and returns the new wheel.
-func (v *Vehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isLeft, isSteerable, isDrive bool) *Wheel {
+func (v *Vehicle) AddWheel(radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, brakeBias float64, isFront, isLeft, isSteerable, isDrive bool) *Wheel {
 	longX := v.frontDist
 	latY := v.halfWidth
 	if !isFront {
@@ -116,7 +116,7 @@ func (v *Vehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dam
 	if !isLeft {
 		latY = -v.halfWidth
 	}
-	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
+	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, brakeBias, isFront, isSteerable, isDrive)
 	wheel.brake.SetABSEnabled(v.absEnabled)
 	wheel.brake.SetEBDEnabled(v.ebdEnabled)
 	v.differential.AddWheel(wheel)

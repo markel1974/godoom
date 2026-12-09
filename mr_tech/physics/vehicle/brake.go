@@ -13,15 +13,21 @@ type Brake struct {
 	ebdEnabled      bool    // Electronic Brakeforce Distribution switch
 	absActive       bool    // True when ABS is actively reducing brake pressure
 	targetSlip      float64 // Peak longitudinal braking slip threshold
+	brakeBias       float64
 }
 
 // NewBrake creates a brake configured for a front or rear wheel with ABS/EBD enabled by default.
-func NewBrake(isFront bool) *Brake {
+func NewBrake(isFront bool, brakeBias float64) *Brake {
+	//brakeBias := 0.60
+	//if !isFront {
+	//	brakeBias = 0.40
+	//}
 	return &Brake{
 		isFront:    isFront,
 		absEnabled: true,
 		ebdEnabled: true,
 		targetSlip: 0.15,
+		brakeBias:  brakeBias,
 	}
 }
 
@@ -133,10 +139,5 @@ func (w *Brake) Modulate(longSlip, vLong, normalLoad, referenceLoad float64) flo
 
 // GetBrakeBias returns the brake torque distribution bias for this brake.
 func (w *Brake) GetBrakeBias() float64 {
-	//TODO FROM CONFIG
-	brakeBias := 0.60
-	if !w.isFront {
-		brakeBias = 0.40
-	}
-	return brakeBias
+	return w.brakeBias
 }

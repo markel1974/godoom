@@ -65,9 +65,9 @@ type Wheel struct {
 }
 
 // NewWheel creates a wheel with the given raycast callback, hardpoint, tire, suspension, and role settings.
-func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
+func NewWheel(raycastFn RaycastFn, hx, hy, hz, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, brakeBias float64, isFront, isSteerable, isDrive bool) *Wheel {
 	suspension := NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb)
-	brake := NewBrake(isFront)
+	brake := NewBrake(isFront, brakeBias)
 	w := &Wheel{
 		idx:                -1,
 		raycastFn:          raycastFn,

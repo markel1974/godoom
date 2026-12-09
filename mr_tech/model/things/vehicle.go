@@ -55,7 +55,7 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 func (v *Vehicle) Ready() {
 	v.raycastVehicle.Setup(v.vehicleSpec.WheelHalfWidthScale, v.vehicleSpec.WheelFrontDistScale, v.vehicleSpec.WheelRearDistScale, v.vehicleSpec.WheelDownDist)
 	for _, ws := range v.vehicleSpec.Wheels {
-		v.raycastVehicle.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
+		v.raycastVehicle.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.BrakeBias, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
 	}
 	v.raycastVehicle.Finalize()
 	v.Compile(0)

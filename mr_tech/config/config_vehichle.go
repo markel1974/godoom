@@ -38,7 +38,7 @@ func NewWheelSpec() *WheelSpec {
 		DampComp:    2800,  // Bump damping
 		DampReb:     4200,  // Rebound damping
 		Grip:        20.0,  // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
-		CornerStiff: 10.0,  // Cornering stiffness (reduced for medikit scale)
+		CornerStiff: 200.0, // Cornering stiffness (reduced for medikit scale)
 		IsFront:     false,
 		IsLeft:      false,
 		IsSteerable: false,
@@ -54,21 +54,19 @@ type VehicleSpec struct {
 	FrictionSlip         float64      `json:"frictionSlip"`
 	AntiRollBarStiffness float64      `json:"antiRollBarStiffness"`
 	DownforceCoeff       float64      `json:"downforceCoeff"`
+	WheelHalfWidthScale  float64      `json:"wheelHalfWidthScale"`
+	WheelFrontDistScale  float64      `json:"wheelFrontDistScale"`
+	WheelRearDistScale   float64      `json:"wheelRearDistScale"`
+	WheelDownDist        float64      `json:"wheelDownDist"`
 	Wheels               []*WheelSpec `json:"wheels"`
-
-	// Wheel placement (relative to chassis size, set by Thing.Ready()).
-	WheelHalfWidthScale float64 `json:"wheelHalfWidthScale"`
-	WheelFrontDistScale float64 `json:"wheelFrontDistScale"`
-	WheelRearDistScale  float64 `json:"wheelRearDistScale"`
-	WheelDownDist       float64 `json:"wheelDownDist"`
 }
 
 // NewVehicleDefault creates a VehicleSpec with default wheel, suspension, steering, engine, and friction settings.
 func NewVehicleDefault() *VehicleSpec {
 	v := &VehicleSpec{
 		FrictionSlip:         2.0,
-		MaxEngineTorque:      2000000.0, //2500.0,
-		MaxBrakeTorque:       3000000.0, // 4000.0,
+		MaxEngineTorque:      4000000.0, //2500.0,
+		MaxBrakeTorque:       8000000.0, // 4000.0,
 		MaxSteerAngle:        math.Pi * 0.18,
 		AntiRollBarStiffness: 8000.0,
 		DownforceCoeff:       0.25,

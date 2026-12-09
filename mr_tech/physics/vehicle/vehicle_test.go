@@ -368,3 +368,159 @@ func TestVehicleWheelInertiaAndSlipRatio(t *testing.T) {
 		t.Fatalf("expected positive longitudinal slip ratio under acceleration, got %.4f", rearRight.GetLongSlip())
 	}
 }
+
+func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	// 1. Braking in a turn: reduces speed while turning stably
+	t.Run("BrakingInTurn", func(t *testing.T) {
+		chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+		veh := newTestVehicle(chassis)
+		chassis.SetDt(dt)
+		for range 25 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		veh.SetThrottle(1.0)
+		for range 80 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		vBefore, _, _ := chassis.GetVelocity()
+		veh.SetThrottle(0.0)
+		veh.SetBrake(0.35)
+		veh.SetSteer(0.7)
+		for range 12 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		vAfter, _, _ := chassis.GetVelocity()
+		_, _, wz := chassis.GetAngularVelocity()
+		if vAfter >= vBefore || wz <= 0.05 {
+			t.Fatalf("expected trail-braking in left turn to slow vehicle and yaw left: vBefore=%.2f vAfter=%.2f wz=%.3f", vBefore, vAfter, wz)
+		}
+	})
+
+	// 2. Corner exit acceleration & longitudinal load transfer (measure before vs after delta)
+	t.Run("CornerExitAndLoadTransfer", func(t *testing.T) {
+		chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+		veh := newTestVehicle(chassis)
+		chassis.SetDt(dt)
+		for range 90 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		frontBefore := veh.wheels[0].suspension.GetForce() + veh.wheels[1].suspension.GetForce()
+		rearBefore := veh.wheels[2].suspension.GetForce() + veh.wheels[3].suspension.GetForce()
+
+		veh.SetSteer(0.5)
+		veh.SetThrottle(1.0)
+		for range 30 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		frontAfter := veh.wheels[0].suspension.GetForce() + veh.wheels[1].suspension.GetForce()
+		rearAfter := veh.wheels[2].suspension.GetForce() + veh.wheels[3].suspension.GetForce()
+		deltaFront := frontAfter - frontBefore
+		deltaRear := rearAfter - rearBefore
+		shift := deltaRear - deltaFront
+		if deltaRear <= 0.0 || deltaFront >= 0.0 || shift <= 50.0 {
+			t.Fatalf("expected measurable squat load transfer (deltaRear > 0, deltaFront < 0, shift > 50): deltaFront=%.1f deltaRear=%.1f shift=%.1f",
+				deltaFront, deltaRear, shift)
+		}
+	})
+
+	// 3. Understeer vs Oversteer (handbrake): rear slip & skid increase sharply during oversteer
+	t.Run("UndersteerVsOversteer", func(t *testing.T) {
+		makeCorneringCar := func(handbrake bool) (float64, float64) {
+			chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+			veh := newTestVehicle(chassis)
+			chassis.SetDt(dt)
+			for range 25 {
+				veh.Update(dt)
+				stepTestChassis(chassis)
+			}
+			veh.SetThrottle(1.0)
+			for range 80 {
+				veh.Update(dt)
+				stepTestChassis(chassis)
+			}
+			veh.SetThrottle(0.0)
+			veh.SetSteer(1.0)
+			veh.SetHandbrake(handbrake)
+			for range 15 {
+				veh.Update(dt)
+				stepTestChassis(chassis)
+			}
+			return math.Abs(veh.wheels[2].latForce), veh.wheels[2].skidFactor
+		}
+		normalLat, normalSkid := makeCorneringCar(false)
+		driftLat, driftSkid := makeCorneringCar(true)
+		if driftSkid <= normalSkid || driftLat >= normalLat {
+			t.Fatalf("expected oversteer (handbrake) rear skid > normal and lateral grip < normal: normal=(%.1f,%.3f) drift=(%.1f,%.3f)",
+				normalLat, normalSkid, driftLat, driftSkid)
+		}
+	})
+
+	// 4. AWD center differential lock under single-axle traction loss
+	t.Run("AWDCenterLockSingleAxleLoss", func(t *testing.T) {
+		chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+		veh := newTestVehicle(chassis)
+		for i := range veh.wheels {
+			veh.wheels[i].isDrive = true
+			veh.wheels[i].inContact = true
+			veh.wheels[i].suspension.suspensionForce = 4000.0
+		}
+		// Front axle completely loses contact
+		veh.wheels[0].inContact = false
+		veh.wheels[1].inContact = false
+
+		veh.GetDifferential().SetFrontBias(0.40)
+		veh.GetDifferential().SetCenterLock(0.0)
+		veh.GetDifferential().Distribute(1000.0, veh.wheels)
+		rearOpen := veh.wheels[2].driveTorque + veh.wheels[3].driveTorque
+
+		veh.GetDifferential().SetCenterLock(1.0)
+		veh.GetDifferential().Distribute(1000.0, veh.wheels)
+		rearLocked := veh.wheels[2].driveTorque + veh.wheels[3].driveTorque
+
+		if rearLocked <= rearOpen || math.Abs(rearLocked-1000.0) > 1e-6 {
+			t.Fatalf("expected centerLock=1.0 to send 1000 Nm to grounded rear axle (open=%.1f, locked=%.1f)", rearOpen, rearLocked)
+		}
+	})
+
+	// 5. Manual transmission neutral -> reverse clutch engagement
+	t.Run("ManualNeutralToReverseClutch", func(t *testing.T) {
+		chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+		veh := newTestVehicle(chassis)
+		chassis.SetDt(dt)
+		for range 30 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		tr := veh.transmission
+		tr.SetAuto(false)
+		tr.SetGear(0) // Neutral: clutch drops to 0.0
+		veh.SetThrottle(0.5)
+		veh.Update(dt)
+		stepTestChassis(chassis)
+		if veh.engine.GetClutch() != 0.0 {
+			t.Fatalf("expected clutch=0.0 in manual neutral, got %.2f", veh.engine.GetClutch())
+		}
+
+		// Shift from neutral into reverse (-1) and accelerate backward
+		tr.SetGear(-1)
+		veh.SetThrottle(1.0)
+		for range 45 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		vx, _, _ := chassis.GetVelocity()
+		if veh.engine.GetClutch() <= 0.0 || vx >= -1.0 {
+			t.Fatalf("expected manual reverse after neutral to engage clutch and accelerate backward: clutch=%.2f vx=%.2f",
+				veh.engine.GetClutch(), vx)
+		}
+	})
+}

@@ -288,17 +288,6 @@ func (v *Vehicle) Update(dt float64) {
 	}
 
 	driveInput = v.transmission.Compute(driveInput, forwardSpeed, v.maxSpeed)
-	if v.maxSpeed > 0.0 && forwardSpeed >= v.maxSpeed {
-		for i := 0; i < v.wheelsLen; i++ {
-			w := v.wheels[i]
-			if w.isDrive && w.radius > 0.0 {
-				maxOmega := v.maxSpeed / w.radius
-				if w.angularVelocity > maxOmega {
-					w.angularVelocity = maxOmega
-				}
-			}
-		}
-	}
 
 	steeringAngle := v.steerInput * v.maxSteerAngle
 	wheelbase := v.frontDist + v.rearDist
@@ -320,8 +309,9 @@ func (v *Vehicle) Update(dt float64) {
 		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1]) // Rear axle
 	}
 
-	// Distribute engine torque across driven axles and left/right wheels using current wheel loads
-	v.differential.Distribute(driveInput*v.maxEngineTorque, v.wheels)
+	// Distribute engine torque across driven axles and left/right wheels using current wheel loads and clutch engagement
+	transmittedTorque := driveInput * v.maxEngineTorque * v.engine.GetClutch()
+	v.differential.Distribute(transmittedTorque, v.wheels)
 
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
@@ -340,7 +330,7 @@ func (v *Vehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		// Apply tire forces with controlled longitudinal squat/dive (12% of vertical lever arm)
+		// Apply tire forces with controlled longitudinal squat/dive (20% of vertical lever arm)
 		// to transfer weight naturally during braking/acceleration without inducing wheelies.
 		applyZ := cz + squatDiveFactor*(w.hitPoint[2]-cz)
 		v.entity.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, applyZ)

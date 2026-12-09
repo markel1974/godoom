@@ -54,7 +54,7 @@ func (e *Engine) Update(inGearRatio, throttleAbs float64, inNeutral bool) {
 	}
 	if inGearRatio < 0.15 {
 		// Launch clutch slip zone: keeps engine in torque band on take-off
-		e.clutch = 0.35 + 0.65*(inGearRatio/0.15)
+		e.clutch = 0.75 + 0.25*(inGearRatio/0.15)
 		launchRPM := 0.25 + 0.20*throttleAbs*(1.0-e.clutch)
 		e.SetRPM(math.Max(launchRPM, 0.30+0.70*inGearRatio))
 		return
@@ -72,7 +72,7 @@ func (e *Engine) TorqueFactor(normRPM float64) float64 {
 	} else if u > 1.0 {
 		u = 1.0
 	}
-	// Smooth bell-shaped curve: 0.72 at idle, 1.00 at u=0.65, 0.86 at redline
+	// Smooth bell-shaped curve: 0.72 at idle, 1.00 at u=0.65, 0.92 at redline
 	diff := u - 0.65
 	return 1.0 - 0.66*diff*diff
 }

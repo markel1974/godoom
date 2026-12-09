@@ -61,7 +61,7 @@ func (t *Transmission) autoMode(driveInput, forwardSpeed, refMaxSpeed float64) f
 		t.currentGear = -1
 		revMax := refMaxSpeed * 0.45
 		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
-		t.engine.SetRPM(0.25 + 0.75*revRatio)
+		t.engine.Update(revRatio, math.Abs(driveInput), false)
 	} else if absFwd < 0.5 && driveInput == 0.0 {
 		t.currentGear = 0
 		t.engine.SetRPM(0.2)
@@ -95,7 +95,7 @@ func (t *Transmission) manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpee
 	if t.currentGear < 0 {
 		revMax := refMaxSpeed * 0.45
 		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
-		t.engine.SetRPM(0.25 + 0.75*revRatio)
+		t.engine.Update(revRatio, math.Abs(driveInput), false)
 		if driveInput > 0.0 {
 			driveInput = -driveInput * 0.65
 		}
@@ -144,10 +144,10 @@ func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float
 
 	if maxSpeed > 0.0 && driveInput != 0.0 {
 		if driveInput > 0.0 {
-			if forwardSpeed >= maxSpeed {
+			if forwardSpeed >= maxSpeed*0.97 {
 				driveInput = 0.0
 			} else if forwardSpeed > 0.0 {
-				r := forwardSpeed / maxSpeed
+				r := forwardSpeed / (maxSpeed * 0.97)
 				driveInput *= (1.0 - r*r) * gearMultiply
 			} else {
 				driveInput *= gearMultiply

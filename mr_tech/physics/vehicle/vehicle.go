@@ -39,14 +39,14 @@ type Vehicle struct {
 	currentSteer   float64 // [-1..+1] smoothed steer state
 	handbrakeInput bool
 
-	halfWidth            float64
-	frontDist            float64
-	rearDist             float64
-	downDist             float64
-	antiRollBarStiffness float64 // Anti-roll bar coupling stiffness (N/m)
-	transmission         *Transmission
-	engine               *Engine
-	differential         *Differential
+	halfWidth    float64
+	frontDist    float64
+	rearDist     float64
+	downDist     float64
+	transmission *Transmission
+	engine       *Engine
+	differential *Differential
+	antiRollBar  *AntiRollBar
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -64,18 +64,22 @@ const (
 func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque, maxBrakeTorque, maxSteerAngle, antiRollBarStiffness, downforceCoeff float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	engine := NewEngine()
+	differential := NewDifferential(0.35, 0.25, 0.65, antiRollBarStiffness)
+	transmission := NewTransmission(engine, _gearTopFractions, _gearTorqueMults)
+	antiRollBar := NewAntiRollBar(differential, antiRollBarStiffness)
+
 	rv := &Vehicle{
-		entity:               entity,
-		raycastFn:            raycastFn,
-		maxEngineTorque:      maxEngineTorque,
-		maxBrakeTorque:       maxBrakeTorque,
-		maxSteerAngle:        maxSteerAngle,
-		antiRollBarStiffness: antiRollBarStiffness,
-		downforceCoeff:       downforceCoeff,
-		qChassisScratch:      aabb.NewQuaternionIdentity(),
-		transmission:         NewTransmission(engine, _gearTopFractions, _gearTorqueMults),
-		engine:               engine,
-		differential:         NewDifferential(0.35, 0.25, 0.65, antiRollBarStiffness),
+		entity:          entity,
+		raycastFn:       raycastFn,
+		maxEngineTorque: maxEngineTorque,
+		maxBrakeTorque:  maxBrakeTorque,
+		maxSteerAngle:   maxSteerAngle,
+		downforceCoeff:  downforceCoeff,
+		qChassisScratch: aabb.NewQuaternionIdentity(),
+		transmission:    transmission,
+		engine:          engine,
+		differential:    differential,
+		antiRollBar:     antiRollBar,
 	}
 	return rv
 }
@@ -241,7 +245,7 @@ func (v *Vehicle) SetMaxSteerAngle(rad float64) {
 
 // SetAntiRollBarStiffness sets the anti-roll bar coupling stiffness in newtons per meter.
 func (v *Vehicle) SetAntiRollBarStiffness(stiffness float64) {
-	v.antiRollBarStiffness = stiffness
+	v.antiRollBar.SetStiffness(stiffness)
 }
 
 // SetOrientation sets the vehicle chassis rotation from yaw, pitch, and roll Euler angles in radians.
@@ -332,11 +336,8 @@ func (v *Vehicle) Update(dt float64) {
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 
-	// Apply Anti-Roll Bar coupling explicitly by axle (left vs right)
-	if v.antiRollBarStiffness > 0.0 && wheelsLen >= 2 {
-		v.differential.ApplyAntiRollAxle(v.antiRollBarStiffness, true)  // Front axle
-		v.differential.ApplyAntiRollAxle(v.antiRollBarStiffness, false) // Rear axle
-	}
+	// Apply Anti-Roll Bar coupling explicitly by axle
+	v.antiRollBar.Compute()
 
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
 	if v.maxSpeed > 0.0 && driveWheelCount > 0 && axleTorque > 0.0 {

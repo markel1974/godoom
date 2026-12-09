@@ -243,52 +243,6 @@ func (d *Differential) AxleStats(isFront bool, count int) (float64, float64) {
 	return totalLoad, totalSpin / float64(count)
 }
 
-// ApplyAntiRollAxle finds the left/right wheel pair on the given axle and applies anti-roll coupling.
-func (d *Differential) ApplyAntiRollAxle(stiffness float64, isFront bool) {
-	var wL, wR *Wheel
-	wheelsLen := d.GetWheelsLen()
-	for i := range wheelsLen {
-		wheel := d.GetWheelAt(i)
-		if wheel.IsFront() != isFront {
-			continue
-		}
-		hardpointY := wheel.GetHardPointY()
-		if hardpointY > 0.0 {
-			wL = wheel
-		} else if hardpointY < 0.0 {
-			wR = wheel
-		}
-		if wL != nil && wR != nil {
-			d.applyAntiRollPair(stiffness, wL, wR)
-			return
-		}
-	}
-}
-
-// applyAntiRollPair transfers suspension force between paired wheels to resist chassis roll.
-func (d *Differential) applyAntiRollPair(stiffness float64, wL, wR *Wheel) {
-	if !wL.inContact && !wR.inContact {
-		return
-	}
-	travelL := 1.0
-	if wL.inContact {
-		travelL = wL.suspension.GetTravelRatio()
-	}
-	travelR := 1.0
-	if wR.inContact {
-		travelR = wR.suspension.GetTravelRatio()
-	}
-
-	diff := travelL - travelR
-	antiRollForce := diff * stiffness
-	if wL.inContact {
-		wL.suspension.AddForce(-antiRollForce)
-	}
-	if wR.inContact {
-		wR.suspension.AddForce(antiRollForce)
-	}
-}
-
 // clamp01 returns v constrained to the inclusive range [0, 1].
 func clamp01(v float64) float64 {
 	if v < 0.0 {

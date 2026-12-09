@@ -4,14 +4,16 @@ import "math"
 
 // Differential models drivetrain torque distribution across driven wheels with configurable axle bias and lock ratios.
 type Differential struct {
-	frontBias   float64 // [0..1] fraction of total torque sent to front axle in AWD
-	centerLock  float64 // [0..1] center axle-to-axle lock ratio (0=open/fixed bias, 1=locked)
-	frontLock   float64 // [0..1] front axle lock ratio (0=open, 0..1=LSD, 1=locked)
-	rearLock    float64 // [0..1] rear axle lock ratio (0=open, 0..1=LSD, 1=locked)
-	wheels      []*Wheel
-	wheelsDrive []*Wheel
-	frontCount  int
-	rearCount   int
+	frontBias       float64 // [0..1] fraction of total torque sent to front axle in AWD
+	centerLock      float64 // [0..1] center axle-to-axle lock ratio (0=open/fixed bias, 1=locked)
+	frontLock       float64 // [0..1] front axle lock ratio (0=open, 0..1=LSD, 1=locked)
+	rearLock        float64 // [0..1] rear axle lock ratio (0=open, 0..1=LSD, 1=locked)
+	wheels          []*Wheel
+	wheelsDrive     []*Wheel
+	frontWheelCount int
+	rearWheelCount  int
+	frontDriveCount int
+	rearDriveCount  int
 }
 
 // NewDifferential creates a differential with the given front torque bias and front/rear lock ratios.
@@ -31,21 +33,28 @@ func (d *Differential) AddWheel(wheel *Wheel) {
 	d.wheels = append(d.wheels, wheel)
 }
 
-// Finalize refreshes the cached list of driven wheels from the attached wheels.
+// Finalize refreshes the cached list of driven wheels and per-axle wheel/drive counters.
 func (d *Differential) Finalize() {
 	d.wheelsDrive = d.wheelsDrive[:0]
-	d.frontCount = 0
-	d.rearCount = 0
+	d.frontWheelCount = 0
+	d.rearWheelCount = 0
+	d.frontDriveCount = 0
+	d.rearDriveCount = 0
 	for _, wheel := range d.wheels {
+		if wheel.IsFront() {
+			d.frontWheelCount++
+		} else {
+			d.rearWheelCount++
+		}
 		if wheel.IsDrive() {
 			d.wheelsDrive = append(d.wheelsDrive, wheel)
+			if wheel.IsFront() {
+				d.frontDriveCount++
+			} else {
+				d.rearDriveCount++
+			}
 		} else {
 			wheel.SetDriveTorque(0.0)
-		}
-		if wheel.IsFront() {
-			d.frontCount++
-		} else {
-			d.rearCount++
 		}
 	}
 }
@@ -112,14 +121,14 @@ func (d *Differential) Distribute(totalTorque float64) {
 		wheel.SetDriveTorque(0.0)
 	}
 
-	if d.frontCount == 0 && d.rearCount == 0 {
+	if d.frontDriveCount == 0 && d.rearDriveCount == 0 {
 		return
 	}
 
 	var frontTorque, rearTorque float64
-	if d.frontCount > 0 && d.rearCount > 0 {
-		frontLoad, frontSpin := d.AxleStats(true, d.frontCount)
-		rearLoad, rearSpin := d.AxleStats(false, d.rearCount)
+	if d.frontDriveCount > 0 && d.rearDriveCount > 0 {
+		frontLoad, frontSpin := d.AxleStats(true, d.frontDriveCount)
+		rearLoad, rearSpin := d.AxleStats(false, d.rearDriveCount)
 		totalLoad := frontLoad + rearLoad
 		frontShare := d.frontBias
 		if d.centerLock > 0.0 && totalLoad > 1e-6 {
@@ -135,17 +144,17 @@ func (d *Differential) Distribute(totalTorque float64) {
 		}
 		frontTorque = totalTorque * frontShare
 		rearTorque = totalTorque * (1.0 - frontShare)
-	} else if d.frontCount > 0 {
+	} else if d.frontDriveCount > 0 {
 		frontTorque = totalTorque
 	} else {
 		rearTorque = totalTorque
 	}
 
-	if d.frontCount > 0 {
-		d.distributeAxleTorque(frontTorque, d.frontLock, true, d.frontCount)
+	if d.frontDriveCount > 0 {
+		d.distributeAxleTorque(frontTorque, d.frontLock, true, d.frontDriveCount)
 	}
-	if d.rearCount > 0 {
-		d.distributeAxleTorque(rearTorque, d.rearLock, false, d.rearCount)
+	if d.rearDriveCount > 0 {
+		d.distributeAxleTorque(rearTorque, d.rearLock, false, d.rearDriveCount)
 	}
 }
 

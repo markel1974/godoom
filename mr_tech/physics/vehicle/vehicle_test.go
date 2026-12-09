@@ -327,6 +327,41 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	if math.Abs(veh.GetWheelAt(3).driveTorque-1000.0) > 1e-6 {
 		t.Fatalf("expected center diff lock to transfer 1000 torque to loaded rear axle, got %.2f", veh.GetWheelAt(3).driveTorque)
 	}
+
+	// Verify FWD (100% front, 0% rear) and RWD (0% front, 100% rear) regardless of frontBias
+	for i := 0; i < veh.WheelsLen(); i++ {
+		w := veh.GetWheelAt(i)
+		w.inContact = true
+		w.suspension.suspensionForce = 4000.0
+	}
+	diff.SetFrontBias(0.35)
+	diff.SetCenterLock(0.0)
+
+	// FWD: front wheels driven, rear wheels undriven
+	veh.GetWheelAt(0).isDrive = true
+	veh.GetWheelAt(1).isDrive = true
+	veh.GetWheelAt(2).isDrive = false
+	veh.GetWheelAt(3).isDrive = false
+	diff.Finalize()
+	diff.Distribute(1000.0)
+	if math.Abs(veh.GetWheelAt(0).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(1).driveTorque-500.0) > 1e-6 ||
+		veh.GetWheelAt(2).driveTorque != 0.0 || veh.GetWheelAt(3).driveTorque != 0.0 {
+		t.Fatalf("expected FWD 500/500/0/0, got %.1f/%.1f/%.1f/%.1f",
+			veh.GetWheelAt(0).driveTorque, veh.GetWheelAt(1).driveTorque, veh.GetWheelAt(2).driveTorque, veh.GetWheelAt(3).driveTorque)
+	}
+
+	// RWD: rear wheels driven, front wheels undriven
+	veh.GetWheelAt(0).isDrive = false
+	veh.GetWheelAt(1).isDrive = false
+	veh.GetWheelAt(2).isDrive = true
+	veh.GetWheelAt(3).isDrive = true
+	diff.Finalize()
+	diff.Distribute(1000.0)
+	if veh.GetWheelAt(0).driveTorque != 0.0 || veh.GetWheelAt(1).driveTorque != 0.0 ||
+		math.Abs(veh.GetWheelAt(2).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(3).driveTorque-500.0) > 1e-6 {
+		t.Fatalf("expected RWD 0/0/500/500, got %.1f/%.1f/%.1f/%.1f",
+			veh.GetWheelAt(0).driveTorque, veh.GetWheelAt(1).driveTorque, veh.GetWheelAt(2).driveTorque, veh.GetWheelAt(3).driveTorque)
+	}
 }
 
 func TestVehicleAckermannAndSlopeNormals(t *testing.T) {

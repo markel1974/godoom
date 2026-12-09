@@ -106,6 +106,38 @@ func (v *RaycastVehicle) AddWheel(radius, restLength, maxTravel float64, stiffne
 	return wheel
 }
 
+func (v *RaycastVehicle) Finalize() {
+	ent := v.GetEntity()
+	cx, cy, cz := ent.GetCenter()
+	maxRequiredDrop := 0.0
+
+	for _, wheel := range v.wheels {
+		hx, hy, hz := wheel.GetHardpoint()
+		// Mount point in world space (chassis is axis-aligned at spawn).
+		mountX, mountY, mountZ := cx+hx, cy+hy, cz+hz
+		// Cast ray down from this wheel mount.
+		hitDist, _, _, _, hit := v.raycastFn(mountX, mountY, mountZ, 0, 0, -1, wheel.GetMaxDropDist())
+		if !hit {
+			continue
+		}
+		targetHitDist := wheel.GetTargetHitDist()
+		dropAmount := hitDist - targetHitDist
+		if dropAmount > maxRequiredDrop {
+			maxRequiredDrop = dropAmount
+		}
+	}
+
+	// Drop chassis by the maximum required amount so all wheels are on the ground.
+	if maxRequiredDrop > 0 {
+		targetZ := cz - maxRequiredDrop
+		ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
+	}
+
+	// Force chassis to be horizontal (no pitch/roll) to ensure stable suspension.
+	// This prevents the vehicle from being tilted due to BSP geometry or model misalignment.
+	ent.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
+}
+
 // GetChassis returns the chassis rigid body entity.
 func (v *RaycastVehicle) GetChassis() *rigid_body.Entity {
 	return v.entity

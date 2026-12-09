@@ -53,37 +53,10 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 // Ready initializes the vehicle after addThing has positioned it.
 func (v *Vehicle) Ready() {
 	v.raycastVehicle.Setup(v.vehicleSpec.WheelHalfWidthScale, v.vehicleSpec.WheelFrontDistScale, v.vehicleSpec.WheelRearDistScale, v.vehicleSpec.WheelDownDist)
-	ent := v.GetEntity()
-	cx, cy, cz := ent.GetCenter()
-	maxRequiredDrop := 0.0
-	// Use the actual wheel hardpoints from RaycastVehicle (already computed in Setup).
 	for _, ws := range v.vehicleSpec.Wheels {
-		wheel := v.raycastVehicle.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
-		hx, hy, hz := wheel.GetHardpoint()
-		// Mount point in world space (chassis is axis-aligned at spawn).
-		mountX, mountY, mountZ := cx+hx, cy+hy, cz+hz
-		// Cast ray down from this wheel mount.
-		hitDist, _, _, _, hit := v.things.GetVolumes().QueryRaySolid(mountX, mountY, mountZ, 0, 0, -1, wheel.GetMaxDropDist())
-		if !hit {
-			continue
-		}
-		targetHitDist := wheel.GetTargetHitDist()
-		dropAmount := hitDist - targetHitDist
-		if dropAmount > maxRequiredDrop {
-			maxRequiredDrop = dropAmount
-		}
+		v.raycastVehicle.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
 	}
-
-	// Drop chassis by the maximum required amount so all wheels are on the ground.
-	if maxRequiredDrop > 0 {
-		targetZ := cz - maxRequiredDrop
-		ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
-	}
-
-	// Force chassis to be horizontal (no pitch/roll) to ensure stable suspension.
-	// This prevents the vehicle from being tilted due to BSP geometry or model misalignment.
-	ent.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
-
+	v.raycastVehicle.Finalize()
 	v.Compile(0)
 }
 

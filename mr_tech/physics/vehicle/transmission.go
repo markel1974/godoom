@@ -130,7 +130,7 @@ func (t *Transmission) manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpee
 
 // Compute returns the drive input adjusted for automatic or manual gearing and speed-limited torque falloff.
 // It cuts forward drive at maxSpeed (or the active manual gear's top speed) and reverse drive at the reverse speed limit.
-func (t *Transmission) Compute(driveInput float64, forwardSpeed float64, maxSpeed float64) float64 {
+func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float64 {
 	refMaxSpeed := maxSpeed
 	if refMaxSpeed <= 0.0 {
 		refMaxSpeed = 500.0

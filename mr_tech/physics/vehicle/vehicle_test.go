@@ -293,6 +293,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	}
 
 	diff := veh.GetDifferential()
+	diff.Finalize()
 	diff.SetFrontBias(0.30)
 	diff.SetLock(0.0, 1.0)
 	diff.SetCenterLock(0.0)
@@ -482,6 +483,7 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 		veh.GetWheelAt(0).inContact = false
 		veh.GetWheelAt(1).inContact = false
 
+		veh.GetDifferential().Finalize()
 		veh.GetDifferential().SetFrontBias(0.40)
 		veh.GetDifferential().SetCenterLock(0.0)
 		veh.GetDifferential().Distribute(1000.0)

@@ -122,6 +122,8 @@ func (v *Vehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dam
 // Finalize aligns the vehicle chassis to its wheels by raycasting downward and lowering it as needed.
 // Finalize also resets chassis rotation to keep the vehicle level for stable suspension.
 func (v *Vehicle) Finalize() {
+	v.differential.Finalize()
+
 	cx, cy, cz := v.entity.GetCenter()
 	maxRequiredDrop := 0.0
 	wheelsLen := v.differential.GetWheelsLen()
@@ -283,14 +285,12 @@ func (v *Vehicle) Update(dt float64) {
 	}
 
 	var avgDriveOmega float64
-	driveWheelCount := v.differential.GetDriveWheelCount()
+	driveWheelCount := v.differential.GetWheelDriveLen()
 
 	if driveWheelCount > 0 {
-		for i := 0; i < v.differential.GetWheelsLen(); i++ {
-			wheel := v.differential.GetWheelAt(i)
-			if wheel.IsDrive() {
-				avgDriveOmega += wheel.GetAngularVelocity()
-			}
+		for i := range driveWheelCount {
+			wheel := v.differential.GetWheelDriveAt(i)
+			avgDriveOmega += wheel.GetAngularVelocity()
 		}
 		avgDriveOmega /= float64(driveWheelCount)
 	}
@@ -332,11 +332,9 @@ func (v *Vehicle) Update(dt float64) {
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
 	if v.maxSpeed > 0.0 && driveWheelCount > 0 && axleTorque > 0.0 {
 		var avgWheelSpeed float64
-		for i := range wheelsLen {
-			wheel := v.differential.GetWheelAt(i)
-			if wheel.IsDrive() {
-				avgWheelSpeed += wheel.GetAngularVelocity() * wheel.GetRadius()
-			}
+		for i := range driveWheelCount {
+			wheel := v.differential.GetWheelDriveAt(i)
+			avgWheelSpeed += wheel.GetAngularVelocity() * wheel.GetRadius()
 		}
 		avgWheelSpeed /= float64(driveWheelCount)
 		if avgWheelSpeed >= v.maxSpeed*0.95 {

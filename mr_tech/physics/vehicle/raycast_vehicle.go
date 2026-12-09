@@ -172,19 +172,18 @@ func (v *RaycastVehicle) Update(dt float64) {
 	vx, vy, vz := v.entity.GetVelocity()
 	wx, wy, wz := v.entity.GetAngularVelocity()
 
-	if v.throttleInput > 0 {
-		fmt.Printf("[CHASSIS] center=(%.2f,%.2f,%.2f) vel=(%.2f,%.2f,%.2f)\n", cx, cy, cz, vx, vy, vz)
-		fmt.Printf("a0=(%.3f,%.3f,%.3f) a1=(%.3f,%.3f,%.3f) a2=(%.3f,%.3f,%.3f)\n",
-			a0x, a0y, a0z,
-			a1x, a1y, a1z,
-			a2x, a2y, a2z)
-	}
+	//if v.throttleInput > 0 {
+	//	fmt.Printf("[CHASSIS] center=(%.2f,%.2f,%.2f) vel=(%.2f,%.2f,%.2f)\n", cx, cy, cz, vx, vy, vz)
+	//	fmt.Printf("a0=(%.3f,%.3f,%.3f) a1=(%.3f,%.3f,%.3f) a2=(%.3f,%.3f,%.3f)\n",
+	//		a0x, a0y, a0z,
+	//		a1x, a1y, a1z,
+	//		a2x, a2y, a2z)
+	//}
 
 	// Debug: log steering input
-	if v.throttleInput > 0 || v.steerInput != 0.0 {
-		fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
-
-	}
+	//if v.throttleInput > 0 || v.steerInput != 0.0 {
+	//	fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
+	//}
 
 	driveWheelCount := 0
 	for i := 0; i < v.wheelsLen; i++ {
@@ -192,6 +191,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 			driveWheelCount++
 		}
 	}
+
 	// Distribute driver inputs across wheels
 	steeringAngle := v.steerInput * v.maxSteerAngle
 	torquePerWheel := 0.0
@@ -234,7 +234,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]
-		fx, fy, fz, mx, my, mz, ok := w.ApplySuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+		fx, fy, fz, mx, my, mz, ok := w.ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 		if !ok {
 			continue
 		}
@@ -244,130 +244,15 @@ func (v *RaycastVehicle) Update(dt float64) {
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]
-		if !w.inContact || w.suspensionForce <= 0.0 {
+		totalFx, totalFy, totalFz, hitPoint0, hitPoint1, ok := w.ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z)
+		if !ok {
 			continue
 		}
-		// Wheel orientation considering steering angle around chassis Z (a2)
-		// Positive SteeringAngle = left turn. With X forward (a0), Y left (a1), Z up (a2):
-		// forward wheel direction rotates from a0 (forward) toward +a1 (left).
-		cosS := math.Cos(w.steeringAngle)
-		sinS := math.Sin(w.steeringAngle)
-		// Forward wheel direction: rotate chassis forward a0 around chassis up a2
-		wfX := a0x*cosS + a1x*sinS
-		wfY := a0y*cosS + a1y*sinS
-		wfZ := a0z*cosS + a1z*sinS
-		// Lateral left wheel direction (rotates with the wheel)
-		wlX := a1x*cosS - a0x*sinS
-		wlY := a1y*cosS - a0y*sinS
-		wlZ := a1z*cosS - a0z*sinS
-
-		// DEBUG: print wf when it should be forward
-		if v.throttleInput > 0 && i == 0 && w.steeringAngle == 0.0 {
-			fmt.Printf("[WHEEL %d] steer=0 wf=(%.3f,%.3f,%.3f) a1=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) a0=(%.3f,%.3f,%.3f)\n",
-				i, wfX, wfY, wfZ, a1x, a1y, a1z, wlX, wlY, wlZ, a0x, a0y, a0z)
-		}
-
-		// Velocity of tire contact point: V_contact = V_chassis + w x r
-		rx := w.hitPoint[0] - cx
-		ry := w.hitPoint[1] - cy
-		rz := w.hitPoint[2] - cz
-		vcx := vx + (wy*rz - wz*ry)
-		vcy := vy + (wz*rx - wx*rz)
-		vcz := vz + (wx*ry - wy*rx)
-
-		// Decompose contact velocity into longitudinal and lateral speeds
-		vLong := vcx*wfX + vcy*wfY + vcz*wfZ
-		vLat := vcx*wlX + vcy*wlY + vcz*wlZ
-
-		if v.throttleInput > 0 {
-			fmt.Printf("[WHEEL %d] vcx=%.2f vcy=%.2f vcz=%.2f vLong=%.2f vLat=%.2f\n", i, vcx, vcy, vcz, vLong, vLat)
-		}
-
-		// Normal load on tire
-		fn := w.suspensionForce
-		maxFrictionForce := fn * w.frictionSlip
-
-		if v.throttleInput > 0 {
-			fmt.Printf("[WHEEL %d] fn=%.2f maxFrictionForce=%.2f grip=%.2f\n", i, fn, maxFrictionForce, w.frictionSlip)
-		}
-
-		// Lateral force (Cornering stiffness + Pacejka-like grip saturation). Tires must resist lateral sliding even when the wheel is straight.
-		latForce := -vLat * w.corneringStiffness * 50.0
-		if latForce > maxFrictionForce {
-			latForce = maxFrictionForce
-		} else if latForce < -maxFrictionForce {
-			latForce = -maxFrictionForce
-		}
-
-		if v.throttleInput > 0 {
-			fmt.Printf("[WHEEL %d] steerInput=%.2f latForce=%.2f maxFrictionForce=%.2f\n", i, v.steerInput, latForce, maxFrictionForce)
-
-			if w.isFront {
-				fmt.Printf(
-					"[STEER-DEBUG] front steer=%.3f wf=(%.3f,%.3f,%.3f) vLat=%.3f latForce=%.3f\n",
-					w.steeringAngle,
-					wfX, wfY, wfZ,
-					vLat,
-					latForce,
-				)
-			}
-		}
-
-		// Skid factor proportional to relative side-slip
-		w.skidFactor = math.Min(1.0, math.Abs(vLat)/(math.Abs(vLong)+2.0))
-
-		// Longitudinal force (Engine traction vs Braking)
-		longForce := 0.0
-		if w.handbrake {
-			// Rear locked: maximum opposing friction up to sliding limit
-			longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(vLong)*1200.0), vLong)
-			w.skidFactor = 1.0
-		} else {
-			// Drive traction
-			if w.driveTorque != 0.0 && w.radius > 0.0 {
-				longForce += w.driveTorque / w.radius
-			}
-			// Brake friction
-			if w.brakeTorque > 0.0 && w.radius > 0.0 {
-				maxBrakeF := w.brakeTorque / w.radius
-				if math.Abs(vLong) > 0.05 {
-					longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(vLong)*1500.0), vLong)
-				}
-			}
-		}
-
-		// Friction circle clamping: F_long^2 + F_lat^2 <= (mu * Fn)^2
-		totalGripSq := longForce*longForce + latForce*latForce
-		maxGripSq := maxFrictionForce * maxFrictionForce
-		if totalGripSq > maxGripSq && totalGripSq > 1e-6 {
-			scale := math.Sqrt(maxGripSq / totalGripSq)
-			longForce *= scale
-			latForce *= scale
-			w.skidFactor = math.Max(w.skidFactor, 0.75)
-		}
-
-		// Combined force in world space: both traction and lateral grip act along
-		// the (steered) wheel axes, so steering rotates the drive force too.
-		totalFx := wfX*longForce + wlX*latForce
-		totalFy := wfY*longForce + wlY*latForce
-		totalFz := wfZ*longForce + wlZ*latForce
-
-		if v.throttleInput > 0 {
-			fmt.Printf("[WHEEL %d] longForce=%.2f latForce=%.2f totalFx=%.2f totalFy=%.2f totalFz=%.2f wf=(%.3f,%.3f,%.3f) wl=(%.3f,%.3f,%.3f) steer=%.2f Hardpoint=(%.2f,%.2f,%.2f)\n",
-				i, longForce, latForce, totalFx, totalFy, totalFz, wfX, wfY, wfZ, wlX, wlY, wlZ, w.steeringAngle, w.hardpointX, w.hardpointY, w.hardpointZ)
-		}
-
 		// Apply tire forces at COM height (cz) to preserve yaw steering torque (rx*Fy - ry*Fx)
 		// without inducing unrealistic wheelie pitch torque from high drive forces below COM.
-		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, w.hitPoint[0], w.hitPoint[1], cz, cx, cy, cz)
+		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, cz, cx, cy, cz)
 
-		// Update wheel rolling visual rotation angle
-		wheelSpeed := vLong / w.radius
-		if w.handbrake {
-			wheelSpeed = 0.0
-		}
-		w.angularVelocity = wheelSpeed
-		w.rotationAngle += wheelSpeed * dt
+		w.ComputeRollingVisualRotationAngle(dt)
 	}
 
 	// Debug: log chassis state before downforce

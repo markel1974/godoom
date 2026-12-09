@@ -1,12 +1,16 @@
 package vehicle
 
-// maxDropDist defines the maximum wheel drop distance.
+import (
+	"math"
+)
+
+// maxDropDist is the maximum distance a wheel may drop when not supported by suspension contact.
 const maxDropDist = 500.0
 
-// minCompression is the minimum suspension compression maintained for target hit distance calculations.
+// minCompression is the minimum suspension compression distance maintained for target hit distance calculations.
 const minCompression = 0.2
 
-// Wheel represents a raycast vehicle wheel with suspension, tire forces, and runtime contact state.
+// Wheel models a raycast vehicle wheel with suspension, tire forces, braking, steering, and drive behavior.
 type Wheel struct {
 	raycastFn RaycastFn
 	// Local hardpoint on chassis
@@ -46,9 +50,12 @@ type Wheel struct {
 	rotationAngle    float64    // Cumulative rolling angle for visual rendering (rad)
 	angularVelocity  float64    // Angular wheel spin speed (rad/s)
 	skidFactor       float64    // Lateral skid intensity [0..1] for tire smoke / skidmarks
+
+	vLong float64
+	vLat  float64
 }
 
-// NewWheel creates a wheel with the given mounting point, suspension, tire, and role settings.
+// NewWheel creates a wheel with the given raycast function, mount position, suspension, tire, and role settings.
 func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
 	w := &Wheel{
 		raycastFn:                raycastFn,
@@ -73,23 +80,24 @@ func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTr
 	return w
 }
 
-// GetHardpoint returns the wheel hardpoint coordinates as X, Y, and Z offsets.
+// GetHardpoint returns the wheel hardpoint coordinates in local chassis space.
 func (w *Wheel) GetHardpoint() (float64, float64, float64) {
 	return w.hardpointX, w.hardpointY, w.hardpointZ
 }
 
-// GetTargetHitDist returns the ray hit distance that leaves the wheel at the minimum suspension compression.
+// GetTargetHitDist returns the ray hit distance that leaves the suspension at minimum compression.
 func (w *Wheel) GetTargetHitDist() float64 {
 	// We want compression >= minCompression: restLen - (hitDist - wheelRadius) >= minCompression.
 	targetHitDist := w.suspensionRestLength + w.radius - minCompression
 	return targetHitDist
 }
 
-// GetMaxDropDist returns the maximum downward distance used when checking wheel drop.
+// GetMaxDropDist returns the maximum downward raycast distance used when placing the wheel.
 func (w *Wheel) GetMaxDropDist() float64 {
 	return maxDropDist
 }
 
+// GetMaxRayDist returns the maximum wheel raycast distance including rest length, radius, and suspension travel.
 func (w *Wheel) GetMaxRayDist() float64 {
 	return w.suspensionRestLength + w.radius + w.suspensionMaxTravel
 }
@@ -104,17 +112,17 @@ func (w *Wheel) IsSteerable() bool {
 	return w.isSteerable
 }
 
-// IsFront reports whether the wheel is positioned on the front axle.
+// IsFront reports whether the wheel is on the front axle.
 func (w *Wheel) IsFront() bool {
 	return w.isFront
 }
 
-// GetSteeringAngle returns the wheel steering angle.
+// GetSteeringAngle returns the wheel's current steering angle.
 func (w *Wheel) GetSteeringAngle() float64 {
 	return w.steeringAngle
 }
 
-// GetBrakeBias returns the braking force bias for the wheel, using 0.60 for front wheels and 0.40 for rear wheels.
+// GetBrakeBias returns the braking torque fraction for this wheel based on whether it is front or rear.
 func (w *Wheel) GetBrakeBias() float64 {
 	//TODO FROM CONFIG
 	brakeBias := 0.60
@@ -124,13 +132,14 @@ func (w *Wheel) GetBrakeBias() float64 {
 	return brakeBias
 }
 
+// SetBrake applies brake input scaled by maximum torque and brake bias, and engages the handbrake on rear wheels.
 func (w *Wheel) SetBrake(brakeInput, maxBrakeTorque float64, handbrakeInput bool) {
 	brakeBias := w.GetBrakeBias()
 	w.brakeTorque = brakeInput * maxBrakeTorque * brakeBias
 	w.handbrake = handbrakeInput && !w.isFront
 }
 
-// SetSteeringAngle sets the wheel steering angle, or clears it to zero when the wheel is not steerable.
+// SetSteeringAngle sets the wheel steering angle, or resets it to zero when the wheel is not steerable.
 func (w *Wheel) SetSteeringAngle(angle float64) {
 	if w.isSteerable {
 		w.steeringAngle = angle
@@ -139,6 +148,7 @@ func (w *Wheel) SetSteeringAngle(angle float64) {
 	}
 }
 
+// SetDriveTorque sets the wheel's drive torque when it is a drive wheel, or clears it otherwise.
 func (w *Wheel) SetDriveTorque(torquePerWheel float64) {
 	if w.isDrive {
 		w.driveTorque = torquePerWheel
@@ -147,6 +157,7 @@ func (w *Wheel) SetDriveTorque(torquePerWheel float64) {
 	}
 }
 
+// ComputeSpringCompression updates contact state, suspension length, and spring force using a chassis-space raycast.
 func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
 	hpx, hpy, hpz := w.GetHardpoint()
 	// Mount point in world space
@@ -215,7 +226,8 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 	}
 }
 
-func (w *Wheel) ApplySuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) (float64, float64, float64, float64, float64, float64, bool) {
+// ComputeSuspensionForce returns the suspension force vector and chassis-space application point if the wheel is loaded.
+func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) (float64, float64, float64, float64, float64, float64, bool) {
 	if !w.inContact || w.suspensionForce <= 0.0 {
 		return 0, 0, 0, 0, 0, 0, false
 	}
@@ -227,4 +239,94 @@ func (w *Wheel) ApplySuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a
 	my := cy + w.hardpointX*a0y + w.hardpointY*a1y + w.hardpointZ*a2y
 	mz := cz + w.hardpointX*a0z + w.hardpointY*a1z + w.hardpointZ*a2z
 	return fx, fy, fz, mx, my, mz, true
+}
+
+// ComputeTireFriction computes tire grip forces at the contact patch from chassis motion and wheel orientation.
+// It returns the world-space force, application point coordinates, and whether a valid contact force was produced.
+func (w *Wheel) ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z float64) (float64, float64, float64, float64, float64, bool) {
+	if !w.inContact || w.suspensionForce <= 0.0 {
+		return 0, 0, 0, 0, 0, false
+	}
+	// Wheel orientation considering steering angle around chassis Z (a2)
+	// Positive SteeringAngle = left turn. With X forward (a0), Y left (a1), Z up (a2):
+	// forward wheel direction rotates from a0 (forward) toward +a1 (left).
+	cosS := math.Cos(w.steeringAngle)
+	sinS := math.Sin(w.steeringAngle)
+	// Forward wheel direction: rotate chassis forward a0 around chassis up a2
+	wfX := a0x*cosS + a1x*sinS
+	wfY := a0y*cosS + a1y*sinS
+	wfZ := a0z*cosS + a1z*sinS
+	// Lateral left wheel direction (rotates with the wheel)
+	wlX := a1x*cosS - a0x*sinS
+	wlY := a1y*cosS - a0y*sinS
+	wlZ := a1z*cosS - a0z*sinS
+	// Velocity of tire contact point: V_contact = V_chassis + w x r
+	rx := w.hitPoint[0] - cx
+	ry := w.hitPoint[1] - cy
+	rz := w.hitPoint[2] - cz
+	vcx := vx + (wy*rz - wz*ry)
+	vcy := vy + (wz*rx - wx*rz)
+	vcz := vz + (wx*ry - wy*rx)
+	// Decompose contact velocity into longitudinal and lateral speeds
+	w.vLong = vcx*wfX + vcy*wfY + vcz*wfZ
+	w.vLat = vcx*wlX + vcy*wlY + vcz*wlZ
+	// Normal load on tire
+	fn := w.suspensionForce
+	maxFrictionForce := fn * w.frictionSlip
+	// Lateral force (Cornering stiffness + Pacejka-like grip saturation). Tires must resist lateral sliding even when the wheel is straight.
+	latForce := -w.vLat * w.corneringStiffness * 50.0
+	if latForce > maxFrictionForce {
+		latForce = maxFrictionForce
+	} else if latForce < -maxFrictionForce {
+		latForce = -maxFrictionForce
+	}
+	// Skid factor proportional to relative side-slip
+	w.skidFactor = math.Min(1.0, math.Abs(w.vLat)/(math.Abs(w.vLong)+2.0))
+	// Longitudinal force (Engine traction vs Braking)
+	longForce := 0.0
+	if w.handbrake {
+		// Rear locked: maximum opposing friction up to sliding limit
+		longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
+		w.skidFactor = 1.0
+	} else {
+		// Drive traction
+		if w.driveTorque != 0.0 && w.radius > 0.0 {
+			longForce += w.driveTorque / w.radius
+		}
+		// Brake friction
+		if w.brakeTorque > 0.0 && w.radius > 0.0 {
+			maxBrakeF := w.brakeTorque / w.radius
+			if math.Abs(w.vLong) > 0.05 {
+				longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(w.vLong)*1500.0), w.vLong)
+			}
+		}
+	}
+	// Friction circle clamping: F_long^2 + F_lat^2 <= (mu * Fn)^2
+	totalGripSq := longForce*longForce + latForce*latForce
+	maxGripSq := maxFrictionForce * maxFrictionForce
+	if totalGripSq > maxGripSq && totalGripSq > 1e-6 {
+		scale := math.Sqrt(maxGripSq / totalGripSq)
+		longForce *= scale
+		latForce *= scale
+		w.skidFactor = math.Max(w.skidFactor, 0.75)
+	}
+	// Combined force in world space: both traction and lateral grip act along
+	// the (steered) wheel axes, so steering rotates the drive force too.
+	totalFx := wfX*longForce + wlX*latForce
+	totalFy := wfY*longForce + wlY*latForce
+	totalFz := wfZ*longForce + wlZ*latForce
+
+	return totalFx, totalFy, totalFz, w.hitPoint[0], w.hitPoint[1], true
+}
+
+// ComputeRollingVisualRotationAngle updates the wheel's visual rolling angle and angular velocity from longitudinal speed.
+// It stops visual rolling while the handbrake is engaged and advances the angle by dt.
+func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
+	// Update wheel rolling visual rotation angle
+	wheelSpeed := w.vLong / w.radius
+	if w.handbrake {
+		wheelSpeed = 0.0
+	}
+	w.angularVelocity = wheelSpeed
+	w.rotationAngle += wheelSpeed * dt
 }

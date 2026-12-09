@@ -280,22 +280,10 @@ func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float6
 	if !v.IsOccupied() {
 		return
 	}
+
+	//TODO FROM ENGINE!!!
 	const defaultDt = 1.0 / 60.0
-
-	// Debug: log position before Update
-	//chassisBefore := v.raycastVehicle.GetChassis()
-	//x0, y0, z0 := chassisBefore.BoundingBox.GetCenter()
-
 	v.raycastVehicle.Update(defaultDt)
-
-	// Debug: log position after Update
-	//chassisAfter := v.raycastVehicle.GetChassis()
-	//x1, y1, z1 := chassisAfter.BoundingBox.GetCenter()
-	//fmt.Printf("[SPAWN] posBefore=(%.2f,%.2f,%.2f) posAfter=(%.2f,%.2f,%.2f)\n", x0, y0, z0, x1, y1, z1)
-	// Debug: log chassis velocity after Update to see if forces are being applied
-	chassis := v.raycastVehicle.GetChassis()
-	vx, vy, vz := chassis.Cinematic.GetVelocity()
-	fmt.Printf("[VEHICLE] StageThinking: vel=(%.3f, %.3f, %.3f)\n", vx, vy, vz)
 }
 
 // StagePrepare prepares the Vehicle for simulation.

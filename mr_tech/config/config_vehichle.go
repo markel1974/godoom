@@ -37,7 +37,7 @@ func NewWheelSpec() *WheelSpec {
 		Stiffness:   32000, // Spring stiffness
 		DampComp:    2800,  // Bump damping
 		DampReb:     4200,  // Rebound damping
-		Grip:        20.0,  // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
+		Grip:        100.0, // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
 		CornerStiff: 200.0, // Cornering stiffness (reduced for medikit scale)
 		IsFront:     false,
 		IsLeft:      false,

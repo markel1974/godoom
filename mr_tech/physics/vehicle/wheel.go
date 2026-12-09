@@ -289,9 +289,15 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	wlY := a1y*cosS - a0y*sinS
 	wlZ := a1z*cosS - a0z*sinS
 
-	// Project wheel forward and lateral axes onto the contact normal tangent plane
+	// Orthonormal ground-contact basis from contact normal n:
+	// project steered wheel forward onto terrain tangent plane, then wl = n x wf (left).
 	nx, ny, nz := w.hitNormal[0], w.hitNormal[1], w.hitNormal[2]
-	if nx*nx+ny*ny+nz*nz > 1e-6 {
+	if nLenSq := nx*nx + ny*ny + nz*nz; nLenSq > 1e-6 {
+		invN := 1.0 / math.Sqrt(nLenSq)
+		nx *= invN
+		ny *= invN
+		nz *= invN
+
 		dotFn := wfX*nx + wfY*ny + wfZ*nz
 		wfX -= nx * dotFn
 		wfY -= ny * dotFn
@@ -303,16 +309,10 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 			wfZ *= invF
 		}
 
-		dotLn := wlX*nx + wlY*ny + wlZ*nz
-		wlX -= nx * dotLn
-		wlY -= ny * dotLn
-		wlZ -= nz * dotLn
-		if lenL := math.Sqrt(wlX*wlX + wlY*wlY + wlZ*wlZ); lenL > 1e-6 {
-			invL := 1.0 / lenL
-			wlX *= invL
-			wlY *= invL
-			wlZ *= invL
-		}
+		// Right-handed cross product n x wf gives lateral left unit vector on the slope.
+		wlX = ny*wfZ - nz*wfY
+		wlY = nz*wfX - nx*wfZ
+		wlZ = nx*wfY - ny*wfX
 	}
 
 	// Velocity of tire contact point: V_contact = V_chassis + w x r
@@ -349,24 +349,22 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		w.longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
 		w.longSlip = -math.Copysign(1.0, w.vLong)
 		w.skidFactor = 1.0
-	} else if w.driveTorque == 0.0 && w.brakeTorque == 0.0 {
-		// Free-rolling wheel: track ground speed smoothly without stiff standstill oscillation
-		if w.radius > 0.0 {
-			targetOmega := w.vLong / w.radius
-			blend := math.Min(1.0, 20.0*dt)
-			w.angularVelocity += (targetOmega - w.angularVelocity) * blend
-		}
-		if math.Abs(w.vLong) > 0.05 {
-			w.longForce = -math.Copysign(math.Min(maxFrictionForce*0.04, math.Abs(w.vLong)*18.0), w.vLong)
-		}
-		w.skidFactor = math.Min(1.0, math.Abs(w.vLat)/(math.Abs(w.vLong)+2.0))
 	} else {
+		// Unified rotational wheel dynamics: I_w * d(omega)/dt = T_drive - T_brake - (F_long + F_roll) * R
 		const subSteps = 4
 		subDt := dt / float64(subSteps)
 		denom := math.Max(math.Abs(w.vLong), 2.5)
 		rollingF := 0.0
 		if w.driveTorque == 0.0 && math.Abs(w.vLong) > 0.05 {
 			rollingF = -math.Copysign(math.Min(maxFrictionForce*0.04, math.Abs(w.vLong)*18.0), w.vLong)
+		}
+		// Smooth standstill damping when coasting near zero speed to avoid static micro-oscillations
+		standstillScale := 1.0
+		if w.driveTorque == 0.0 && w.brakeTorque == 0.0 {
+			effSpeed := math.Max(math.Abs(w.vLong), math.Abs(w.angularVelocity*w.radius))
+			if effSpeed < 0.35 {
+				standstillScale = effSpeed / 0.35
+			}
 		}
 
 		var avgLongF, lastKappa float64
@@ -378,9 +376,8 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 			} else if kappa < -3.0 {
 				kappa = -3.0
 			}
-			lastKappa = kappa
 
-			fLong := math.Copysign(maxFrictionForce*tireGripCurve(math.Abs(kappa)/0.12), kappa)
+			fLong := math.Copysign(maxFrictionForce*tireGripCurve(math.Abs(kappa)/0.12), kappa) * standstillScale
 
 			if subDt > 0.0 && w.inertia > 0.0 {
 				netTorque := w.driveTorque - (fLong+rollingF)*w.radius
@@ -397,7 +394,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				// Semi-implicit rotational damping term prevents stiff-tire oscillation at high mu*Fn.
 				dTorqueDOmega := 0.0
 				if math.Abs(kappa) < 0.15 {
-					dTorqueDOmega = (2.0 * maxFrictionForce * w.radius * w.radius) / (0.12 * denom)
+					dTorqueDOmega = (2.0 * maxFrictionForce * standstillScale * w.radius * w.radius) / (0.12 * denom)
 				}
 				effInertia := w.inertia + dTorqueDOmega*subDt
 				prevAngVel := w.angularVelocity
@@ -414,7 +411,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				} else if kappa < -3.0 {
 					kappa = -3.0
 				}
-				fLong = math.Copysign(maxFrictionForce*tireGripCurve(math.Abs(kappa)/0.12), kappa)
+				fLong = math.Copysign(maxFrictionForce*tireGripCurve(math.Abs(kappa)/0.12), kappa) * standstillScale
 			}
 
 			lastKappa = kappa
@@ -452,6 +449,17 @@ func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 		w.angularVelocity = 0.0
 	}
 	w.rotationAngle += w.angularVelocity * dt
+}
+
+func (w *Wheel) NormalLoad() float64 {
+	if !w.inContact {
+		return 0.0
+	}
+	f := w.suspension.GetForce()
+	if f < 0.0 {
+		return 0.0
+	}
+	return f
 }
 
 /*

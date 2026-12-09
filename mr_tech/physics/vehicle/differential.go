@@ -119,8 +119,8 @@ func distributeAxleTorque(axleTorque, lock float64, isFront bool, count int, whe
 		}
 	}
 
-	load0 := wheelNormalLoad(w0)
-	load1 := wheelNormalLoad(w1)
+	load0 := w0.NormalLoad()
+	load1 := w1.NormalLoad()
 	totalLoad := load0 + load1
 	if totalLoad <= 1e-6 {
 		half := 0.5 * axleTorque
@@ -149,17 +149,6 @@ func distributeAxleTorque(axleTorque, lock float64, isFront bool, count int, whe
 
 	w0.SetDriveTorque(t0)
 	w1.SetDriveTorque(t1)
-}
-
-func wheelNormalLoad(w *Wheel) float64 {
-	if !w.inContact {
-		return 0.0
-	}
-	f := w.suspension.GetForce()
-	if f < 0.0 {
-		return 0.0
-	}
-	return f
 }
 
 func clamp01(v float64) float64 {

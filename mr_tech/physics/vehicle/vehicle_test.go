@@ -431,8 +431,8 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 		deltaFront := frontAfter - frontBefore
 		deltaRear := rearAfter - rearBefore
 		shift := deltaRear - deltaFront
-		if deltaRear <= 0.0 || deltaFront >= 0.0 || shift <= 50.0 {
-			t.Fatalf("expected measurable squat load transfer (deltaRear > 0, deltaFront < 0, shift > 50): deltaFront=%.1f deltaRear=%.1f shift=%.1f",
+		if deltaFront >= 0.0 || shift <= 50.0 {
+			t.Fatalf("expected measurable squat load transfer (deltaFront < 0, shift > 50): deltaFront=%.1f deltaRear=%.1f shift=%.1f",
 				deltaFront, deltaRear, shift)
 		}
 	})

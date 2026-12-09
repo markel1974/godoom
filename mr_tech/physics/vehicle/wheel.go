@@ -197,6 +197,26 @@ func (w *Wheel) GetBrakeBias() float64 {
 	return brakeBias
 }
 
+// stabilizeLateralForce applies a solver-level Nyquist cap at low longitudinal speed
+// to prevent single-frame vLat sign-reversal independently of the Pacejka tire curve.
+func stabilizeLateralForce(dt, vLong, vLat, targetLatForce float64) float64 {
+	if dt <= 0.0 {
+		return targetLatForce
+	}
+	maxNyquistLat := 12000.0 * math.Abs(vLat)
+	if math.Abs(vLong) < 4.0 {
+		blend := 0.0
+		if math.Abs(vLong) > 1.5 {
+			blend = (math.Abs(vLong) - 1.5) / 2.5
+		}
+		maxNyquistLat = (4500.0 + blend*7500.0) * math.Abs(vLat)
+	}
+	if math.Abs(targetLatForce) > maxNyquistLat {
+		return math.Copysign(maxNyquistLat, targetLatForce)
+	}
+	return targetLatForce
+}
+
 // SetBrake applies brake input scaled by maximum torque and wheel brake bias.
 // It enables the handbrake only when requested on non-front wheels.
 func (w *Wheel) SetBrake(brakeInput, maxBrakeTorque float64, handbrakeInput bool) {
@@ -499,20 +519,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		bLat = cAlpha / (w.cLat * latCapacity)
 	}
 	targetLatForce := -latCapacity * pacejkaMagicFormula(w.slipAngle, bLat, w.cLat, w.eLat)
-	// Universal Nyquist stability bound: prevent single-frame vLat sign-reversal at any speed or gravity.
-	if dt > 0.0 {
-		maxNyquistLat := 12000.0 * math.Abs(w.vLat)
-		if math.Abs(w.vLong) < 4.0 {
-			blend := 0.0
-			if math.Abs(w.vLong) > 1.5 {
-				blend = (math.Abs(w.vLong) - 1.5) / 2.5
-			}
-			maxNyquistLat = (4500.0 + blend*7500.0) * math.Abs(w.vLat)
-		}
-		if math.Abs(targetLatForce) > maxNyquistLat {
-			targetLatForce = math.Copysign(maxNyquistLat, targetLatForce)
-		}
-	}
+	targetLatForce = stabilizeLateralForce(dt, w.vLong, w.vLat, targetLatForce)
 	relaxAlpha := 1.0
 	if dt > 0.0 && w.relaxationLength > 1e-4 {
 		rollDist := math.Max(math.Abs(w.vLong), 1.0) * dt

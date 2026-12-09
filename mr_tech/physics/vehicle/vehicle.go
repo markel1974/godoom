@@ -93,6 +93,17 @@ func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
 	v.differential.SetLock(frontLock, rearLock)
 }
 
+// SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
+func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
+	n := v.differential.GetWheelsLen()
+	for i := 0; i < n; i++ {
+		w := v.differential.GetWheelAt(i)
+		if w.isFront == isFront {
+			w.suspension.SetGeometry(motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
+		}
+	}
+}
+
 // Setup derives wheel placement offsets from the chassis size and configured distance scales.
 func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistScale, wheelDownDist float64) {
 	width, height, _ := v.entity.GetSize()

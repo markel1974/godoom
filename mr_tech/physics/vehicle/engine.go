@@ -138,15 +138,27 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 		return 0.0
 	}
 
-	// Transmitted crankshaft torque is 0 when off-throttle; coasting deceleration is handled smoothly by rolling resistance.
+	// Energy-consistent coupling: torque delivered to gearbox equals the clutch reaction torque
+	// computed on the crankshaft (T_clutch_gearbox = -T_clutch_engine), including overrun engine braking.
 	if throttleInput == 0.0 {
-		return 0.0
+		// Disengage overrun braking near standstill so coasting never reverses the vehicle;
+		// cap overrun braking by engine internal drag (never exceeds ~1% of peak torque).
+		if math.Abs(wheelOmega) <= 8.0 || clutchLoadTorque >= 0.0 {
+			return 0.0
+		}
+		ramp := math.Min(1.0, (math.Abs(wheelOmega)-8.0)/20.0)
+		overrun := math.Min(-clutchLoadTorque, math.Min(dragMag, peakCrankTorque*0.002))
+		sign := 1.0
+		if wheelOmega < 0.0 {
+			sign = -1.0
+		}
+		return -sign * overrun * ramp
 	}
 	sign := 1.0
 	if throttleInput < 0.0 {
 		sign = -1.0
 	}
-	return sign * combMag * e.clutch
+	return sign * clutchLoadTorque
 }
 
 // Update updates normalized RPM and clutch engagement from the drivetrain speed ratio in the current gear.

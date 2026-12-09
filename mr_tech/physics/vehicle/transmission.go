@@ -73,11 +73,11 @@ func (t *Transmission) SetGear(gear int) {
 }
 
 // autoMode selects the appropriate gear, integrates engine crankshaft dynamics, and returns the crankshaft torque and active ratio.
-func (t *Transmission) autoMode(dt, driveInput, maxWheelTorque, forwardSpeed, wheelOmega, refMaxSpeed float64) (float64, float64) {
+func (t *Transmission) autoMode(dt, driveInput, peakAxleTorque, forwardSpeed, wheelOmega, refMaxSpeed float64) (float64, float64) {
 	absFwd := math.Abs(forwardSpeed)
 	speedNorm := math.Min(1.0, absFwd/refMaxSpeed)
 	baseRatio := t.gearRatios[0] * t.finalDrive
-	peakCrankTorque := maxWheelTorque / math.Max(baseRatio, 1.0)
+	peakCrankTorque := peakAxleTorque / math.Max(baseRatio, 1.0)
 
 	if driveInput < 0.0 || forwardSpeed < -reverseEngageSpeed {
 		t.currentGear = -1
@@ -112,9 +112,9 @@ func (t *Transmission) autoMode(dt, driveInput, maxWheelTorque, forwardSpeed, wh
 
 // manualMode applies the manually selected gear (-1=reverse, 0=neutral, 1..N=forward),
 // integrates engine crankshaft dynamics, and returns crankshaft torque and active ratio.
-func (t *Transmission) manualMode(dt, driveInput, maxWheelTorque, forwardSpeed, wheelOmega, maxSpeed, refMaxSpeed float64) (float64, float64) {
+func (t *Transmission) manualMode(dt, driveInput, peakAxleTorque, forwardSpeed, wheelOmega, maxSpeed, refMaxSpeed float64) (float64, float64) {
 	baseRatio := t.gearRatios[0] * t.finalDrive
-	peakCrankTorque := maxWheelTorque / math.Max(baseRatio, 1.0)
+	peakCrankTorque := peakAxleTorque / math.Max(baseRatio, 1.0)
 
 	if t.currentGear == 0 {
 		t.engine.Step(dt, 0.0, driveInput, peakCrankTorque, wheelOmega, 0.0, true)
@@ -160,8 +160,8 @@ func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float
 }
 
 // ComputeAxleTorque integrates engine/drivetrain dynamics by dt and returns the physical axle torque (N*m)
-// produced by crankshaft torque * active gear ratio * final drive.
-func (t *Transmission) ComputeAxleTorque(dt, driveInput, maxWheelTorque, forwardSpeed, wheelOmega, maxSpeed float64) float64 {
+// produced by clutch-transmitted crankshaft torque * active gear ratio * final drive.
+func (t *Transmission) ComputeAxleTorque(dt, driveInput, peakAxleTorque, forwardSpeed, wheelOmega, maxSpeed float64) float64 {
 	refMaxSpeed := maxSpeed
 	if refMaxSpeed <= 0.0 {
 		refMaxSpeed = 500.0
@@ -189,9 +189,9 @@ func (t *Transmission) ComputeAxleTorque(dt, driveInput, maxWheelTorque, forward
 
 	var crankTorque, totalRatio float64
 	if t.auto {
-		crankTorque, totalRatio = t.autoMode(dt, limitedInput, maxWheelTorque, forwardSpeed, wheelOmega, refMaxSpeed)
+		crankTorque, totalRatio = t.autoMode(dt, limitedInput, peakAxleTorque, forwardSpeed, wheelOmega, refMaxSpeed)
 	} else {
-		crankTorque, totalRatio = t.manualMode(dt, limitedInput, maxWheelTorque, forwardSpeed, wheelOmega, maxSpeed, refMaxSpeed)
+		crankTorque, totalRatio = t.manualMode(dt, limitedInput, peakAxleTorque, forwardSpeed, wheelOmega, maxSpeed, refMaxSpeed)
 	}
 	return crankTorque * totalRatio
 }

@@ -26,12 +26,11 @@ type Vehicle struct {
 	raycastFn RaycastFn
 
 	// Drivetrain configuration
-	maxEngineTorque      float64 // Peak engine torque in N*m
-	maxBrakeTorque       float64 // Peak service brake torque in N*m
-	maxSpeed             float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
-	maxSteerAngle        float64 // Maximum steering lock (radians)
-	antiRollBarStiffness float64 // Anti-roll bar coupling stiffness (N/m)
-	downforceCoeff       float64 // Aerodynamic downforce coefficient
+	maxEngineTorque float64 // Peak engine torque in N*m
+	maxBrakeTorque  float64 // Peak service brake torque in N*m
+	maxSpeed        float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
+	maxSteerAngle   float64 // Maximum steering lock (radians)
+	downforceCoeff  float64 // Aerodynamic downforce coefficient
 
 	// Driver controls & simulated drivetrain telemetry
 	throttleInput  float64 // [-1..1]
@@ -40,14 +39,14 @@ type Vehicle struct {
 	currentSteer   float64 // [-1..+1] smoothed steer state
 	handbrakeInput bool
 
-	halfWidth float64
-	frontDist float64
-	rearDist  float64
-	downDist  float64
-
-	transmission *Transmission
-	engine       *Engine
-	differential *Differential
+	halfWidth            float64
+	frontDist            float64
+	rearDist             float64
+	downDist             float64
+	antiRollBarStiffness float64 // Anti-roll bar coupling stiffness (N/m)
+	transmission         *Transmission
+	engine               *Engine
+	differential         *Differential
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -73,11 +72,10 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		maxSteerAngle:        maxSteerAngle,
 		antiRollBarStiffness: antiRollBarStiffness,
 		downforceCoeff:       downforceCoeff,
-
-		qChassisScratch: aabb.NewQuaternionIdentity(),
-		transmission:    NewTransmission(engine, _gearTopFractions, _gearTorqueMults),
-		engine:          engine,
-		differential:    NewDifferential(0.35, 0.25, 0.65),
+		qChassisScratch:      aabb.NewQuaternionIdentity(),
+		transmission:         NewTransmission(engine, _gearTopFractions, _gearTorqueMults),
+		engine:               engine,
+		differential:         NewDifferential(0.35, 0.25, 0.65, antiRollBarStiffness),
 	}
 	return rv
 }
@@ -322,22 +320,22 @@ func (v *Vehicle) Update(dt float64) {
 	wheelbase := v.frontDist + v.rearDist
 	wheelsLen := v.differential.GetWheelsLen()
 
-	for i := 0; i < wheelsLen; i++ {
+	for i := range wheelsLen {
 		wheel := v.differential.GetWheelAt(i)
 		wheel.SetSteeringAngle(computeAckermannAngle(steeringAngle, wheelbase, v.halfWidth, wheel.hardpointY))
 		wheel.SetBrake(brakeInput, v.maxBrakeTorque, v.handbrakeInput)
 	}
 
 	// Perform suspension raycasts and compute spring compression
-	for i := 0; i < wheelsLen; i++ {
+	for i := range wheelsLen {
 		wheel := v.differential.GetWheelAt(i)
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 
 	// Apply Anti-Roll Bar coupling explicitly by axle (left vs right)
 	if v.antiRollBarStiffness > 0.0 && wheelsLen >= 2 {
-		v.applyAntiRollAxle(true)  // Front axle
-		v.applyAntiRollAxle(false) // Rear axle
+		v.differential.ApplyAntiRollAxle(v.antiRollBarStiffness, true)  // Front axle
+		v.differential.ApplyAntiRollAxle(v.antiRollBarStiffness, false) // Rear axle
 	}
 
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
@@ -355,7 +353,7 @@ func (v *Vehicle) Update(dt float64) {
 	v.differential.Distribute(axleTorque)
 
 	// Apply suspension normal forces to chassis
-	for i := 0; i < wheelsLen; i++ {
+	for i := range wheelsLen {
 		wheel := v.differential.GetWheelAt(i)
 		fx, fy, fz, mx, my, mz, ok := wheel.ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 		if !ok {
@@ -365,7 +363,7 @@ func (v *Vehicle) Update(dt float64) {
 	}
 
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
-	for i := 0; i < wheelsLen; i++ {
+	for i := range wheelsLen {
 		wheel := v.differential.GetWheelAt(i)
 		totalFx, totalFy, totalFz, hitPoint0, hitPoint1, ok := wheel.ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z)
 		if !ok {
@@ -403,50 +401,4 @@ func computeAckermannAngle(baseAngle, wheelbase, halfWidth, hardpointY float64) 
 		wheelAngle = math.Atan2(wheelbase, turnRadius+halfWidth)
 	}
 	return math.Copysign(wheelAngle, baseAngle)
-}
-
-// applyAntiRollAxle finds the left/right wheel pair on the given axle and applies anti-roll coupling.
-func (v *Vehicle) applyAntiRollAxle(isFront bool) {
-	var wL, wR *Wheel
-	wheelsLen := v.differential.GetWheelsLen()
-	for i := range wheelsLen {
-		wheel := v.differential.GetWheelAt(i)
-		if wheel.IsFront() != isFront {
-			continue
-		}
-		hardpointY := wheel.GetHardPointY()
-		if hardpointY > 0.0 {
-			wL = wheel
-		} else if hardpointY < 0.0 {
-			wR = wheel
-		}
-		if wL != nil && wR != nil {
-			v.applyAntiRollPair(wL, wR)
-			return
-		}
-	}
-}
-
-// applyAntiRollPair transfers suspension force between paired wheels to resist chassis roll.
-func (v *Vehicle) applyAntiRollPair(wL, wR *Wheel) {
-	if !wL.inContact && !wR.inContact {
-		return
-	}
-	travelL := 1.0
-	if wL.inContact {
-		travelL = wL.suspension.GetTravelRatio()
-	}
-	travelR := 1.0
-	if wR.inContact {
-		travelR = wR.suspension.GetTravelRatio()
-	}
-
-	diff := travelL - travelR
-	antiRollForce := diff * v.antiRollBarStiffness
-	if wL.inContact {
-		wL.suspension.AddForce(-antiRollForce)
-	}
-	if wR.inContact {
-		wR.suspension.AddForce(antiRollForce)
-	}
 }

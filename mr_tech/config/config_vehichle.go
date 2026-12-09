@@ -38,7 +38,7 @@ func NewWheelSpec() *WheelSpec {
 		DampComp:    2800,  // Bump damping
 		DampReb:     4200,  // Rebound damping
 		Grip:        100.0, // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
-		CornerStiff: 200.0, // Cornering stiffness (reduced for medikit scale)
+		CornerStiff: 500.0, // Cornering stiffness (reduced for medikit scale)
 		IsFront:     false,
 		IsLeft:      false,
 		IsSteerable: false,
@@ -66,9 +66,9 @@ type VehicleSpec struct {
 func NewVehicleDefault() *VehicleSpec {
 	v := &VehicleSpec{
 		FrictionSlip:         2.0,
-		MaxEngineTorque:      25000.0,
+		MaxEngineTorque:      80000.0,
 		MaxBrakeTorque:       350000.0,
-		MaxSpeed:             500.0,
+		MaxSpeed:             1500.0,
 		MaxSteerAngle:        math.Pi * 0.18,
 		AntiRollBarStiffness: 8000.0,
 		DownforceCoeff:       0.25,

@@ -41,6 +41,7 @@ type Vehicle struct {
 	brakeInput     float64 // [0..1]
 	steerInput     float64 // [-1..+1] target steer
 	currentSteer   float64 // [-1..+1] smoothed steer state
+	currentDrive   float64 // [-1..+1] smoothed drive input to prevent 1-frame torque spikes
 	handbrakeInput bool
 
 	halfWidth    float64
@@ -51,6 +52,9 @@ type Vehicle struct {
 	engine       *Engine
 	differential *Differential
 	antiRollBar  *AntiRollBar
+
+	absEnabled bool
+	ebdEnabled bool
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -85,6 +89,8 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		engine:          engine,
 		differential:    differential,
 		antiRollBar:     antiRollBar,
+		absEnabled:      false,
+		ebdEnabled:      false,
 	}
 	return rv
 }
@@ -111,6 +117,8 @@ func (v *Vehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dam
 		latY = -v.halfWidth
 	}
 	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
+	wheel.brake.SetABSEnabled(v.absEnabled)
+	wheel.brake.SetEBDEnabled(v.ebdEnabled)
 	v.differential.AddWheel(wheel)
 	return wheel
 }
@@ -164,6 +172,34 @@ func (v *Vehicle) Finalize() {
 // GetDifferential returns the vehicle's differential controller.
 func (v *Vehicle) GetDifferential() *Differential {
 	return v.differential
+}
+
+// SetABSEnabled enables or disables ABS slip modulation across all wheels.
+func (v *Vehicle) SetABSEnabled(enabled bool) {
+	v.absEnabled = enabled
+	n := v.differential.GetWheelsLen()
+	for i := range n {
+		v.differential.GetWheelAt(i).brake.SetABSEnabled(enabled)
+	}
+}
+
+// IsABSEnabled reports whether ABS is enabled on the vehicle.
+func (v *Vehicle) IsABSEnabled() bool {
+	return v.absEnabled
+}
+
+// SetEBDEnabled enables or disables EBD load-proportional brake distribution across all wheels.
+func (v *Vehicle) SetEBDEnabled(enabled bool) {
+	v.ebdEnabled = enabled
+	n := v.differential.GetWheelsLen()
+	for i := range n {
+		v.differential.GetWheelAt(i).brake.SetEBDEnabled(enabled)
+	}
+}
+
+// IsEBDEnabled reports whether EBD is enabled on the vehicle.
+func (v *Vehicle) IsEBDEnabled() bool {
+	return v.ebdEnabled
 }
 
 // SetDifferential configures AWD front torque bias and front/rear axle lock ratios [0..1].
@@ -309,9 +345,31 @@ func (v *Vehicle) Update(dt float64) {
 			driveInput = -brakeInput * reverseTorqueRatio
 			brakeInput = 0.0
 		}
-	} else if driveInput > 0.0 && forwardSpeed < -15.0 {
+	} else if driveInput > 0.0 && forwardSpeed < -reverseEngageSpeed {
+		// When rolling/rebounding backward, apply service brakes first so the vehicle stops
+		// quickly instead of fighting reverse momentum in 1st gear.
 		brakeInput = math.Max(brakeInput, driveInput)
 		driveInput = 0.0
+	}
+
+	// Smooth drive input slew when ramping throttle; immediately zero out when releasing,
+	// braking, or reversing direction so the previous direction never stays accelerated.
+	const driveSlewRate = 5.0
+	if driveInput == 0.0 || brakeInput > 0.0 || driveInput*v.currentDrive < 0.0 {
+		v.currentDrive = 0.0
+	}
+	maxDriveStep := driveSlewRate * dt
+	driveDelta := driveInput - v.currentDrive
+	if driveDelta > maxDriveStep {
+		driveDelta = maxDriveStep
+	} else if driveDelta < -maxDriveStep {
+		driveDelta = -maxDriveStep
+	}
+	v.currentDrive += driveDelta
+	effectiveDrive := v.currentDrive
+	if driveInput == 0.0 || brakeInput > 0.0 {
+		effectiveDrive = 0.0
+		v.currentDrive = 0.0
 	}
 
 	var avgDriveOmega float64
@@ -324,7 +382,7 @@ func (v *Vehicle) Update(dt float64) {
 		}
 		avgDriveOmega /= float64(driveWheelCount)
 	}
-	axleTorque := v.transmission.ComputeAxleTorque(dt, driveInput, v.maxEngineTorque, forwardSpeed, avgDriveOmega, v.maxSpeed)
+	axleTorque := v.transmission.ComputeAxleTorque(dt, effectiveDrive, v.maxEngineTorque, forwardSpeed, avgDriveOmega, v.maxSpeed)
 
 	// Smooth steering slew toward target steerInput to avoid abrupt 1-frame snap oscillations
 	const steerSlewRate = 10.0

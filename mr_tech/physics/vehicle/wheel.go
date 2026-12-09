@@ -40,8 +40,6 @@ type Wheel struct {
 	// Dynamic inputs
 	steeringAngle float64 // Current steer angle in radians
 	driveTorque   float64 // Drive torque in N*m
-	brakeTorque   float64 // Braking torque in N*m
-	handbrake     bool    // handbrake lock
 
 	// Instantaneous state computed during simulation
 	inContact bool       // Is tire contacting ground?
@@ -63,11 +61,13 @@ type Wheel struct {
 	antiRollLoad  float64 // Normal-load transfer (N) from anti-roll bar coupling
 
 	suspension *Suspension
+	brake      *Brake
 }
 
 // NewWheel creates a wheel with the given raycast callback, hardpoint, tire, suspension, and role settings.
 func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
 	suspension := NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb)
+	brake := NewBrake(isFront)
 	w := &Wheel{
 		idx:                -1,
 		raycastFn:          raycastFn,
@@ -92,6 +92,7 @@ func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTr
 		isSteerable:        isSteerable,
 		isDrive:            isDrive,
 		suspension:         suspension,
+		brake:              brake,
 	}
 	return w
 }
@@ -188,14 +189,14 @@ func (w *Wheel) GetCamberAngle() float64 {
 	return w.camberAngle
 }
 
-// GetBrakeBias returns the brake torque distribution factor for the wheel, 0.60 front or 0.40 rear.
+// GetBrakeBias returns the brake torque distribution factor for the wheel.
 func (w *Wheel) GetBrakeBias() float64 {
-	//TODO FROM CONFIG
-	brakeBias := 0.60
-	if !w.isFront {
-		brakeBias = 0.40
-	}
-	return brakeBias
+	return w.brake.GetBrakeBias()
+}
+
+// GetBrake returns the wheel's Brake controller.
+func (w *Wheel) GetBrake() *Brake {
+	return w.brake
 }
 
 // stabilizeLateralForce applies a solver-level Nyquist cap at low longitudinal speed
@@ -221,9 +222,7 @@ func stabilizeLateralForce(dt, vLong, vLat, targetLatForce float64) float64 {
 // SetBrake applies brake input scaled by maximum torque and wheel brake bias.
 // It enables the handbrake only when requested on non-front wheels.
 func (w *Wheel) SetBrake(brakeInput, maxBrakeTorque float64, handbrakeInput bool) {
-	brakeBias := w.GetBrakeBias()
-	w.brakeTorque = brakeInput * maxBrakeTorque * brakeBias
-	w.handbrake = handbrakeInput && !w.isFront
+	w.brake.Compute(brakeInput, maxBrakeTorque, handbrakeInput)
 }
 
 // SetSteeringAngle sets the wheel steering angle, or resets it to zero if the wheel is not steerable.
@@ -332,13 +331,14 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	suspensionForce := w.suspension.GetForce()
 	if !w.inContact || suspensionForce <= 0.0 {
 		// Airborne wheel spin integration under engine/brake torque
-		if w.handbrake {
+		if w.brake.HasHandbrake() {
 			w.angularVelocity = 0.0
 		} else if dt > 0.0 && w.inertia > 0.0 {
 			netT := w.driveTorque
-			if w.brakeTorque > 0.0 {
+			brakeTorque := w.brake.Modulate(0.0, 0.0, 0.0, w.referenceLoad)
+			if brakeTorque > 0.0 {
 				if math.Abs(w.angularVelocity) > 0.2 {
-					netT -= math.Copysign(w.brakeTorque, w.angularVelocity)
+					netT -= math.Copysign(brakeTorque, w.angularVelocity)
 				} else {
 					w.angularVelocity = 0.0
 					netT = 0.0
@@ -408,7 +408,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	// Rotational wheel inertia sub-stepping + longitudinal slip ratio kappa
 	w.longForce = 0.0
 	w.longSlip = 0.0
-	if w.handbrake {
+	if w.brake.HasHandbrake() {
 		w.angularVelocity = 0.0
 		w.longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
 		w.longSlip = -math.Copysign(1.0, w.vLong)
@@ -453,11 +453,12 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 			if subDt > 0.0 && w.inertia > 0.0 {
 				curOmega := omegaZero + slipOmega
 				netTorque := w.driveTorque - fLong*w.radius - rollingTorque
-				if w.brakeTorque > 0.0 {
+				brakeTorque := w.brake.Modulate(kappa, w.vLong, fn, w.referenceLoad)
+				if brakeTorque > 0.0 {
 					if math.Abs(curOmega) > 0.2 {
-						netTorque -= math.Copysign(w.brakeTorque, curOmega)
+						netTorque -= math.Copysign(brakeTorque, curOmega)
 					} else if math.Abs(w.vLong) > 0.05 {
-						netTorque -= math.Copysign(w.brakeTorque, w.vLong)
+						netTorque -= math.Copysign(brakeTorque, w.vLong)
 					} else {
 						slipOmega = -omegaZero
 						netTorque = 0.0
@@ -481,7 +482,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				prevAngVel := omegaZero + slipOmega
 				slipOmega += (netTorque / effInertia) * subDt
 				nextAngVel := omegaZero + slipOmega
-				if w.brakeTorque > 0.0 && prevAngVel*nextAngVel < 0.0 {
+				if brakeTorque > 0.0 && prevAngVel*nextAngVel < 0.0 {
 					slipOmega = -omegaZero
 				}
 
@@ -502,6 +503,16 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		w.angularVelocity = omegaZero + slipOmega
 		w.longForce = avgLongF / float64(subSteps)
 		w.longSlip = lastKappa
+		// Solver Nyquist stability guard: passive tire slip force cannot reverse quarter-car momentum
+		// in a single frame dt (prevents exponential oscillation on high-Grip / GForce=490 configs).
+		if dt > 0.0 && w.radius > 1e-4 {
+			slipVel := math.Abs(w.angularVelocity*w.radius - w.vLong)
+			driveF := math.Abs(w.driveTorque) / w.radius
+			maxNyquistLong := (375.0*slipVel)/dt + driveF
+			if math.Abs(w.longForce) > maxNyquistLong {
+				w.longForce = math.Copysign(maxNyquistLong, w.longForce)
+			}
+		}
 	}
 
 	// Lateral force via Pacejka Magic Formula (B, C, D, E):
@@ -516,7 +527,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	cAlpha := w.corneringStiffness * 450.0 * math.Max(loadNorm, 0.25) * math.Sqrt(math.Max(w.frictionSlip, 1.0))
 	longUsage := math.Min(0.65, math.Abs(w.longSlip)*0.45)
 	latCapacity := maxFrictionForce * camberGrip * math.Sqrt(math.Max(0.25, 1.0-longUsage*longUsage))
-	if w.handbrake {
+	if w.brake.HasHandbrake() {
 		latCapacity *= 0.25 // Locked wheel loses lateral cornering grip
 	}
 	bLat := w.bLat
@@ -533,7 +544,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	w.latForceState += relaxAlpha * (targetLatForce - w.latForceState)
 	w.latForce = w.latForceState
 
-	if !w.handbrake {
+	if !w.brake.HasHandbrake() {
 		latSkid := math.Min(1.0, math.Abs(w.vLat)/(math.Abs(w.vLong)+2.0))
 		longSkid := math.Min(1.0, math.Abs(w.longSlip)/0.35)
 		w.skidFactor = math.Max(latSkid, longSkid)
@@ -559,7 +570,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 // ComputeRollingVisualRotationAngle updates the wheel's visual rotation angle over dt.
 // It stops angular velocity first when the handbrake is engaged.
 func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
-	if w.handbrake {
+	if w.brake.HasHandbrake() {
 		w.angularVelocity = 0.0
 	}
 	w.rotationAngle += w.angularVelocity * dt

@@ -82,9 +82,9 @@ func (t *Transmission) SetGear(gear int) {
 // autoMode selects the appropriate gear, integrates engine crankshaft dynamics, and returns the crankshaft torque and active ratio.
 func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, wheelOmega, refMaxSpeed float64) (float64, float64) {
 	absFwd := math.Abs(forwardSpeed)
-	speedNorm := math.Min(1.0, absFwd/refMaxSpeed)
+	fwdNorm := math.Min(1.0, math.Max(0.0, forwardSpeed)/refMaxSpeed)
 
-	if driveInput < 0.0 || forwardSpeed < -reverseEngageSpeed {
+	if driveInput < 0.0 || (driveInput == 0.0 && forwardSpeed < -reverseEngageSpeed) {
 		t.currentGear = -1
 		revMax := refMaxSpeed * 0.45
 		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
@@ -107,10 +107,10 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 
 	maxGear := len(t.gearTopFractions)
 	if t.currentGear <= 0 {
-		// Entering forward drive from neutral or reverse: match speed to initial gear
+		// Entering forward drive from neutral or reverse: match forward speed to initial gear
 		gearIdx := maxGear - 1
 		for g := range t.gearTopFractions {
-			if speedNorm <= t.gearTopFractions[g] {
+			if fwdNorm <= t.gearTopFractions[g] {
 				gearIdx = g
 				break
 			}
@@ -127,12 +127,12 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 		curRPM := t.engine.GetRPM()
 		curTopFrac := t.gearTopFractions[t.currentGear-1]
 
-		if t.currentGear < maxGear && (curRPM >= upshiftRPM && speedNorm >= curTopFrac*0.70 || speedNorm > curTopFrac*1.05) {
+		if t.currentGear < maxGear && (curRPM >= upshiftRPM && fwdNorm >= curTopFrac*0.70 || fwdNorm > curTopFrac*1.05) {
 			t.currentGear++
 			t.shiftCooldown = 0.15
 		} else if t.currentGear > 1 {
 			prevTopFrac := t.gearTopFractions[t.currentGear-2]
-			if (curRPM <= downshiftRPM && speedNorm < prevTopFrac*0.95) || speedNorm < prevTopFrac*0.72 {
+			if (curRPM <= downshiftRPM && fwdNorm < prevTopFrac*0.95) || fwdNorm < prevTopFrac*0.72 {
 				t.currentGear--
 				t.shiftCooldown = 0.15
 			}
@@ -145,7 +145,7 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 		prevFrac = t.gearTopFractions[gearIdx-1]
 	}
 	span := math.Max(0.05, t.gearTopFractions[gearIdx]-prevFrac)
-	inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
+	inGear := math.Max(0.0, math.Min(1.0, (fwdNorm-prevFrac)/span))
 	totalRatio := t.GetTotalGearRatio()
 	crankT := t.engine.Step(dt, inGear, driveInput, peakEngineTorque, wheelOmega, totalRatio, false)
 	return crankT, totalRatio

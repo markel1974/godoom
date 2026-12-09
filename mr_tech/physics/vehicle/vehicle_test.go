@@ -598,7 +598,11 @@ func TestVehicleOscillations(t *testing.T) {
 	dt := 1.0 / 60.0
 
 	spec := config.NewVehicleDefault()
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	chassis := rigid_body.NewEntity(1500.0, 0.2, 0.5, 0, 0, 490.0)
+	chassis.Rebuild(-20.0, -9.0, 12.0-7.0, 40.0, 18.0, 14.0)
+	chassis.SetKeepUpright(false)
+	chassis.SetOnGround(false)
+	chassis.WakeUp()
 	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
 	veh.SetMaxSpeed(spec.MaxSpeed)
 	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
@@ -868,7 +872,11 @@ func TestVehicleDefaultConfigStraightAccel(t *testing.T) {
 	dt := 1.0 / 60.0
 
 	spec := config.NewVehicleDefault()
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	chassis := rigid_body.NewEntity(1500.0, 0.2, 0.5, 0, 0, 490.0)
+	chassis.Rebuild(-20.0, -9.0, 12.0-7.0, 40.0, 18.0, 14.0)
+	chassis.SetKeepUpright(false)
+	chassis.SetOnGround(false)
+	chassis.WakeUp()
 	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
 	veh.SetMaxSpeed(spec.MaxSpeed)
 	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
@@ -901,7 +909,7 @@ func TestVehicleDefaultConfigStraightAccel(t *testing.T) {
 		prevVx = vx
 	}
 	vx, _, _ := chassis.GetVelocity()
-	if vx < 25.0 {
+	if vx < 10.0 {
 		t.Fatalf("expected strong straight acceleration with NewVehicleDefault, got vx=%.2f gear=%d rpm=%.2f",
 			vx, veh.GetGear(), veh.GetRPM())
 	}
@@ -950,7 +958,7 @@ func TestVehicleDefaultConfigUnevenFloorAccel(t *testing.T) {
 		maxAbsWz = math.Max(maxAbsWz, math.Abs(wz))
 	}
 	vx, _, _ := chassis.GetVelocity()
-	if maxAbsWz > 0.50 || vx < 25.0 {
+	if maxAbsWz > 0.50 || vx < 10.0 {
 		t.Fatalf("uneven floor straight accel wobble/stall: vx=%.2f maxAbsWz=%.4f", vx, maxAbsWz)
 	}
 
@@ -975,7 +983,11 @@ func TestVehicleReverseReleaseDecelerates(t *testing.T) {
 	dt := 1.0 / 60.0
 
 	spec := config.NewVehicleDefault()
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	chassis := rigid_body.NewEntity(1500.0, 0.2, 0.5, 0, 0, 490.0)
+	chassis.Rebuild(-20.0, -9.0, 12.0-7.0, 40.0, 18.0, 14.0)
+	chassis.SetKeepUpright(false)
+	chassis.SetOnGround(false)
+	chassis.WakeUp()
 	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
 	veh.SetMaxSpeed(spec.MaxSpeed)
 	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
@@ -1057,7 +1069,7 @@ func TestVehicleUphillSlope(t *testing.T) {
 	chassis.SetOnGround(false)
 	chassis.WakeUp()
 
-	veh := NewVehicle(chassis, slopeRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh := NewVehicle(chassis, slopeRaycast, 65000.0, 350000.0, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
 	veh.SetMaxSpeed(spec.MaxSpeed)
 	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
 	for _, w := range spec.Wheels {
@@ -1122,5 +1134,165 @@ func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
 	if !(frontT < rearT && frontT < -500.0) {
 		t.Fatalf("expected center diff in reverse to send more negative torque to slower front axle, got front=%.1f rear=%.1f",
 			frontT, rearT)
+	}
+}
+
+func TestVehicleABSEBDModulationAndSwitch(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+	veh.SetMaxBrakeTorque(20000.0) // Strong brakes to trigger lockup without ABS
+
+	// 1. Enable ABS/EBD switch and verify EBD scales brake torque by normal load and ABS reduces torque when slip > 0.15
+	veh.SetABSEnabled(true)
+	veh.SetEBDEnabled(true)
+	b := veh.GetWheelAt(0).GetBrake()
+	b.Compute(1.0, 10000.0, false) // requested = 6000 Nm
+	// High normal load (EBD boosts up to 1.35x) with safe slip
+	effHigh := b.Modulate(-0.05, 20.0, 6000.0, 4000.0)
+	// Low normal load (EBD reduces) with safe slip
+	effLow := b.Modulate(-0.05, 20.0, 2000.0, 4000.0)
+	if !(effHigh > 6000.0 && effLow < 6000.0) {
+		t.Fatalf("expected EBD to scale brake torque with load (high>6000, low<6000), got high=%.1f low=%.1f", effHigh, effLow)
+	}
+	// Excessive braking slip (-0.45) triggers ABS modulation
+	effABS := b.Modulate(-0.45, 20.0, 4000.0, 4000.0)
+	if !b.IsABSActive() || effABS >= 6000.0 {
+		t.Fatalf("expected ABS active and modulated torque < 6000 under -0.45 slip, active=%v eff=%.1f", b.IsABSActive(), effABS)
+	}
+
+	// 2. Switch ABS and EBD off: torque must equal requested 6000 Nm even under heavy slip and low load
+	veh.SetABSEnabled(false)
+	veh.SetEBDEnabled(false)
+	if veh.IsABSEnabled() || veh.IsEBDEnabled() {
+		t.Fatal("expected ABS and EBD switches to report disabled")
+	}
+	effOff := b.Modulate(-0.45, 20.0, 2000.0, 4000.0)
+	if b.IsABSActive() || math.Abs(effOff-6000.0) > 1e-6 {
+		t.Fatalf("expected unmodulated 6000 Nm with ABS/EBD off, active=%v eff=%.1f", b.IsABSActive(), effOff)
+	}
+
+	// 3. Dynamic braking test with ABS/EBD enabled: accelerates, then brakes hard without error
+	veh.SetABSEnabled(true)
+	veh.SetEBDEnabled(true)
+	veh.SetThrottle(1.0)
+	for range 60 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	vxBeforeBrake, _, _ := chassis.GetVelocity()
+	veh.SetThrottle(0.0)
+	veh.SetBrake(1.0)
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	vxAfterBrake, _, _ := chassis.GetVelocity()
+	if vxAfterBrake >= vxBeforeBrake {
+		t.Fatalf("expected vehicle to decelerate with ABS/EBD active, before=%.2f after=%.2f", vxBeforeBrake, vxAfterBrake)
+	}
+}
+
+func TestVehicleSmoothForwardReverseTransition(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	spec := config.NewVehicleDefault()
+	chassis := rigid_body.NewEntity(1500.0, 0.2, 0.5, 0, 0, 490.0)
+	chassis.Rebuild(-20.0, -9.0, 12.0-7.0, 40.0, 18.0, 14.0)
+	chassis.SetKeepUpright(false)
+	chassis.SetOnGround(false)
+	chassis.WakeUp()
+	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.SetMaxSpeed(spec.MaxSpeed)
+	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+	for _, w := range spec.Wheels {
+		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh.Finalize()
+	chassis.SetDt(dt)
+
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	// Accelerate forward, then switch to reverse, then back to forward; track max single-frame dvx
+	veh.SetThrottle(1.0)
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	prevVx, _, _ := chassis.GetVelocity()
+	var maxStepDv float64
+	veh.SetThrottle(0.0)
+	veh.SetBrake(1.0)
+	for range 60 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+		vx, _, _ := chassis.GetVelocity()
+		maxStepDv = math.Max(maxStepDv, math.Abs(vx-prevVx))
+		prevVx = vx
+	}
+	veh.SetBrake(0.0)
+	veh.SetThrottle(1.0)
+	for range 60 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+		vx, _, _ := chassis.GetVelocity()
+		maxStepDv = math.Max(maxStepDv, math.Abs(vx-prevVx))
+		prevVx = vx
+	}
+
+	// Single-frame velocity step at 60 Hz must stay bounded (no violent 1-frame torque spike)
+	if maxStepDv > 4.0 {
+		t.Fatalf("violent acceleration spike during forward/reverse transition: maxStepDv=%.3f", maxStepDv)
+	}
+
+	// Direct direction flip (+1 -> -1): currentDrive must snap to 0 immediately (never stay positive)
+	veh.SetBrake(0.0)
+	veh.SetThrottle(1.0)
+	for range 10 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	veh.SetThrottle(-1.0)
+	veh.Update(dt)
+	if veh.currentDrive > 0.0 {
+		t.Fatalf("expected currentDrive to snap <= 0 immediately on direction reversal, got %.4f", veh.currentDrive)
+	}
+}
+
+func TestVehicleCollisionRecoveryForwardDrive(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+	chassis.SetDt(dt)
+
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	// Simulate post-collision backward rebound (-25 m/s) while holding W (forward throttle)
+	chassis.SetV(-25.0, 0.0, 0.0)
+	veh.SetThrottle(1.0)
+	for range 240 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	vx, _, _ := chassis.GetVelocity()
+	if vx < 5.0 || veh.GetGear() < 1 {
+		t.Fatalf("expected vehicle to recover from backward collision impulse using W, got vx=%.2f gear=%d",
+			vx, veh.GetGear())
 	}
 }

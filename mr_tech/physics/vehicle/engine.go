@@ -111,7 +111,7 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 		// Dry-friction clutch torque-capacity model: T_clutch = T_cap * tanh(slip / slipRef)
 		const slipRefOmega = 18.0
 		slipOmega := e.omega - drivetrainOmega
-		clutchCapacity := math.Max(peakCrankTorque*1.35, 100.0) * e.clutch
+		clutchCapacity := math.Max(peakCrankTorque, 100.0) * e.clutch
 		if slipOmega < 0.0 {
 			clutchCapacity *= 0.45
 		}

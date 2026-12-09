@@ -22,10 +22,14 @@ type Wheel struct {
 	radius float64 // Outer tire radius
 	width  float64 // Tire tread width
 
-	// Tire friction & cornering properties
-	frictionSlip       float64 // Coulomb friction coefficient (mu)
-	corneringStiffness float64 // Cornering grip curve slope
-	inertia            float64 // Rotational moment of inertia (kg*m^2)
+	// Tire friction & Pacejka Magic Formula parameters
+	frictionSlip        float64 // Base Coulomb friction coefficient (mu0)
+	corneringStiffness  float64 // Cornering grip slope
+	inertia             float64 // Rotational moment of inertia (kg*m^2)
+	bLong, cLong, eLong float64 // Pacejka longitudinal B, C, E
+	bLat, cLat, eLat    float64 // Pacejka lateral B, C, E
+	loadSensitivity     float64 // Vertical load sensitivity attenuation factor
+	referenceLoad       float64 // Reference normal load Fn0 (N)
 
 	// Mechanical roles
 	isFront     bool // Located on front axle
@@ -72,6 +76,14 @@ func NewWheel(idx int, raycastFn RaycastFn, hx, hy, hz float64, radius, restLeng
 		frictionSlip:       frictionSlip,
 		corneringStiffness: corneringStiffness,
 		inertia:            math.Max(0.5*22.0*radius*radius, 0.8),
+		bLong:              10.0,
+		cLong:              1.65,
+		eLong:              0.97,
+		bLat:               math.Max(corneringStiffness*0.45, 4.0),
+		cLat:               1.35,
+		eLat:               0.25,
+		loadSensitivity:    0.08,
+		referenceLoad:      4000.0,
 		isFront:            isFront,
 		isSteerable:        isSteerable,
 		isDrive:            isDrive,
@@ -241,17 +253,11 @@ func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z,
 	return fx, fy, fz, mx, my, mz, true
 }
 
-// tireGripCurve evaluates a smooth Magic-Formula-style normalized grip curve:
-// rises to peak 1.0 at normSlip = 1.0 and decays smoothly toward a sliding plateau (0.78).
-func tireGripCurve(normSlip float64) float64 {
-	if normSlip <= 0.0 {
-		return 0.0
-	}
-	peak := (2.0 * normSlip) / (1.0 + normSlip*normSlip)
-	if normSlip <= 1.0 {
-		return peak
-	}
-	return 0.78 + 0.22*peak
+// pacejkaMagicFormula evaluates sin(C * atan(B*x - E*(B*x - atan(B*x)))),
+// returning normalized tire force in [-1..1] for longitudinal slip kappa or slip angle alpha.
+func pacejkaMagicFormula(x, b, c, e float64) float64 {
+	bx := b * x
+	return math.Sin(c * math.Atan(bx-e*(bx-math.Atan(bx))))
 }
 
 // ComputeTireFriction computes tire grip forces at the contact patch from chassis motion, contact normal,
@@ -326,20 +332,28 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	w.vLong = vcx*wfX + vcy*wfY + vcz*wfZ
 	w.vLat = vcx*wlX + vcy*wlY + vcz*wlZ
 
-	// Normal load on tire
+	// Normal load on tire with vertical load sensitivity: doubling Fn yields < 2x peak grip.
 	fn := suspensionForce
-	maxFrictionForce := fn * w.frictionSlip
+	muEff := w.frictionSlip / (1.0 + w.loadSensitivity*(fn/math.Max(w.referenceLoad, 1.0)))
+	maxFrictionForce := fn * muEff
 	camberGrip := 1.0 - 0.12*math.Abs(w.camberAngle)
 
-	// Lateral force via slip angle and nonlinear tire grip curve (preserving smooth low-slip stiffness)
+	// Lateral force via Pacejka Magic Formula (B, C, D, E):
+	// Derive B_lat from target cornering stiffness C_alpha = B * C * D so small-slip stiffness
+	// remains well-conditioned regardless of Grip/CornerStiff scale, while saturating via Pacejka.
 	effLong := math.Max(math.Abs(w.vLong), 2.0)
 	w.slipAngle = math.Atan2(w.vLat, effLong)
-	linLat := math.Abs(w.slipAngle) * w.corneringStiffness * 50.0 * effLong
-	normLat := 0.0
-	if maxFrictionForce > 1e-6 {
-		normLat = linLat / (2.0 * maxFrictionForce)
+	cAlpha := w.corneringStiffness * 50.0 * effLong
+	bLat := w.bLat
+	if maxFrictionForce > 1e-6 && w.cLat > 1e-6 {
+		bLat = cAlpha / (w.cLat * maxFrictionForce)
 	}
-	w.latForce = -math.Copysign(maxFrictionForce*camberGrip*tireGripCurve(normLat), w.slipAngle)
+	lowSpeedScale := 1.0
+	if effSpeed := math.Hypot(w.vLong, w.vLat); effSpeed < 0.8 {
+		r := effSpeed / 0.8
+		lowSpeedScale = r * r
+	}
+	w.latForce = -maxFrictionForce * camberGrip * pacejkaMagicFormula(w.slipAngle, bLat, w.cLat, w.eLat) * lowSpeedScale
 
 	// Rotational wheel inertia sub-stepping + longitudinal slip ratio kappa
 	w.longForce = 0.0
@@ -347,6 +361,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	if w.handbrake {
 		w.angularVelocity = 0.0
 		w.longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
+		w.latForce *= 0.25 // Locked wheel loses lateral cornering grip
 		w.longSlip = -math.Copysign(1.0, w.vLong)
 		w.skidFactor = 1.0
 	} else {
@@ -362,10 +377,14 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		standstillScale := 1.0
 		if w.driveTorque == 0.0 && w.brakeTorque == 0.0 {
 			effSpeed := math.Max(math.Abs(w.vLong), math.Abs(w.angularVelocity*w.radius))
-			if effSpeed < 0.35 {
-				standstillScale = effSpeed / 0.35
+			if effSpeed < 0.5 {
+				r := effSpeed / 0.5
+				standstillScale = r * r
 			}
 		}
+
+		// Initial linear slope of Pacejka longitudinal curve: B_long * C_long * D
+		longSlope := w.bLong * w.cLong * maxFrictionForce * standstillScale
 
 		var avgLongF, lastKappa float64
 		for s := 0; s < subSteps; s++ {
@@ -377,7 +396,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				kappa = -3.0
 			}
 
-			fLong := math.Copysign(maxFrictionForce*tireGripCurve(math.Abs(kappa)/0.12), kappa) * standstillScale
+			fLong := maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong) * standstillScale
 
 			if subDt > 0.0 && w.inertia > 0.0 {
 				netTorque := w.driveTorque - (fLong+rollingF)*w.radius
@@ -394,7 +413,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				// Semi-implicit rotational damping term prevents stiff-tire oscillation at high mu*Fn.
 				dTorqueDOmega := 0.0
 				if math.Abs(kappa) < 0.15 {
-					dTorqueDOmega = (2.0 * maxFrictionForce * standstillScale * w.radius * w.radius) / (0.12 * denom)
+					dTorqueDOmega = (longSlope * w.radius * w.radius) / denom
 				}
 				effInertia := w.inertia + dTorqueDOmega*subDt
 				prevAngVel := w.angularVelocity
@@ -411,7 +430,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				} else if kappa < -3.0 {
 					kappa = -3.0
 				}
-				fLong = math.Copysign(maxFrictionForce*tireGripCurve(math.Abs(kappa)/0.12), kappa) * standstillScale
+				fLong = maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong) * standstillScale
 			}
 
 			lastKappa = kappa
@@ -425,7 +444,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		w.skidFactor = math.Max(latSkid, longSkid)
 	}
 
-	// Friction circle clamping: F_long^2 + F_lat^2 <= (mu * Fn)^2
+	// Combined slip friction ellipse: F_long^2 + F_lat^2 <= (mu_eff * Fn)^2
 	totalGripSq := w.longForce*w.longForce + w.latForce*w.latForce
 	maxGripSq := maxFrictionForce * maxFrictionForce
 	if totalGripSq > maxGripSq && totalGripSq > 1e-6 {

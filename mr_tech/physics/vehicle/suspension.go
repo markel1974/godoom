@@ -1,6 +1,6 @@
 package vehicle
 
-// Suspension models a vehicle spring-damper assembly that tracks travel and computes upward force.
+// Suspension models a vehicle spring-damper assembly with motion ratio, progressive spring rate, and bump stop.
 type Suspension struct {
 	suspensionRestLength     float64 // Uncompressed spring length
 	suspensionMaxTravel      float64 // Maximum spring compression/droop
@@ -10,6 +10,11 @@ type Suspension struct {
 	springStiffness          float64 // Hooke's spring constant k (N/m)
 	springDampingCompression float64 // Damper coefficient in compression (N*s/m)
 	springDampingRebound     float64 // Damper coefficient in rebound (N*s/m)
+
+	motionRatio       float64 // Kinematic leverage ratio (wheel_rate = spring_rate * motionRatio^2)
+	progressiveCoeff  float64 // Quadratic spring stiffening factor over travel
+	bumpStopStart     float64 // Normalized compression fraction [0..1] where bump stop engages
+	bumpStopStiffness float64 // Additional bump-stop spring stiffness (N/m)
 }
 
 // NewSuspension creates a Suspension with the given rest length, travel, stiffness, and damping coefficients.
@@ -22,6 +27,24 @@ func NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb flo
 		springStiffness:          stiffness,
 		springDampingCompression: dampingComp,
 		springDampingRebound:     dampingReb,
+		motionRatio:              1.0,
+		progressiveCoeff:         0.15,
+		bumpStopStart:            0.90,
+		bumpStopStiffness:        stiffness * 1.5,
+	}
+}
+
+// SetGeometry configures the suspension kinematic motion ratio, progressive spring rate, and bump stop.
+func (w *Suspension) SetGeometry(motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
+	if motionRatio > 0.0 {
+		w.motionRatio = motionRatio
+	}
+	if progressiveCoeff >= 0.0 {
+		w.progressiveCoeff = progressiveCoeff
+	}
+	w.bumpStopStart = clamp01(bumpStopStart)
+	if bumpStopStiffness >= 0.0 {
+		w.bumpStopStiffness = bumpStopStiffness
 	}
 }
 
@@ -54,8 +77,26 @@ func (w *Suspension) Compute(dt float64, suspLen float64) float64 {
 		damping = w.springDampingRebound
 	}
 
-	// Hooke's spring force with viscous damping: F = k*x + c*v
-	force := w.springStiffness*compression + damping*suspVel
+	// Effective wheel rate scales with motionRatio^2 and progressive compression
+	mrSq := w.motionRatio * w.motionRatio
+	compRatio := 0.0
+	if w.suspensionMaxTravel > 1e-4 && compression > 0.0 {
+		compRatio = compression / w.suspensionMaxTravel
+	}
+	effStiffness := w.springStiffness * mrSq * (1.0 + w.progressiveCoeff*compRatio*compRatio)
+	effDamping := damping * mrSq
+
+	force := effStiffness*compression + effDamping*suspVel
+
+	// Progressive bump-stop cushion near full compression
+	if compRatio > w.bumpStopStart {
+		bumpPen := compression - w.bumpStopStart*w.suspensionMaxTravel
+		force += w.bumpStopStiffness * mrSq * bumpPen
+		if suspVel > 0.0 {
+			force += effDamping * 0.5 * suspVel
+		}
+	}
+
 	if force < 0.0 {
 		force = 0.0
 	}

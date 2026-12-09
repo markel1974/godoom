@@ -5,13 +5,16 @@ import "math"
 // reverseEngageSpeed is the backward speed threshold that keeps automatic shifting in reverse.
 const reverseEngageSpeed = 2.0
 
-// Transmission manages vehicle gearing and engine RPM telemetry for automatic or manually selected drive ratios.
+// Transmission manages vehicle gearing, final drive ratio, and engine crankshaft synchronization.
 type Transmission struct {
 	engine           *Engine
 	currentGear      int // -1 = reverse, 0 = neutral, 1..X = forward gears
 	auto             bool
 	gearTopFractions []float64
 	gearTorqueMults  []float64
+	gearRatios       []float64 // Kinematic gear ratios (index 0..N-1 for forward gears)
+	reverseRatio     float64
+	finalDrive       float64
 }
 
 // NewTransmission creates a transmission linked to engine, initialized in neutral automatic mode.
@@ -25,10 +28,28 @@ func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults
 	return &Transmission{
 		gearTopFractions: gearTopFractions,
 		gearTorqueMults:  gearTorqueMults,
+		gearRatios:       []float64{3.40, 2.15, 1.50, 1.12, 0.88},
+		reverseRatio:     3.20,
+		finalDrive:       3.55,
 		engine:           engine,
 		currentGear:      0,
 		auto:             true,
 	}
+}
+
+// GetTotalGearRatio returns the kinematic ratio (gear * finalDrive) for the active gear.
+func (t *Transmission) GetTotalGearRatio() float64 {
+	if t.currentGear == 0 {
+		return 0.0
+	}
+	if t.currentGear < 0 {
+		return t.reverseRatio * t.finalDrive
+	}
+	idx := t.currentGear - 1
+	if idx >= len(t.gearRatios) {
+		idx = len(t.gearRatios) - 1
+	}
+	return t.gearRatios[idx] * t.finalDrive
 }
 
 // SetAuto enables or disables automatic gear selection.
@@ -51,8 +72,8 @@ func (t *Transmission) SetGear(gear int) {
 	t.currentGear = gear
 }
 
-// autoMode selects the appropriate gear, updates normalized engine RPM, and returns the forward torque multiplier.
-func (t *Transmission) autoMode(driveInput, forwardSpeed, refMaxSpeed float64) float64 {
+// autoMode selects the appropriate gear, updates engine crankshaft dynamics, and returns the forward torque multiplier.
+func (t *Transmission) autoMode(dt, driveInput, forwardSpeed, wheelOmega, refMaxSpeed float64) float64 {
 	gearMultiply := 1.0
 	absFwd := math.Abs(forwardSpeed)
 	speedNorm := math.Min(1.0, absFwd/refMaxSpeed)
@@ -61,10 +82,10 @@ func (t *Transmission) autoMode(driveInput, forwardSpeed, refMaxSpeed float64) f
 		t.currentGear = -1
 		revMax := refMaxSpeed * 0.45
 		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
-		t.engine.Update(revRatio, math.Abs(driveInput), false)
+		t.engine.Step(dt, revRatio, math.Abs(driveInput), wheelOmega, t.GetTotalGearRatio(), false)
 	} else if absFwd < 0.5 && driveInput == 0.0 {
 		t.currentGear = 0
-		t.engine.SetRPM(0.2)
+		t.engine.Step(dt, 0.0, 0.0, wheelOmega, 0.0, true)
 	} else {
 		gearIdx := len(t.gearTopFractions) - 1
 		prevFrac := 0.0
@@ -78,7 +99,7 @@ func (t *Transmission) autoMode(driveInput, forwardSpeed, refMaxSpeed float64) f
 		t.currentGear = gearIdx + 1
 		span := math.Max(0.05, t.gearTopFractions[gearIdx]-prevFrac)
 		inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
-		t.engine.Update(inGear, math.Abs(driveInput), false)
+		t.engine.Step(dt, inGear, math.Abs(driveInput), wheelOmega, t.GetTotalGearRatio(), false)
 		rpmCurve := t.engine.TorqueFactor(t.engine.GetRPM())
 		gearMultiply = t.gearTorqueMults[gearIdx] * rpmCurve
 	}
@@ -86,16 +107,16 @@ func (t *Transmission) autoMode(driveInput, forwardSpeed, refMaxSpeed float64) f
 }
 
 // manualMode applies the manually selected gear (-1=reverse, 0=neutral, 1..N=forward),
-// updates engine RPM, and enforces per-gear torque and rev-limiter speed caps.
-func (t *Transmission) manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpeed float64) (float64, float64) {
+// updates engine dynamics, and enforces per-gear torque and rev-limiter speed caps.
+func (t *Transmission) manualMode(dt, driveInput, forwardSpeed, wheelOmega, maxSpeed, refMaxSpeed float64) (float64, float64) {
 	if t.currentGear == 0 {
-		t.engine.Update(0.0, math.Abs(driveInput), true)
+		t.engine.Step(dt, 0.0, math.Abs(driveInput), wheelOmega, 0.0, true)
 		return 0.0, 1.0
 	}
 	if t.currentGear < 0 {
 		revMax := refMaxSpeed * 0.45
 		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
-		t.engine.Update(revRatio, math.Abs(driveInput), false)
+		t.engine.Step(dt, revRatio, math.Abs(driveInput), wheelOmega, t.GetTotalGearRatio(), false)
 		if driveInput > 0.0 {
 			driveInput = -driveInput * 0.65
 		}
@@ -117,7 +138,7 @@ func (t *Transmission) manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpee
 	speedNorm := math.Min(1.0, math.Max(0.0, forwardSpeed)/refMaxSpeed)
 	span := math.Max(0.05, topFrac-prevFrac)
 	inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
-	t.engine.Update(inGear, math.Abs(driveInput), false)
+	t.engine.Step(dt, inGear, math.Abs(driveInput), wheelOmega, t.GetTotalGearRatio(), false)
 
 	rpmCurve := t.engine.TorqueFactor(t.engine.GetRPM())
 	gearMultiply := t.gearTorqueMults[gearIdx] * rpmCurve
@@ -127,9 +148,13 @@ func (t *Transmission) manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpee
 	return driveInput, gearMultiply
 }
 
-// Compute returns the drive input adjusted for automatic or manual gearing and speed-limited torque falloff.
-// It cuts forward drive at maxSpeed (or the active manual gear's top speed) and reverse drive at the reverse speed limit.
+// Compute returns the drive input adjusted for automatic or manual gearing using a default 60 Hz step.
 func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float64 {
+	return t.ComputeWithDt(1.0/60.0, driveInput, forwardSpeed, 0.0, maxSpeed)
+}
+
+// ComputeWithDt integrates engine/drivetrain dynamics by dt and returns the speed-limited drive torque factor.
+func (t *Transmission) ComputeWithDt(dt, driveInput, forwardSpeed, wheelOmega, maxSpeed float64) float64 {
 	refMaxSpeed := maxSpeed
 	if refMaxSpeed <= 0.0 {
 		refMaxSpeed = 500.0
@@ -137,17 +162,17 @@ func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float
 
 	gearMultiply := 1.0
 	if t.auto {
-		gearMultiply = t.autoMode(driveInput, forwardSpeed, refMaxSpeed)
+		gearMultiply = t.autoMode(dt, driveInput, forwardSpeed, wheelOmega, refMaxSpeed)
 	} else {
-		driveInput, gearMultiply = t.manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpeed)
+		driveInput, gearMultiply = t.manualMode(dt, driveInput, forwardSpeed, wheelOmega, maxSpeed, refMaxSpeed)
 	}
 
 	if maxSpeed > 0.0 && driveInput != 0.0 {
 		if driveInput > 0.0 {
-			if forwardSpeed >= maxSpeed*0.97 {
+			if forwardSpeed >= maxSpeed*0.92 {
 				driveInput = 0.0
 			} else if forwardSpeed > 0.0 {
-				r := forwardSpeed / (maxSpeed * 0.97)
+				r := forwardSpeed / (maxSpeed * 0.92)
 				driveInput *= (1.0 - r*r) * gearMultiply
 			} else {
 				driveInput *= gearMultiply

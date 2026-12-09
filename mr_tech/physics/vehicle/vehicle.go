@@ -59,7 +59,6 @@ const (
 	// High-speed maneuvers, ramp launches, and rollovers need higher angular caps than props/ragdolls.
 	vehicleMaxTiltVel = 8.0
 	vehicleMaxYawVel  = 10.0
-	squatDiveFactor   = 0.20
 )
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
@@ -287,7 +286,16 @@ func (v *Vehicle) Update(dt float64) {
 		driveInput = 0.0
 	}
 
-	driveInput = v.transmission.Compute(driveInput, forwardSpeed, v.maxSpeed)
+	var avgDriveOmega float64
+	if v.driveWheelCount > 0 {
+		for i := 0; i < v.wheelsLen; i++ {
+			if v.wheels[i].isDrive {
+				avgDriveOmega += v.wheels[i].angularVelocity
+			}
+		}
+		avgDriveOmega /= float64(v.driveWheelCount)
+	}
+	driveInput = v.transmission.ComputeWithDt(dt, driveInput, forwardSpeed, avgDriveOmega, v.maxSpeed)
 
 	steeringAngle := v.steerInput * v.maxSteerAngle
 	wheelbase := v.frontDist + v.rearDist
@@ -312,6 +320,14 @@ func (v *Vehicle) Update(dt float64) {
 	// Distribute engine torque across driven axles and left/right wheels using current wheel loads and clutch engagement
 	transmittedTorque := driveInput * v.maxEngineTorque * v.engine.GetClutch()
 	v.differential.Distribute(transmittedTorque, v.wheels)
+	if v.maxSpeed > 0.0 {
+		for i := 0; i < v.wheelsLen; i++ {
+			w := v.wheels[i]
+			if w.isDrive && w.driveTorque > 0.0 && w.angularVelocity*w.radius >= v.maxSpeed*0.98 {
+				w.driveTorque = 0.0
+			}
+		}
+	}
 
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
@@ -330,9 +346,9 @@ func (v *Vehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		// Apply tire forces with controlled longitudinal squat/dive (20% of vertical lever arm)
-		// to transfer weight naturally during braking/acceleration without inducing wheelies.
-		applyZ := cz + squatDiveFactor*(w.hitPoint[2]-cz)
+		// Apply tire forces at contact point modulated by suspension anti-dive/anti-squat geometry (0.12)
+		// so pitch/roll load transfer emerges naturally without nose-dive flips under high arcade grip.
+		applyZ := cz + 0.12*(w.hitPoint[2]-cz)
 		v.entity.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, applyZ)
 		w.ComputeRollingVisualRotationAngle(dt)
 	}

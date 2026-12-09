@@ -523,4 +523,129 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 				veh.engine.GetClutch(), vx)
 		}
 	})
+
+	// 6. Real game config.NewVehicleDefault() standstill stability (no earthquake)
+	t.Run("DefaultConfigStandstillStability", func(t *testing.T) {
+		spec := config.NewVehicleDefault()
+		chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+		veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+		veh.SetMaxSpeed(spec.MaxSpeed)
+		veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+		for _, w := range spec.Wheels {
+			veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+		}
+		veh.Finalize()
+		chassis.SetDt(dt)
+
+		for range 120 {
+			veh.Update(dt)
+			stepTestChassis(chassis)
+		}
+		wx, wy, wz := chassis.GetAngularVelocity()
+		vx, vy, vz := chassis.GetVelocity()
+		if math.Abs(wx) > 0.2 || math.Abs(wy) > 0.2 || math.Abs(wz) > 0.2 || math.Abs(vx) > 0.5 || math.Abs(vy) > 0.5 || math.Abs(vz) > 0.5 {
+			t.Fatalf("expected calm standstill with NewVehicleDefault, got v=(%.3f,%.3f,%.3f) w=(%.3f,%.3f,%.3f)",
+				vx, vy, vz, wx, wy, wz)
+		}
+	})
+}
+
+func TestVehicleOscillations(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	spec := config.NewVehicleDefault()
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.SetMaxSpeed(spec.MaxSpeed)
+	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+	for _, w := range spec.Wheels {
+		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh.Finalize()
+	chassis.SetDt(dt)
+
+	// 1. Settle on ground, then monitor 120 ticks at standstill for high-frequency vibration.
+	for range 60 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	var prevVy, prevWx, prevWy float64
+	var vyFlips, wxFlips, wyFlips int
+	var maxAbsVy, maxAbsWx, maxAbsWy float64
+	for range 120 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+		_, vy, _ := chassis.GetVelocity()
+		wx, wy, _ := chassis.GetAngularVelocity()
+		if prevVy*vy < 0 && math.Abs(vy) > 0.01 {
+			vyFlips++
+		}
+		if prevWx*wx < 0 && math.Abs(wx) > 0.01 {
+			wxFlips++
+		}
+		if prevWy*wy < 0 && math.Abs(wy) > 0.01 {
+			wyFlips++
+		}
+		prevVy, prevWx, prevWy = vy, wx, wy
+		maxAbsVy = math.Max(maxAbsVy, math.Abs(vy))
+		maxAbsWx = math.Max(maxAbsWx, math.Abs(wx))
+		maxAbsWy = math.Max(maxAbsWy, math.Abs(wy))
+	}
+	if maxAbsVy > 0.5 || maxAbsWx > 0.05 || maxAbsWy > 0.05 || vyFlips > 4 || wxFlips > 4 || wyFlips > 4 {
+		t.Fatalf("standstill oscillation detected: max=(vy=%.4f, wx=%.4f, wy=%.4f) flips=(vy=%d, wx=%d, wy=%d)",
+			maxAbsVy, maxAbsWx, maxAbsWy, vyFlips, wxFlips, wyFlips)
+	}
+
+	// 2. Accelerate, steer, brake to a stop (matched torque/mass), then verify post-stop damping without ringing.
+	chassis2 := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh2 := newTestVehicle(chassis2)
+	chassis2.SetDt(dt)
+	for range 30 {
+		veh2.Update(dt)
+		stepTestChassis(chassis2)
+	}
+	veh2.SetThrottle(1.0)
+	veh2.SetSteer(0.4)
+	for range 45 {
+		veh2.Update(dt)
+		stepTestChassis(chassis2)
+	}
+	veh2.SetThrottle(0.0)
+	veh2.SetSteer(0.0)
+	veh2.SetBrake(1.0)
+	for range 90 {
+		veh2.Update(dt)
+		stepTestChassis(chassis2)
+	}
+	veh2.SetBrake(0.0)
+
+	maxAbsVy, maxAbsWx, maxAbsWy = 0, 0, 0
+	vyFlips, wxFlips, wyFlips = 0, 0, 0
+	prevVy, prevWx, prevWy = 0, 0, 0
+	for range 60 {
+		veh2.Update(dt)
+		stepTestChassis(chassis2)
+		_, vy, _ := chassis2.GetVelocity()
+		wx, wy, _ := chassis2.GetAngularVelocity()
+		if prevVy*vy < 0 && math.Abs(vy) > 0.01 {
+			vyFlips++
+		}
+		if prevWx*wx < 0 && math.Abs(wx) > 0.01 {
+			wxFlips++
+		}
+		if prevWy*wy < 0 && math.Abs(wy) > 0.01 {
+			wyFlips++
+		}
+		prevVy, prevWx, prevWy = vy, wx, wy
+		maxAbsVy = math.Max(maxAbsVy, math.Abs(vy))
+		maxAbsWx = math.Max(maxAbsWx, math.Abs(wx))
+		maxAbsWy = math.Max(maxAbsWy, math.Abs(wy))
+	}
+	if maxAbsVy > 0.5 || maxAbsWx > 0.05 || maxAbsWy > 0.05 || vyFlips > 4 || wxFlips > 4 || wyFlips > 4 {
+		t.Fatalf("post-braking oscillation detected: max=(vy=%.4f, wx=%.4f, wy=%.4f) flips=(vy=%d, wx=%d, wy=%d)",
+			maxAbsVy, maxAbsWx, maxAbsWy, vyFlips, wxFlips, wyFlips)
+	}
 }

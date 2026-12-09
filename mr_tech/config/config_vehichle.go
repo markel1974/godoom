@@ -50,6 +50,7 @@ func NewWheelSpec() *WheelSpec {
 type VehicleSpec struct {
 	MaxEngineTorque      float64      `json:"maxEngineTorque"`
 	MaxBrakeTorque       float64      `json:"maxBrakeTorque"`
+	MaxSpeed             float64      `json:"maxSpeed"`
 	MaxSteerAngle        float64      `json:"maxSteerAngle"`
 	FrictionSlip         float64      `json:"frictionSlip"`
 	AntiRollBarStiffness float64      `json:"antiRollBarStiffness"`
@@ -67,6 +68,7 @@ func NewVehicleDefault() *VehicleSpec {
 		FrictionSlip:         2.0,
 		MaxEngineTorque:      4000000.0, //2500.0,
 		MaxBrakeTorque:       8000000.0, // 4000.0,
+		MaxSpeed:             500.0,
 		MaxSteerAngle:        math.Pi * 0.18,
 		AntiRollBarStiffness: 8000.0,
 		DownforceCoeff:       0.25,

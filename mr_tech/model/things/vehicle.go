@@ -38,6 +38,7 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	sc := veh.vehicleSpec
 
 	veh.raycastVehicle = vehicle.NewRaycastVehicle(solver.GetEntity(), veh.raycastFn, sc.MaxEngineTorque, sc.MaxBrakeTorque, sc.MaxSteerAngle, sc.AntiRollBarStiffness, sc.DownforceCoeff)
+	veh.raycastVehicle.SetMaxSpeed(sc.MaxSpeed)
 
 	// Configure solver for vehicle physics.
 	solver.SetIgnoreStatic(false)
@@ -118,7 +119,7 @@ func (v *Vehicle) raycastFn(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float
 	return dist, nx, ny, nz, true
 }
 
-// SetThrottle sets the accelerator pedal input in range [0..1].
+// SetThrottle sets the accelerator pedal input in range [-1..1] (negative = reverse).
 func (v *Vehicle) SetThrottle(throttle float64) {
 	v.raycastVehicle.SetThrottle(throttle)
 }

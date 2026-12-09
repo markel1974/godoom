@@ -27,17 +27,23 @@ func TestVehicleIntegration(t *testing.T) {
 		if cfg.Vehicle == nil {
 			t.Fatal("Vehicle spec is nil")
 		}
-		if cfg.Vehicle.WheelRadius <= 0 {
-			t.Errorf("WheelRadius should be positive, got %f", cfg.Vehicle.WheelRadius)
+		if len(cfg.Vehicle.Wheels) != 4 {
+			t.Fatalf("Expected 4 wheels, got %d", len(cfg.Vehicle.Wheels))
 		}
-		if cfg.Vehicle.MaxEngineForce <= 0 {
-			t.Errorf("MaxEngineForce should be positive, got %f", cfg.Vehicle.MaxEngineForce)
+		if cfg.Vehicle.Wheels[0].Radius <= 0 {
+			t.Errorf("Wheel Radius should be positive, got %f", cfg.Vehicle.Wheels[0].Radius)
+		}
+		if cfg.Vehicle.MaxEngineTorque <= 0 {
+			t.Errorf("MaxEngineTorque should be positive, got %f", cfg.Vehicle.MaxEngineTorque)
+		}
+		if cfg.Vehicle.MaxSpeed <= 0 {
+			t.Errorf("MaxSpeed should be positive, got %f", cfg.Vehicle.MaxSpeed)
 		}
 	})
 
 	t.Run("Vehicle config defaults", func(t *testing.T) {
-		if cfg.Vehicle.SuspensionStiff <= 0 {
-			t.Errorf("SuspensionStiff should be positive, got %f", cfg.Vehicle.SuspensionStiff)
+		if cfg.Vehicle.Wheels[0].Stiffness <= 0 {
+			t.Errorf("Wheel Stiffness should be positive, got %f", cfg.Vehicle.Wheels[0].Stiffness)
 		}
 		if cfg.Vehicle.FrictionSlip <= 0 {
 			t.Errorf("FrictionSlip should be positive, got %f", cfg.Vehicle.FrictionSlip)

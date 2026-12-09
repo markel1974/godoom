@@ -76,9 +76,6 @@ func (w *RenderOpenGL) RenderEnterVehicle() {
 	// Enter the vehicle (pass player as driver).
 	// Update vehicle state.
 	w.currentVehicle = nearestVehicle
-	w.freeLookYaw = 0
-	w.freeLookPitch = 0
-	w.useFreeLook = false
 	// Set the vehicle in the ViewMatrix so it follows the vehicle.
 	vi := en.GetViewMatrix()
 	vi.SetVehicle(nearestVehicle)
@@ -97,7 +94,6 @@ func (w *RenderOpenGL) RenderExitVehicle() {
 	}
 	// Reset vehicle state.
 	w.currentVehicle = nil
-	w.useFreeLook = false
 	// Clear the vehicle in the ViewMatrix so it follows the player again.
 	w.engine.GetViewMatrix().SetVehicle(nil)
 	// Switch camera back to first-person mode.
@@ -117,7 +113,7 @@ func (w *RenderOpenGL) switchToVehicleCamera(veh *things.Vehicle) {
 	// Update camera to follow vehicle.
 	// Note: We need to use a vehicle-specific spring limb config.
 	// For now, we'll update the current arm to use vehicle mode.
-	vi.UpdateFromVehicle(1.0/60.0, center, yaw, pitch, roll, speed, w.freeLookYaw, w.freeLookPitch, w.useFreeLook, nil)
+	vi.UpdateFromVehicle(1.0/60.0, center, yaw, pitch, roll, speed, 0, 0, false, nil)
 }
 
 // switchToFirstPersonCamera switches the view back to first-person mode.

@@ -1,7 +1,6 @@
 package vehicle
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
@@ -24,6 +23,7 @@ type RaycastVehicle struct {
 	// Drivetrain configuration
 	maxEngineTorque      float64 // Peak engine torque in N*m
 	maxBrakeTorque       float64 // Peak service brake torque in N*m
+	maxSpeed             float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
 	maxSteerAngle        float64 // Maximum steering lock (radians)
 	antiRollBarStiffness float64 // Anti-roll bar coupling stiffness (N/m)
 	downforceCoeff       float64 // Aerodynamic downforce coefficient
@@ -187,6 +187,11 @@ func (v *RaycastVehicle) SetMaxBrakeTorque(torque float64) {
 	v.maxBrakeTorque = torque
 }
 
+// SetMaxSpeed configures the maximum forward longitudinal speed (<= 0 disables the cap).
+func (v *RaycastVehicle) SetMaxSpeed(speed float64) {
+	v.maxSpeed = speed
+}
+
 // SetMaxSteerAngle sets the maximum steering lock angle in radians.
 func (v *RaycastVehicle) SetMaxSteerAngle(rad float64) {
 	v.maxSteerAngle = rad
@@ -205,9 +210,9 @@ func (v *RaycastVehicle) SetOrientation(yaw, pitch, roll float64) {
 	v.entity.SetRotationQuaternion(qx, qy, qz, qw)
 }
 
-// SetThrottle sets the vehicle throttle input, clamped to the range [0, 1].
+// SetThrottle sets the vehicle throttle input, clamped to the range [-1, 1] (negative = reverse).
 func (v *RaycastVehicle) SetThrottle(throttle float64) {
-	v.throttleInput = math.Max(0.0, math.Min(1.0, throttle))
+	v.throttleInput = math.Max(-1.0, math.Min(1.0, throttle))
 }
 
 // Update advances the vehicle simulation by dt, applying inputs, suspension, tire forces, and downforce.
@@ -233,18 +238,54 @@ func (v *RaycastVehicle) Update(dt float64) {
 	//	fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
 	//}
 
-	// Distribute driver inputs across wheels
+	// Distribute driver inputs across wheels (service brake transitions to reverse near zero forward speed).
+	const reverseEngageSpeed = 2.0
+	const reverseTorqueRatio = 0.65
+
+	forwardSpeed := vx*a0x + vy*a0y + vz*a0z
+	driveInput := v.throttleInput
+	brakeInput := v.brakeInput
+
+	if brakeInput > 0.0 && driveInput <= 0.001 {
+		if forwardSpeed <= reverseEngageSpeed {
+			driveInput = -brakeInput * reverseTorqueRatio
+			brakeInput = 0.0
+		}
+	} else if driveInput > 0.0 && forwardSpeed < -reverseEngageSpeed {
+		brakeInput = math.Max(brakeInput, driveInput)
+		driveInput = 0.0
+	}
+
+	if v.maxSpeed > 0.0 && driveInput != 0.0 {
+		if driveInput > 0.0 {
+			if forwardSpeed >= v.maxSpeed {
+				driveInput = 0.0
+			} else if forwardSpeed > 0.0 {
+				r := forwardSpeed / v.maxSpeed
+				driveInput *= 1.0 - r*r
+			}
+		} else {
+			revMax := v.maxSpeed * 0.45
+			if -forwardSpeed >= revMax {
+				driveInput = 0.0
+			} else if forwardSpeed < 0.0 {
+				r := (-forwardSpeed) / revMax
+				driveInput *= 1.0 - r*r
+			}
+		}
+	}
+
 	steeringAngle := v.steerInput * v.maxSteerAngle
 	torquePerWheel := 0.0
 	if v.driveWheelCount > 0 {
-		torquePerWheel = (v.throttleInput * v.maxEngineTorque) / float64(v.driveWheelCount)
+		torquePerWheel = (driveInput * v.maxEngineTorque) / float64(v.driveWheelCount)
 	}
 
 	for i := 0; i < v.wheelsLen; i++ {
 		wheel := v.wheels[i]
 		wheel.SetDriveTorque(torquePerWheel)
 		wheel.SetSteeringAngle(steeringAngle)
-		wheel.SetBrake(v.brakeInput, v.maxBrakeTorque, v.handbrakeInput)
+		wheel.SetBrake(brakeInput, v.maxBrakeTorque, v.handbrakeInput)
 	}
 
 	// Perform suspension raycasts and compute spring compression
@@ -281,11 +322,11 @@ func (v *RaycastVehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		if v.throttleInput > 0 {
-			w.DebugSteeringAngle()
-			_, _, avz := v.entity.GetAngularVelocity()
-			fmt.Printf("[CHASSIS] yawRate=%.6f\n", avz)
-		}
+		//if v.throttleInput > 0 {
+		//	w.DebugSteeringAngle()
+		//	_, _, avz := v.entity.GetAngularVelocity()
+		//	fmt.Printf("[CHASSIS] yawRate=%.6f\n", avz)
+		//}
 
 		// Apply tire forces at COM height (cz) to preserve yaw steering torque (rx*Fy - ry*Fx)
 		// without inducing unrealistic wheelie pitch torque from high drive forces below COM.
@@ -346,9 +387,6 @@ func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel) {
 // The force is accumulated on the entity, including torque from the point's offset.
 func (v *RaycastVehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, cz float64) {
 	ent := v.entity
-	//if v.throttleInput > 0 {
-	//	fmt.Printf("Throttle input: %f, fx: %f, fy: %f, fz: %f\n", v.throttleInput, fx, fy, fz)
-	//}
 	// Accumulate force and torque via the cinematic entity's force buffer.
 	// Entity.AddForceAtPoint internally computes the lever arm from the entity's center of mass.
 	ent.AddForceAtPoint(fx, fy, fz, px, py, pz)

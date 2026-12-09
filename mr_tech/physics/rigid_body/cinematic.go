@@ -824,7 +824,8 @@ func (e *Cinematic) Update(ax0, ax1, ax2 float64) {
 	}
 
 	// Integrate external torque first, then apply energy-preserving gyroscopic precession.
-	if e.torqueX != 0.0 || e.torqueY != 0.0 || e.torqueZ != 0.0 {
+	hasExternalTorque := e.torqueX != 0.0 || e.torqueY != 0.0 || e.torqueZ != 0.0
+	if hasExternalTorque {
 		ax, ay, az := e.applyWorldInvInertia(e.torqueX, e.torqueY, e.torqueZ)
 		e.addClampedAngular(e.dt, ax, ay, az)
 	}
@@ -870,8 +871,8 @@ func (e *Cinematic) Update(ax0, ax1, ax2 float64) {
 	e.wy = math.Max(-e.maxTiltVel, math.Min(e.maxTiltVel, e.wy))
 	e.wz = math.Max(-e.maxYawVel, math.Min(e.maxYawVel, e.wz))
 
-	// Angular sleep for face-aligned bodies, plus grounded yaw/upright jitter deadzone.
-	if !e.isTilted || (e.keepUpright && e.onGround && (ax0*ax0+ax1*ax1) < uprightSleepTiltSqThreshold) {
+	// Angular sleep for grounded face-aligned bodies, plus grounded yaw/upright jitter deadzone.
+	if !hasExternalTorque && e.onGround && (!e.isTilted || (e.keepUpright && (ax0*ax0+ax1*ax1) < uprightSleepTiltSqThreshold)) {
 		if math.Abs(e.wx) < angSleepEpsilon {
 			e.wx = 0.0
 		}
@@ -881,7 +882,7 @@ func (e *Cinematic) Update(ax0, ax1, ax2 float64) {
 		if math.Abs(e.wz) < angSleepEpsilon {
 			e.wz = 0.0
 		}
-	} else if e.onGround && (e.keepUpright || e.faceAlignCos > nearFlatFaceAlignCos) {
+	} else if !hasExternalTorque && e.onGround && (e.keepUpright || e.faceAlignCos > nearFlatFaceAlignCos) {
 		if math.Abs(e.wz) < angSleepEpsilon {
 			e.wz = 0.0
 		}

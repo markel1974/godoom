@@ -44,20 +44,24 @@ func ShortestAngleDelta(from, to float64) float64 {
 
 // ViewMatrix represents a view configuration with position, orientation, zoom level, and lighting intensity for rendering.
 type ViewMatrix struct {
-	lightIntensity  float64
-	location        *volumes.Volume
-	swayX           float64
-	swayY           float64
-	swaySensitivity float64
-	front           *aabb.Frustum
-	rear            *aabb.Frustum
-	arm             *SpringLimb
-	raycaster       IRaycaster
-	arms            []*SpringLimb
-	armsIdx         int
-	armSniper       *SpringLimb
-	firstPerson     *SpringLimb
-	vehicle         *things.Vehicle // Current vehicle being followed (nil if not in vehicle)
+	lightIntensity       float64
+	location             *volumes.Volume
+	swayX                float64
+	swayY                float64
+	swaySensitivity      float64
+	front                *aabb.Frustum
+	rear                 *aabb.Frustum
+	arm                  *SpringLimb
+	raycaster            IRaycaster
+	arms                 []*SpringLimb
+	armsIdx              int
+	armSniper            *SpringLimb
+	firstPerson          *SpringLimb
+	vehicle              *things.Vehicle // Current vehicle being followed (nil if not in vehicle)
+	vehicleFreeLookYaw   float64
+	vehicleFreeLookPitch float64
+	vehicleFreeLook      bool
+	vehicleFreeLookTimer float64
 }
 
 // NewViewMatrix creates and returns a new instance of ViewMatrix with the preset camera arms.
@@ -260,7 +264,18 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 		pitch := vi.vehicle.GetPitch()
 		roll := vi.vehicle.GetRoll()
 		speed := vi.vehicle.GetSpeed()
-		vi.arm.UpdateFromVehicle(dt, geometry.XYZ{X: centerX, Y: centerY, Z: centerZ}, yaw, pitch, roll, speed, 0, 0, false, vi.raycaster)
+		if vi.vehicleFreeLook {
+			decay := dt
+			if speed > 10.0 {
+				decay *= 2.0
+			}
+			vi.vehicleFreeLookTimer -= decay
+			if vi.vehicleFreeLookTimer <= 0.0 {
+				vi.vehicleFreeLook = false
+				vi.vehicleFreeLookTimer = 0.0
+			}
+		}
+		vi.arm.UpdateFromVehicle(dt, geometry.XYZ{X: centerX, Y: centerY, Z: centerZ}, yaw, pitch, roll, speed, vi.vehicleFreeLookYaw, vi.vehicleFreeLookPitch, vi.vehicleFreeLook, vi.raycaster)
 		return
 	}
 	vi.firstPerson.UpdateFromPlayer(dt, player, vi.raycaster)
@@ -272,6 +287,28 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 // SetVehicle sets the current vehicle to follow (nil to clear).
 func (vi *ViewMatrix) SetVehicle(veh *things.Vehicle) {
 	vi.vehicle = veh
+	vi.vehicleFreeLook = false
+	vi.vehicleFreeLookTimer = 0.0
+}
+
+// AddVehicleFreeLook applies mouse look deltas while in a vehicle and schedules automatic recentering.
+func (vi *ViewMatrix) AddVehicleFreeLook(deltaYaw, deltaPitch float64) {
+	if vi.vehicle == nil {
+		return
+	}
+	if !vi.vehicleFreeLook {
+		vi.vehicleFreeLookYaw = vi.vehicle.GetYaw()
+		vi.vehicleFreeLookPitch = vi.vehicle.GetPitch()
+	}
+	vi.vehicleFreeLookYaw += deltaYaw
+	vi.vehicleFreeLookPitch += deltaPitch
+	if vi.vehicleFreeLookPitch > 1.5 {
+		vi.vehicleFreeLookPitch = 1.5
+	} else if vi.vehicleFreeLookPitch < -1.5 {
+		vi.vehicleFreeLookPitch = -1.5
+	}
+	vi.vehicleFreeLook = true
+	vi.vehicleFreeLookTimer = 1.5
 }
 
 // UpdateFromVehicle updates the ViewMatrix from vehicle state for vehicle-follow camera mode.

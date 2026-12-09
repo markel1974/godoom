@@ -294,7 +294,7 @@ func (w *Wheel) ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y
 		if w.brakeTorque > 0.0 && w.radius > 0.0 {
 			maxBrakeF := w.brakeTorque / w.radius
 			if math.Abs(w.vLong) > 0.05 {
-				w.longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(w.vLong)*1500.0), w.vLong)
+				w.longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(w.vLong)*3000.0), w.vLong)
 			}
 		}
 	}

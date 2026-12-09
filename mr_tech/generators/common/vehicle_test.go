@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/markel1974/godoom/mr_tech/config"
-	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/generators/common"
+	"github.com/markel1974/godoom/mr_tech/geometry"
 )
 
 // TestVehicleTransformation demonstrates transforming a medikit into a vehicle for testing.
@@ -51,7 +51,7 @@ func TestVehicleTransformation(t *testing.T) {
 		}
 
 		t.Logf("Vehicle created: ID=%s, Kind=%v, Mass=%f", veh.Id, veh.Kind, veh.Mass)
-		t.Logf("Vehicle spec: WheelRadius=%f, MaxEngineForce=%f", vehCfg.Vehicle.WheelRadius, vehCfg.Vehicle.MaxEngineForce)
+		t.Logf("Vehicle spec: WheelRadius=%f, MaxEngineTorque=%f", vehCfg.Vehicle.Wheels[0].Radius, vehCfg.Vehicle.MaxEngineTorque)
 	})
 
 	t.Run("Compare medikit and vehicle configs", func(t *testing.T) {

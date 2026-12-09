@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
@@ -28,6 +29,22 @@ func newTestVehicleChassis(mass, cx, cy, cz, w, h, d float64) *rigid_body.Entity
 	return ent
 }
 
+func newTestVehicle(chassis *rigid_body.Entity) *RaycastVehicle {
+	spec := config.NewVehicleDefault()
+	spec.MaxEngineTorque = 4000.0
+	spec.MaxBrakeTorque = 6000.0
+	spec.MaxSpeed = 40.0
+	spec.AntiRollBarStiffness = 2000.0
+	veh := NewRaycastVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.SetMaxSpeed(spec.MaxSpeed)
+	veh.Setup(0.4, 0.35, 0.35, 0.2)
+	for _, w := range spec.Wheels {
+		veh.AddWheel(0.4, 0.6, 1.0, 28000.0, 2200.0, 3200.0, 2.0, 15.0, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh.Finalize()
+	return veh
+}
+
 func stepTestChassis(ent *rigid_body.Entity) {
 	ent.Update()
 	dx, dy, dz := ent.GetFrameDisplacement()
@@ -38,28 +55,27 @@ func TestVehicleSuspensionSettling(t *testing.T) {
 	rigid_body.SetFps(60)
 	defer rigid_body.SetFps(120)
 
-	// Sedan chassis with COM at Z = 0.8m above ground
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 1.8, 4.2, 1.4)
-	veh := NewRaycastVehicle(chassis, flatFloorRaycast)
-	veh.SetupDefault(0.9, 1.4, 1.4, -0.2)
+	// Sedan chassis with COM at Z = 0.8m above ground (X=length, Y=width, Z=height)
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
 
 	dt := 1.0 / 60.0
 	chassis.SetDt(dt)
 
 	// Simulate 120 frames (2 seconds) of resting on suspension
-	for step := 0; step < 120; step++ {
+	for range 120 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
 
 	// All 4 wheels must be contacting ground with positive suspension support force
 	for i := 0; i < veh.WheelsLen(); i++ {
-		w := veh.GetWheel(i)
+		w := veh.wheels[i]
 		if !w.inContact {
 			t.Fatalf("expected wheel %d to contact ground", i)
 		}
-		if w.SuspensionForce < 1000.0 {
-			t.Fatalf("wheel %d suspension force too low: %.1f N", i, w.SuspensionForce)
+		if w.suspensionForce < 1000.0 {
+			t.Fatalf("wheel %d suspension force too low: %.1f N", i, w.suspensionForce)
 		}
 	}
 
@@ -70,46 +86,93 @@ func TestVehicleSuspensionSettling(t *testing.T) {
 	}
 }
 
-func TestVehicleDriveAndBraking(t *testing.T) {
+func TestVehicleDriveBrakingAndReverse(t *testing.T) {
 	rigid_body.SetFps(60)
 	defer rigid_body.SetFps(120)
 
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.6, 1.8, 4.2, 1.4)
-	veh := NewRaycastVehicle(chassis, flatFloorRaycast)
-	veh.SetupDefault(0.9, 1.4, 1.4, -0.2)
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
 
 	dt := 1.0 / 60.0
 	chassis.SetDt(dt)
 
 	// 1. Settle on ground for 30 ticks
-	for step := 0; step < 30; step++ {
+	for range 30 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
 
-	// 2. Full throttle forward along Y axis for 60 ticks (1 second)
+	// 2. Full throttle forward along +X axis for 60 ticks (1 second)
 	veh.SetThrottle(1.0)
-	for step := 0; step < 60; step++ {
+	for range 60 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
 
-	_, vyAccel, _ := chassis.GetVelocity()
-	if vyAccel < 5.0 {
-		t.Fatalf("vehicle failed to accelerate forward: vy = %.2f m/s", vyAccel)
+	vxAccel, _, _ := chassis.GetVelocity()
+	if vxAccel < 5.0 {
+		t.Fatalf("vehicle failed to accelerate forward: vx = %.2f m/s", vxAccel)
 	}
 
-	// 3. Full braking for 60 ticks
+	// 3. Brake with S (SetBrake) until stopped/slowed
 	veh.SetThrottle(0.0)
 	veh.SetBrake(1.0)
-	for step := 0; step < 60; step++ {
+	for range 30 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
 
-	_, vyBrake, _ := chassis.GetVelocity()
-	if vyBrake >= vyAccel*0.4 {
-		t.Fatalf("vehicle failed to brake effectively: vy before=%.2f, after=%.2f", vyAccel, vyBrake)
+	vxBrake, _, _ := chassis.GetVelocity()
+	if vxBrake >= vxAccel*0.4 {
+		t.Fatalf("vehicle failed to brake effectively: vx before=%.2f, after=%.2f", vxAccel, vxBrake)
+	}
+
+	// 4. Continue holding S -> transitions into reverse gear
+	for range 60 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	vxRev, _, _ := chassis.GetVelocity()
+	if vxRev >= -2.0 {
+		t.Fatalf("vehicle failed to engage reverse gear: vx = %.2f", vxRev)
+	}
+
+	// 5. Press W while reversing -> brakes reverse then accelerates forward again
+	veh.SetBrake(0.0)
+	veh.SetThrottle(1.0)
+	for range 90 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	vxBackFwd, _, _ := chassis.GetVelocity()
+	if vxBackFwd <= 2.0 {
+		t.Fatalf("vehicle failed to recover from reverse to forward: vx = %.2f", vxBackFwd)
+	}
+}
+
+func TestVehicleMaxSpeedCap(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+	veh.SetMaxEngineTorque(50000.0)
+	veh.SetMaxSpeed(15.0)
+
+	dt := 1.0 / 60.0
+	chassis.SetDt(dt)
+
+	veh.SetThrottle(1.0)
+	for range 120 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	vx, _, _ := chassis.GetVelocity()
+	if vx > 15.5 {
+		t.Fatalf("expected forward speed capped near MaxSpeed=15.0, got vx=%.2f", vx)
 	}
 }
 
@@ -117,31 +180,30 @@ func TestVehicleSteeringAndCornering(t *testing.T) {
 	rigid_body.SetFps(60)
 	defer rigid_body.SetFps(120)
 
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.6, 1.8, 4.2, 1.4)
-	veh := NewRaycastVehicle(chassis, flatFloorRaycast)
-	veh.SetupDefault(0.9, 1.4, 1.4, -0.2)
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
 
 	dt := 1.0 / 60.0
 	chassis.SetDt(dt)
 
 	// Settle and accelerate forward
 	veh.SetThrottle(1.0)
-	for step := 0; step < 60; step++ {
+	for range 60 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
 
 	// Apply left steer while driving
 	veh.SetSteer(1.0)
-	for step := 0; step < 40; step++ {
+	for range 40 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
 
-	// Vehicle must develop yaw rate (turning around Z axis)
+	// Vehicle must develop positive yaw rate (turning left around +Z axis)
 	_, _, wz := chassis.GetAngularVelocity()
-	if math.Abs(wz) < 0.15 {
-		t.Fatalf("vehicle failed to generate cornering yaw response: wz = %.4f", wz)
+	if wz < 0.15 {
+		t.Fatalf("vehicle failed to generate left cornering yaw response: wz = %.4f", wz)
 	}
 }
 
@@ -149,16 +211,15 @@ func TestVehicleHandbrakeDrift(t *testing.T) {
 	rigid_body.SetFps(60)
 	defer rigid_body.SetFps(120)
 
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.6, 1.8, 4.2, 1.4)
-	veh := NewRaycastVehicle(chassis, flatFloorRaycast)
-	veh.SetupDefault(0.9, 1.4, 1.4, -0.2)
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
 
 	dt := 1.0 / 60.0
 	chassis.SetDt(dt)
 
 	// Accelerate to high speed
 	veh.SetThrottle(1.0)
-	for step := 0; step < 80; step++ {
+	for range 80 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
@@ -166,14 +227,14 @@ func TestVehicleHandbrakeDrift(t *testing.T) {
 	// Turn and rip handbrake!
 	veh.SetSteer(1.0)
 	veh.SetHandbrake(true)
-	for step := 0; step < 20; step++ {
+	for range 20 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}
 
 	// Rear wheels must have high skid factor indicating drift
-	rearLeft := veh.GetWheel(2)
-	rearRight := veh.GetWheel(3)
+	rearLeft := veh.wheels[2]
+	rearRight := veh.wheels[3]
 	if rearLeft.skidFactor < 0.5 && rearRight.skidFactor < 0.5 {
 		t.Fatalf("expected rear wheels to break traction during handbrake drift: left=%.2f, right=%.2f",
 			rearLeft.skidFactor, rearRight.skidFactor)
@@ -181,9 +242,8 @@ func TestVehicleHandbrakeDrift(t *testing.T) {
 }
 
 func TestVehicleZeroHeapAllocations(t *testing.T) {
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.6, 1.8, 4.2, 1.4)
-	veh := NewRaycastVehicle(chassis, flatFloorRaycast)
-	veh.SetupDefault(0.9, 1.4, 1.4, -0.2)
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
 
 	dt := 1.0 / 60.0
 	veh.SetThrottle(0.8)
@@ -198,9 +258,8 @@ func TestVehicleZeroHeapAllocations(t *testing.T) {
 }
 
 func TestVehicleChassisAngularVelocityLimits(t *testing.T) {
-	chassis := newTestVehicleChassis(1500.0, 0, 0, 2.0, 1.8, 4.2, 1.4)
-	veh := NewRaycastVehicle(chassis, flatFloorRaycast)
-	veh.SetupDefault(0.9, 1.4, 1.4, -0.2)
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 2.0, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
 
 	maxTilt, maxYaw := chassis.GetAngularVelocityLimits()
 	if maxTilt != vehicleMaxTiltVel || maxYaw != vehicleMaxYawVel {
@@ -208,14 +267,14 @@ func TestVehicleChassisAngularVelocityLimits(t *testing.T) {
 	}
 
 	// Apply strong off-center side impact producing > 2.5 rad/s roll and > 4.5 rad/s yaw without exceeding vehicle caps.
-	veh.applyWorldForceAtPoint(18000.0, 0.0, 0.0, 0.9, 2.0, 1.2, 0.0, 0.0, 2.0)
+	veh.applyWorldForceAtPoint(0.0, 500000.0, 0.0, 2.0, 0.9, 1.2, 0.0, 0.0, 2.0)
 	dt := 1.0 / 60.0
 	chassis.SetDt(dt)
 	stepTestChassis(chassis)
 
-	_, wy, wz := chassis.GetAngularVelocity()
-	if math.Abs(wy) <= 2.5 || math.Abs(wy) > vehicleMaxTiltVel {
-		t.Fatalf("expected vehicle pitch/roll beyond prop cap 2.5 and <= %v, got wy=%v", vehicleMaxTiltVel, wy)
+	wx, _, wz := chassis.GetAngularVelocity()
+	if math.Abs(wx) <= 2.5 || math.Abs(wx) > vehicleMaxTiltVel {
+		t.Fatalf("expected vehicle roll beyond prop cap 2.5 and <= %v, got wx=%v", vehicleMaxTiltVel, wx)
 	}
 	if math.Abs(wz) <= 4.5 || math.Abs(wz) > vehicleMaxYawVel {
 		t.Fatalf("expected vehicle yaw beyond prop cap 4.5 and <= %v, got wz=%v", vehicleMaxYawVel, wz)

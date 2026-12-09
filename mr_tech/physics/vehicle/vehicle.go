@@ -332,7 +332,7 @@ func (v *Vehicle) Update(dt float64) {
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
 	if v.maxSpeed > 0.0 && driveWheelCount > 0 && axleTorque > 0.0 {
 		var avgWheelSpeed float64
-		for i := 0; i < wheelsLen; i++ {
+		for i := range wheelsLen {
 			wheel := v.differential.GetWheelAt(i)
 			if wheel.IsDrive() {
 				avgWheelSpeed += wheel.GetAngularVelocity() * wheel.GetRadius()

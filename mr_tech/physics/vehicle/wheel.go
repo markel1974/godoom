@@ -30,6 +30,7 @@ type Wheel struct {
 	bLat, cLat, eLat    float64 // Pacejka lateral B, C, E
 	loadSensitivity     float64 // Vertical load sensitivity attenuation factor
 	referenceLoad       float64 // Reference normal load Fn0 (N)
+	relaxationLength    float64 // Tire transient relaxation length (m / world units)
 
 	// Mechanical roles
 	isFront     bool // Located on front axle
@@ -54,10 +55,11 @@ type Wheel struct {
 	camberAngle     float64 // Dynamic suspension camber angle (rad)
 	skidFactor      float64 // Combined skid intensity [0..1] for tire smoke / skidmarks
 
-	vLong     float64
-	vLat      float64
-	latForce  float64
-	longForce float64
+	vLong         float64
+	vLat          float64
+	latForce      float64
+	latForceState float64 // Transient lateral force state for relaxation length
+	longForce     float64
 
 	suspension *Suspension
 }
@@ -84,6 +86,7 @@ func NewWheel(idx int, raycastFn RaycastFn, hx, hy, hz float64, radius, restLeng
 		eLat:               0.25,
 		loadSensitivity:    0.08,
 		referenceLoad:      4000.0,
+		relaxationLength:   math.Max(radius*0.6, 0.20),
 		isFront:            isFront,
 		isSteerable:        isSteerable,
 		isDrive:            isDrive,
@@ -224,6 +227,7 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 		w.longSlip = 0.0
 		w.slipAngle = 0.0
 		w.camberAngle = 0.0
+		w.latForceState = 0.0
 	}
 }
 
@@ -338,35 +342,17 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	maxFrictionForce := fn * muEff
 	camberGrip := 1.0 - 0.12*math.Abs(w.camberAngle)
 
-	// Lateral force via Pacejka Magic Formula (B, C, D, E):
-	// Derive B_lat from target cornering stiffness C_alpha = B * C * D so small-slip stiffness
-	// remains well-conditioned regardless of Grip/CornerStiff scale, while saturating via Pacejka.
-	effLong := math.Max(math.Abs(w.vLong), 2.0)
-	w.slipAngle = math.Atan2(w.vLat, effLong)
-	cAlpha := w.corneringStiffness * 50.0 * effLong
-	bLat := w.bLat
-	if maxFrictionForce > 1e-6 && w.cLat > 1e-6 {
-		bLat = cAlpha / (w.cLat * maxFrictionForce)
-	}
-	lowSpeedScale := 1.0
-	if effSpeed := math.Hypot(w.vLong, w.vLat); effSpeed < 0.8 {
-		r := effSpeed / 0.8
-		lowSpeedScale = r * r
-	}
-	w.latForce = -maxFrictionForce * camberGrip * pacejkaMagicFormula(w.slipAngle, bLat, w.cLat, w.eLat) * lowSpeedScale
-
 	// Rotational wheel inertia sub-stepping + longitudinal slip ratio kappa
 	w.longForce = 0.0
 	w.longSlip = 0.0
 	if w.handbrake {
 		w.angularVelocity = 0.0
 		w.longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
-		w.latForce *= 0.25 // Locked wheel loses lateral cornering grip
 		w.longSlip = -math.Copysign(1.0, w.vLong)
 		w.skidFactor = 1.0
 	} else {
 		// Unified rotational wheel dynamics: I_w * d(omega)/dt = T_drive - T_brake - (F_long + F_roll) * R
-		const subSteps = 4
+		const subSteps = 8
 		subDt := dt / float64(subSteps)
 		denom := math.Max(math.Abs(w.vLong), 2.5)
 		rollingF := 0.0
@@ -377,17 +363,21 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		standstillScale := 1.0
 		if w.driveTorque == 0.0 && w.brakeTorque == 0.0 {
 			effSpeed := math.Max(math.Abs(w.vLong), math.Abs(w.angularVelocity*w.radius))
-			if effSpeed < 0.5 {
-				r := effSpeed / 0.5
+			if effSpeed < 0.3 {
+				standstillScale = 0.0
+			} else if effSpeed < 0.8 {
+				r := (effSpeed - 0.3) / 0.5
 				standstillScale = r * r
 			}
 		}
 
-		// Initial linear slope of Pacejka longitudinal curve: B_long * C_long * D
-		longSlope := w.bLong * w.cLong * maxFrictionForce * standstillScale
+		omegaZero := 0.0
+		if w.radius > 1e-4 {
+			omegaZero = w.vLong / w.radius
+		}
 
 		var avgLongF, lastKappa float64
-		for s := 0; s < subSteps; s++ {
+		for range subSteps {
 			vWheel := w.angularVelocity * w.radius
 			kappa := (vWheel - w.vLong) / denom
 			if kappa > 3.0 {
@@ -410,19 +400,33 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 						netTorque = 0.0
 					}
 				}
-				// Semi-implicit rotational damping term prevents stiff-tire oscillation at high mu*Fn.
-				dTorqueDOmega := 0.0
-				if math.Abs(kappa) < 0.15 {
-					dTorqueDOmega = (longSlope * w.radius * w.radius) / denom
-				}
-				effInertia := w.inertia + dTorqueDOmega*subDt
 				prevAngVel := w.angularVelocity
-				w.angularVelocity += (netTorque / effInertia) * subDt
+				w.angularVelocity += (netTorque / w.inertia) * subDt
+				// Prevent stiff-tire substep overshoot across synchronous rolling speed (vLong / R)
+				if (prevAngVel-omegaZero)*(w.angularVelocity-omegaZero) < 0.0 && math.Abs(w.driveTorque) <= maxFrictionForce*w.radius {
+					w.angularVelocity = omegaZero
+				}
 				if w.brakeTorque > 0.0 && prevAngVel*w.angularVelocity < 0.0 {
 					w.angularVelocity = 0.0
 				}
+				// Prevent runaway wheelspin under high arcade torque so releasing throttle stops acceleration immediately
+				if w.radius > 1e-4 {
+					maxSpinDelta := math.Max(math.Abs(w.vLong)*0.35, 12.0) / w.radius
+					if w.driveTorque == 0.0 {
+						// When off-throttle, wheel cannot keep spinning faster than road speed to propel the car
+						if w.vLong >= 0.0 && w.angularVelocity > omegaZero {
+							w.angularVelocity = omegaZero
+						} else if w.vLong < 0.0 && w.angularVelocity < omegaZero {
+							w.angularVelocity = omegaZero
+						}
+					} else if w.angularVelocity > omegaZero+maxSpinDelta {
+						w.angularVelocity = omegaZero + maxSpinDelta
+					} else if w.angularVelocity < omegaZero-maxSpinDelta {
+						w.angularVelocity = omegaZero - maxSpinDelta
+					}
+				}
 
-				// Evaluate longitudinal force at updated wheel angular velocity (semi-implicit)
+				// Evaluate longitudinal force at updated wheel angular velocity
 				vWheelUpdated := w.angularVelocity * w.radius
 				kappa = (vWheelUpdated - w.vLong) / denom
 				if kappa > 3.0 {
@@ -438,7 +442,51 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		}
 		w.longForce = avgLongF/float64(subSteps) + rollingF
 		w.longSlip = lastKappa
+	}
 
+	// Lateral force via Pacejka Magic Formula (B, C, D, E):
+	// Cornering stiffness is calibrated to vertical load (independent of longitudinal speed),
+	// attenuated by longitudinal slip usage (combined slip), and filtered via relaxation length.
+	effLong := math.Max(math.Abs(w.vLong), 2.0)
+	w.slipAngle = math.Atan2(w.vLat, effLong)
+	loadNorm := fn / math.Max(w.referenceLoad, 1.0)
+	if loadNorm > 2.5 {
+		loadNorm = 2.5
+	}
+	cAlpha := w.corneringStiffness * 450.0 * math.Max(loadNorm, 0.25) * math.Sqrt(math.Max(w.frictionSlip, 1.0))
+	longUsage := math.Min(0.65, math.Abs(w.longSlip)*0.45)
+	latCapacity := maxFrictionForce * camberGrip * math.Sqrt(math.Max(0.25, 1.0-longUsage*longUsage))
+	if w.handbrake {
+		latCapacity *= 0.25 // Locked wheel loses lateral cornering grip
+	}
+	bLat := w.bLat
+	if latCapacity > 1e-6 && w.cLat > 1e-6 {
+		bLat = cAlpha / (w.cLat * latCapacity)
+	}
+	targetLatForce := -latCapacity * pacejkaMagicFormula(w.slipAngle, bLat, w.cLat, w.eLat)
+	// Universal Nyquist stability bound: prevent single-frame vLat sign-reversal at any speed or gravity.
+	if dt > 0.0 {
+		maxNyquistLat := 12000.0 * math.Abs(w.vLat)
+		if math.Abs(w.vLong) < 4.0 {
+			blend := 0.0
+			if math.Abs(w.vLong) > 1.5 {
+				blend = (math.Abs(w.vLong) - 1.5) / 2.5
+			}
+			maxNyquistLat = (4500.0 + blend*7500.0) * math.Abs(w.vLat)
+		}
+		if math.Abs(targetLatForce) > maxNyquistLat {
+			targetLatForce = math.Copysign(maxNyquistLat, targetLatForce)
+		}
+	}
+	relaxAlpha := 1.0
+	if dt > 0.0 && w.relaxationLength > 1e-4 {
+		rollDist := math.Max(math.Abs(w.vLong), 1.0) * dt
+		relaxAlpha = math.Min(1.0, rollDist/w.relaxationLength+25.0*dt)
+	}
+	w.latForceState += relaxAlpha * (targetLatForce - w.latForceState)
+	w.latForce = w.latForceState
+
+	if !w.handbrake {
 		latSkid := math.Min(1.0, math.Abs(w.vLat)/(math.Abs(w.vLong)+2.0))
 		longSkid := math.Min(1.0, math.Abs(w.longSlip)/0.35)
 		w.skidFactor = math.Max(latSkid, longSkid)

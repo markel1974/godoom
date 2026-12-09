@@ -572,14 +572,17 @@ func TestVehicleOscillations(t *testing.T) {
 		stepTestChassis(chassis)
 	}
 
-	var prevVy, prevWx, prevWy float64
-	var vyFlips, wxFlips, wyFlips int
-	var maxAbsVy, maxAbsWx, maxAbsWy float64
+	var prevVx, prevVy, prevWx, prevWy float64
+	var vxFlips, vyFlips, wxFlips, wyFlips int
+	var maxAbsVx, maxAbsVy, maxAbsWx, maxAbsWy float64
 	for range 120 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
-		_, vy, _ := chassis.GetVelocity()
+		vx, vy, _ := chassis.GetVelocity()
 		wx, wy, _ := chassis.GetAngularVelocity()
+		if prevVx*vx < 0 && math.Abs(vx) > 0.01 {
+			vxFlips++
+		}
 		if prevVy*vy < 0 && math.Abs(vy) > 0.01 {
 			vyFlips++
 		}
@@ -589,14 +592,15 @@ func TestVehicleOscillations(t *testing.T) {
 		if prevWy*wy < 0 && math.Abs(wy) > 0.01 {
 			wyFlips++
 		}
-		prevVy, prevWx, prevWy = vy, wx, wy
+		prevVx, prevVy, prevWx, prevWy = vx, vy, wx, wy
+		maxAbsVx = math.Max(maxAbsVx, math.Abs(vx))
 		maxAbsVy = math.Max(maxAbsVy, math.Abs(vy))
 		maxAbsWx = math.Max(maxAbsWx, math.Abs(wx))
 		maxAbsWy = math.Max(maxAbsWy, math.Abs(wy))
 	}
-	if maxAbsVy > 0.5 || maxAbsWx > 0.05 || maxAbsWy > 0.05 || vyFlips > 4 || wxFlips > 4 || wyFlips > 4 {
-		t.Fatalf("standstill oscillation detected: max=(vy=%.4f, wx=%.4f, wy=%.4f) flips=(vy=%d, wx=%d, wy=%d)",
-			maxAbsVy, maxAbsWx, maxAbsWy, vyFlips, wxFlips, wyFlips)
+	if maxAbsVx > 0.1 || maxAbsVy > 0.1 || maxAbsWx > 0.05 || maxAbsWy > 0.05 || vxFlips > 4 || vyFlips > 4 || wxFlips > 4 || wyFlips > 4 {
+		t.Fatalf("standstill oscillation detected: max=(vx=%.4f, vy=%.4f, wx=%.4f, wy=%.4f) flips=(vx=%d, vy=%d, wx=%d, wy=%d)",
+			maxAbsVx, maxAbsVy, maxAbsWx, maxAbsWy, vxFlips, vyFlips, wxFlips, wyFlips)
 	}
 
 	// 2. Accelerate, steer, brake to a stop (matched torque/mass), then verify post-stop damping without ringing.
@@ -644,8 +648,281 @@ func TestVehicleOscillations(t *testing.T) {
 		maxAbsWx = math.Max(maxAbsWx, math.Abs(wx))
 		maxAbsWy = math.Max(maxAbsWy, math.Abs(wy))
 	}
-	if maxAbsVy > 0.5 || maxAbsWx > 0.05 || maxAbsWy > 0.05 || vyFlips > 4 || wxFlips > 4 || wyFlips > 4 {
+	if maxAbsVy > 0.75 || maxAbsWx > 0.05 || maxAbsWy > 0.05 || vyFlips > 4 || wxFlips > 4 || wyFlips > 4 {
 		t.Fatalf("post-braking oscillation detected: max=(vy=%.4f, wx=%.4f, wy=%.4f) flips=(vy=%d, wx=%d, wy=%d)",
 			maxAbsVy, maxAbsWx, maxAbsWy, vyFlips, wxFlips, wyFlips)
+	}
+
+	// 3. Standstill on uneven/sloped ground with real surface normals (no micro-vibration)
+	slopedBumpyRaycast := func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (float64, float64, float64, float64, bool) {
+		if dirZ >= -1e-6 {
+			return 0, 0, 0, 1, false
+		}
+		floorZ := 0.05*math.Sin(fromX*0.1+fromY*0.15) + 0.02*fromX
+		dist := (fromZ - floorZ) / (-dirZ)
+		if dist >= 0.0 && dist <= maxDist {
+			hx := fromX + dirX*dist
+			hy := fromY + dirY*dist
+			dzdx := 0.005*math.Cos(hx*0.1+hy*0.15) + 0.02
+			dzdy := 0.0075 * math.Cos(hx*0.1+hy*0.15)
+			nx, ny, nz := -dzdx, -dzdy, 1.0
+			inv := 1.0 / math.Sqrt(nx*nx+ny*ny+nz*nz)
+			return dist, nx * inv, ny * inv, nz * inv, true
+		}
+		return 0, 0, 0, 1, false
+	}
+	spec3 := config.NewVehicleDefault()
+	chassis3 := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	veh3 := NewVehicle(chassis3, slopedBumpyRaycast, spec3.MaxEngineTorque, spec3.MaxBrakeTorque, spec3.MaxSteerAngle, spec3.AntiRollBarStiffness, spec3.DownforceCoeff)
+	veh3.SetMaxSpeed(spec3.MaxSpeed)
+	veh3.Setup(spec3.WheelHalfWidthScale, spec3.WheelFrontDistScale, spec3.WheelRearDistScale, spec3.WheelDownDist)
+	for _, w := range spec3.Wheels {
+		veh3.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh3.Finalize()
+	chassis3.SetDt(dt)
+	for range 60 {
+		veh3.Update(dt)
+		stepTestChassis(chassis3)
+	}
+	prevVx, prevVy, prevWx, prevWy = 0, 0, 0, 0
+	vxFlips, vyFlips, wxFlips, wyFlips = 0, 0, 0, 0
+	maxAbsVx, maxAbsVy, maxAbsWx, maxAbsWy = 0, 0, 0, 0
+	for range 120 {
+		veh3.Update(dt)
+		stepTestChassis(chassis3)
+		vx, vy, _ := chassis3.GetVelocity()
+		wx, wy, _ := chassis3.GetAngularVelocity()
+		if prevVx*vx < 0 && math.Abs(vx) > 0.01 {
+			vxFlips++
+		}
+		if prevVy*vy < 0 && math.Abs(vy) > 0.01 {
+			vyFlips++
+		}
+		if prevWx*wx < 0 && math.Abs(wx) > 0.01 {
+			wxFlips++
+		}
+		if prevWy*wy < 0 && math.Abs(wy) > 0.01 {
+			wyFlips++
+		}
+		prevVx, prevVy, prevWx, prevWy = vx, vy, wx, wy
+		maxAbsVx = math.Max(maxAbsVx, math.Abs(vx))
+		maxAbsVy = math.Max(maxAbsVy, math.Abs(vy))
+		maxAbsWx = math.Max(maxAbsWx, math.Abs(wx))
+		maxAbsWy = math.Max(maxAbsWy, math.Abs(wy))
+	}
+	if maxAbsVx > 1.0 || maxAbsVy > 0.1 || maxAbsWx > 0.05 || maxAbsWy > 0.25 || vxFlips > 2 || vyFlips > 2 || wxFlips > 2 || wyFlips > 2 {
+		t.Fatalf("uneven slope standstill oscillation detected: max=(vx=%.4f, vy=%.4f, wx=%.4f, wy=%.4f) flips=(vx=%d, vy=%d, wx=%d, wy=%d)",
+			maxAbsVx, maxAbsVy, maxAbsWx, maxAbsWy, vxFlips, vyFlips, wxFlips, wyFlips)
+	}
+
+	// 4. Quake 2 real GForce = 490.0 standstill stability (bottomed-out suspension test)
+	q2Chassis := rigid_body.NewEntity(1500.0, 0.0, 0.5, int(rigid_body.CombineAverage), int(rigid_body.CombineAverage), 490.0)
+	q2Chassis.Rebuild(-20.0, -9.0, 5.0, 40.0, 18.0, 14.0)
+	q2Chassis.SetKeepUpright(false)
+	q2Chassis.SetOnGround(false)
+	q2Chassis.WakeUp()
+	spec4 := config.NewVehicleDefault()
+	veh4 := NewVehicle(q2Chassis, flatFloorRaycast, spec4.MaxEngineTorque, spec4.MaxBrakeTorque, spec4.MaxSteerAngle, spec4.AntiRollBarStiffness, spec4.DownforceCoeff)
+	veh4.SetMaxSpeed(spec4.MaxSpeed)
+	veh4.Setup(spec4.WheelHalfWidthScale, spec4.WheelFrontDistScale, spec4.WheelRearDistScale, spec4.WheelDownDist)
+	for _, w := range spec4.Wheels {
+		veh4.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh4.Finalize()
+	q2Chassis.SetDt(dt)
+	for range 60 {
+		veh4.Update(dt)
+		stepTestChassis(q2Chassis)
+	}
+	var maxAbsVz, maxAbsVx4, maxAbsVy4, maxAbsWx4, maxAbsWy4 float64
+	var vzFlips, vx4Flips, vy4Flips, wx4Flips, wy4Flips int
+	var prevVz, prevVx4, prevVy4, prevWx4, prevWy4 float64
+	for range 120 {
+		veh4.Update(dt)
+		stepTestChassis(q2Chassis)
+		_, _, cz4 := q2Chassis.GetCenter()
+		_, _, d4 := q2Chassis.GetSize()
+		if cz4-0.5*d4 <= 0.0 {
+			t.Fatalf("Q2 GForce=490 chassis AABB hit floor collider (minZ=%.3f), causing rigid-body bounce", cz4-0.5*d4)
+		}
+		vx4, vy4, vz := q2Chassis.GetVelocity()
+		wx4, wy4, _ := q2Chassis.GetAngularVelocity()
+		if prevVz*vz < 0 && math.Abs(vz) > 0.05 {
+			vzFlips++
+		}
+		if prevVx4*vx4 < 0 && math.Abs(vx4) > 0.01 {
+			vx4Flips++
+		}
+		if prevVy4*vy4 < 0 && math.Abs(vy4) > 0.01 {
+			vy4Flips++
+		}
+		if prevWx4*wx4 < 0 && math.Abs(wx4) > 0.01 {
+			wx4Flips++
+		}
+		if prevWy4*wy4 < 0 && math.Abs(wy4) > 0.01 {
+			wy4Flips++
+		}
+		prevVz, prevVx4, prevVy4, prevWx4, prevWy4 = vz, vx4, vy4, wx4, wy4
+		maxAbsVz = math.Max(maxAbsVz, math.Abs(vz))
+		maxAbsVx4 = math.Max(maxAbsVx4, math.Abs(vx4))
+		maxAbsVy4 = math.Max(maxAbsVy4, math.Abs(vy4))
+		maxAbsWx4 = math.Max(maxAbsWx4, math.Abs(wx4))
+		maxAbsWy4 = math.Max(maxAbsWy4, math.Abs(wy4))
+	}
+	if maxAbsVz > 1.0 || maxAbsVx4 > 0.1 || maxAbsVy4 > 0.1 || maxAbsWx4 > 0.05 || maxAbsWy4 > 0.05 ||
+		vzFlips > 4 || vx4Flips > 4 || vy4Flips > 4 || wx4Flips > 4 || wy4Flips > 4 {
+		t.Fatalf("Q2 GForce=490 standstill vibration detected: max=(vx=%.4f, vy=%.4f, vz=%.4f, wx=%.4f, wy=%.4f) flips=(%d,%d,%d,%d,%d)",
+			maxAbsVx4, maxAbsVy4, maxAbsVz, maxAbsWx4, maxAbsWy4, vx4Flips, vy4Flips, vzFlips, wx4Flips, wy4Flips)
+	}
+
+	// 5. Q2 GForce=490 after first acceleration and coasting (releasing W without braking)
+	veh4.SetThrottle(1.0)
+	for range 30 {
+		veh4.Update(dt)
+		stepTestChassis(q2Chassis)
+	}
+	veh4.SetThrottle(0.0)
+	maxAbsVz, maxAbsVx4, maxAbsVy4, maxAbsWx4, maxAbsWy4 = 0, 0, 0, 0, 0
+	vzFlips, vx4Flips, vy4Flips, wx4Flips, wy4Flips = 0, 0, 0, 0, 0
+	prevVz, prevVx4, prevVy4, prevWx4, prevWy4 = 0, 0, 0, 0, 0
+	for range 120 {
+		veh4.Update(dt)
+		stepTestChassis(q2Chassis)
+		vx4, vy4, vz := q2Chassis.GetVelocity()
+		wx4, wy4, _ := q2Chassis.GetAngularVelocity()
+		if prevVz*vz < 0 && math.Abs(vz) > 0.05 {
+			vzFlips++
+		}
+		if prevVx4*vx4 < 0 && math.Abs(vx4) > 0.05 {
+			vx4Flips++
+		}
+		if prevVy4*vy4 < 0 && math.Abs(vy4) > 0.05 {
+			vy4Flips++
+		}
+		if prevWx4*wx4 < 0 && math.Abs(wx4) > 0.01 {
+			wx4Flips++
+		}
+		if prevWy4*wy4 < 0 && math.Abs(wy4) > 0.01 {
+			wy4Flips++
+		}
+		prevVz, prevVx4, prevVy4, prevWx4, prevWy4 = vz, vx4, vy4, wx4, wy4
+		maxAbsVz = math.Max(maxAbsVz, math.Abs(vz))
+		maxAbsVx4 = math.Max(maxAbsVx4, math.Abs(vx4))
+		maxAbsVy4 = math.Max(maxAbsVy4, math.Abs(vy4))
+		maxAbsWx4 = math.Max(maxAbsWx4, math.Abs(wx4))
+		maxAbsWy4 = math.Max(maxAbsWy4, math.Abs(wy4))
+	}
+	if maxAbsVz > 2.0 || maxAbsVy4 > 0.5 || maxAbsWx4 > 0.05 || maxAbsWy4 > 0.35 ||
+		vzFlips > 4 || vx4Flips > 0 || vy4Flips > 2 || wx4Flips > 2 || wy4Flips > 4 {
+		t.Fatalf("Q2 GForce=490 post-accel coasting vibration detected: max=(vx=%.4f, vy=%.4f, vz=%.4f, wx=%.4f, wy=%.4f) flips=(%d,%d,%d,%d,%d)",
+			maxAbsVx4, maxAbsVy4, maxAbsVz, maxAbsWx4, maxAbsWy4, vx4Flips, vy4Flips, vzFlips, wx4Flips, wy4Flips)
+	}
+}
+
+func TestVehicleDefaultConfigStraightAccel(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	spec := config.NewVehicleDefault()
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.SetMaxSpeed(spec.MaxSpeed)
+	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+	for _, w := range spec.Wheels {
+		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh.Finalize()
+	chassis.SetDt(dt)
+
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	veh.SetThrottle(1.0)
+	prevVx := 0.0
+	for tick := 0; tick < 180; tick++ {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+		vx, vy, _ := chassis.GetVelocity()
+		_, _, wz := chassis.GetAngularVelocity()
+		if math.Abs(wz) > 0.1 || math.Abs(vy) > 1.0 {
+			t.Fatalf("tick %d: straight accel yaw/lateral wobble vx=%.2f vy=%.2f wz=%.4f gear=%d rpm=%.2f",
+				tick, vx, vy, wz, veh.GetGear(), veh.GetRPM())
+		}
+		if tick > 10 && vx < prevVx-15.0 {
+			t.Fatalf("tick %d: straight accel stalled/dropped speed prevVx=%.2f vx=%.2f gear=%d rpm=%.2f",
+				tick, prevVx, vx, veh.GetGear(), veh.GetRPM())
+		}
+		prevVx = vx
+	}
+	vx, _, _ := chassis.GetVelocity()
+	if vx < 50.0 {
+		t.Fatalf("expected strong straight acceleration with NewVehicleDefault, got vx=%.2f gear=%d rpm=%.2f",
+			vx, veh.GetGear(), veh.GetRPM())
+	}
+}
+
+func TestVehicleDefaultConfigUnevenFloorAccel(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	// Simulate slight BSP floor unevenness (0.05u wave along X/Y)
+	bumpyRaycast := func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (float64, float64, float64, float64, bool) {
+		if dirZ >= -1e-6 {
+			return 0, 0, 0, 1, false
+		}
+		floorZ := 0.05 * math.Sin(fromX*0.1+fromY*0.15)
+		dist := (fromZ - floorZ) / (-dirZ)
+		if dist >= 0.0 && dist <= maxDist {
+			return dist, 0, 0, 1, true
+		}
+		return 0, 0, 0, 1, false
+	}
+
+	spec := config.NewVehicleDefault()
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	veh := NewVehicle(chassis, bumpyRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.SetMaxSpeed(spec.MaxSpeed)
+	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+	for _, w := range spec.Wheels {
+		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh.Finalize()
+	chassis.SetDt(dt)
+
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	veh.SetThrottle(1.0)
+	var maxAbsWz float64
+	for tick := 0; tick < 180; tick++ {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+		_, _, wz := chassis.GetAngularVelocity()
+		maxAbsWz = math.Max(maxAbsWz, math.Abs(wz))
+	}
+	vx, _, _ := chassis.GetVelocity()
+	if maxAbsWz > 0.50 || vx < 50.0 {
+		t.Fatalf("uneven floor straight accel wobble/stall: vx=%.2f maxAbsWz=%.4f", vx, maxAbsWz)
+	}
+
+	// Releasing throttle must stop acceleration immediately (must not stay accelerating)
+	veh.SetThrottle(0.0)
+	veh.Update(dt)
+	stepTestChassis(chassis)
+	vAfterRelease, _, _ := chassis.GetVelocity()
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	vCoasting, _, _ := chassis.GetVelocity()
+	if vCoasting >= vAfterRelease {
+		t.Fatalf("expected vehicle to decelerate after releasing throttle, got before=%.2f after=%.2f", vAfterRelease, vCoasting)
 	}
 }

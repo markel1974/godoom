@@ -238,9 +238,11 @@ func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float6
 		return
 	}
 
-	//TODO FROM ENGINE!!!
-	const defaultDt = 1.0 / 60.0
-	v.raycastVehicle.Update(defaultDt)
+	dt := v.GetEntity().GetDt()
+	if dt <= 0.0 {
+		dt = 1.0 / 60.0
+	}
+	v.raycastVehicle.Update(dt)
 }
 
 // StagePrepare prepares the Vehicle for simulation.

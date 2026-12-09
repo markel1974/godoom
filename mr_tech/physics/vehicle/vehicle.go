@@ -38,7 +38,8 @@ type Vehicle struct {
 	// Driver controls & simulated drivetrain telemetry
 	throttleInput  float64 // [-1..1]
 	brakeInput     float64 // [0..1]
-	steerInput     float64 // [-1..+1]
+	steerInput     float64 // [-1..+1] target steer
+	currentSteer   float64 // [-1..+1] smoothed steer state
 	handbrakeInput bool
 
 	halfWidth float64
@@ -134,6 +135,15 @@ func (v *Vehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dam
 // Finalize aligns the vehicle chassis to its wheels by raycasting downward and lowering it as needed.
 // Finalize also resets chassis rotation to keep the vehicle level for stable suspension.
 func (v *Vehicle) Finalize() {
+	if v.wheelsLen > 0 {
+		staticWheelLoad := (v.entity.GetMass() * v.entity.GetGForce()) / float64(v.wheelsLen)
+		for _, wheel := range v.wheels {
+			wheel.suspension.EnsureSupportForWeight(staticWheelLoad)
+			if staticWheelLoad > 100.0 {
+				wheel.referenceLoad = staticWheelLoad
+			}
+		}
+	}
 	cx, cy, cz := v.entity.GetCenter()
 	maxRequiredDrop := 0.0
 
@@ -295,9 +305,20 @@ func (v *Vehicle) Update(dt float64) {
 		}
 		avgDriveOmega /= float64(v.driveWheelCount)
 	}
-	driveInput = v.transmission.ComputeWithDt(dt, driveInput, forwardSpeed, avgDriveOmega, v.maxSpeed)
+	axleTorque := v.transmission.ComputeAxleTorque(dt, driveInput, v.maxEngineTorque, forwardSpeed, avgDriveOmega, v.maxSpeed)
 
-	steeringAngle := v.steerInput * v.maxSteerAngle
+	// Smooth steering slew toward target steerInput to avoid abrupt 1-frame snap oscillations
+	const steerSlewRate = 10.0
+	maxSteerStep := steerSlewRate * dt
+	steerDelta := v.steerInput - v.currentSteer
+	if steerDelta > maxSteerStep {
+		steerDelta = maxSteerStep
+	} else if steerDelta < -maxSteerStep {
+		steerDelta = -maxSteerStep
+	}
+	v.currentSteer += steerDelta
+
+	steeringAngle := v.currentSteer * v.maxSteerAngle
 	wheelbase := v.frontDist + v.rearDist
 	for i := 0; i < v.wheelsLen; i++ {
 		wheel := v.wheels[i]
@@ -311,23 +332,27 @@ func (v *Vehicle) Update(dt float64) {
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 
-	// Apply Anti-Roll Bar coupling (left vs right per axle)
-	if v.antiRollBarStiffness > 0.0 && v.wheelsLen >= 4 {
-		v.applyAntiRollPair(v.wheels[0], v.wheels[1])                         // Front axle
-		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1]) // Rear axle
+	// Apply Anti-Roll Bar coupling explicitly by axle (left vs right)
+	if v.antiRollBarStiffness > 0.0 && v.wheelsLen >= 2 {
+		v.applyAntiRollAxle(true)  // Front axle
+		v.applyAntiRollAxle(false) // Rear axle
 	}
 
-	// Distribute engine torque across driven axles and left/right wheels using current wheel loads and clutch engagement
-	transmittedTorque := driveInput * v.maxEngineTorque * v.engine.GetClutch()
-	v.differential.Distribute(transmittedTorque, v.wheels)
-	if v.maxSpeed > 0.0 {
+	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
+	if v.maxSpeed > 0.0 && v.driveWheelCount > 0 && axleTorque > 0.0 {
+		var avgWheelSpeed float64
 		for i := 0; i < v.wheelsLen; i++ {
 			w := v.wheels[i]
-			if w.isDrive && w.driveTorque > 0.0 && w.angularVelocity*w.radius >= v.maxSpeed*0.98 {
-				w.driveTorque = 0.0
+			if w.isDrive {
+				avgWheelSpeed += w.angularVelocity * w.radius
 			}
 		}
+		avgWheelSpeed /= float64(v.driveWheelCount)
+		if avgWheelSpeed >= v.maxSpeed*0.95 {
+			axleTorque = 0.0
+		}
 	}
+	v.differential.Distribute(axleTorque, v.wheels)
 
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
@@ -346,9 +371,9 @@ func (v *Vehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		// Apply tire forces at contact point modulated by suspension anti-dive/anti-squat geometry (0.12)
-		// so pitch/roll load transfer emerges naturally without nose-dive flips under high arcade grip.
-		applyZ := cz + 0.12*(w.hitPoint[2]-cz)
+		// Apply tire forces at contact point modulated by suspension anti-dive/anti-squat geometry (0.04)
+		// so pitch/roll load transfer emerges naturally without wheelie lift-off under high arcade torque.
+		applyZ := cz + 0.04*(w.hitPoint[2]-cz)
 		v.entity.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, applyZ)
 		w.ComputeRollingVisualRotationAngle(dt)
 	}
@@ -378,6 +403,26 @@ func computeAckermannAngle(baseAngle, wheelbase, halfWidth, hardpointY float64) 
 		wheelAngle = math.Atan2(wheelbase, turnRadius+halfWidth)
 	}
 	return math.Copysign(wheelAngle, baseAngle)
+}
+
+// applyAntiRollAxle finds the left/right wheel pair on the given axle and applies anti-roll coupling.
+func (v *Vehicle) applyAntiRollAxle(isFront bool) {
+	var wL, wR *Wheel
+	for i := 0; i < v.wheelsLen; i++ {
+		w := v.wheels[i]
+		if w.isFront != isFront {
+			continue
+		}
+		if w.hardpointY > 0.0 {
+			wL = w
+		} else if w.hardpointY < 0.0 {
+			wR = w
+		}
+		if wL != nil && wR != nil {
+			v.applyAntiRollPair(wL, wR)
+			return
+		}
+	}
 }
 
 // applyAntiRollPair transfers suspension force between paired wheels to resist chassis roll.

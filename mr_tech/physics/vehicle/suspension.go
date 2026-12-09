@@ -1,5 +1,7 @@
 package vehicle
 
+import "math"
+
 // Suspension models a vehicle spring-damper assembly with motion ratio, progressive spring rate, and bump stop.
 type Suspension struct {
 	suspensionRestLength     float64 // Uncompressed spring length
@@ -135,5 +137,23 @@ func (w *Suspension) AddForce(delta float64) {
 	w.suspensionForce += delta
 	if w.suspensionForce < 0.0 {
 		w.suspensionForce = 0.0
+	}
+}
+
+// EnsureSupportForWeight scales spring stiffness and damping (preserving damping ratio) if the
+// configured spring cannot support staticWheelLoad within 15% of max travel (e.g., high GForce worlds).
+func (w *Suspension) EnsureSupportForWeight(staticWheelLoad float64) {
+	if staticWheelLoad <= 0.0 || w.suspensionMaxTravel <= 1e-4 || w.springStiffness <= 0.0 {
+		return
+	}
+	mrSq := w.motionRatio * w.motionRatio
+	minStiffness := staticWheelLoad / (0.15 * w.suspensionMaxTravel * mrSq)
+	if w.springStiffness < minStiffness {
+		scale := minStiffness / w.springStiffness
+		dampScale := math.Sqrt(scale)
+		w.springStiffness = minStiffness
+		w.bumpStopStiffness *= scale
+		w.springDampingCompression *= dampScale
+		w.springDampingRebound *= dampScale
 	}
 }

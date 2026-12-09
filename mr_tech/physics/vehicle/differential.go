@@ -158,20 +158,31 @@ func distributeAxleTorque(axleTorque, lock float64, isFront bool, count int, whe
 	minLoad := math.Min(load0, load1)
 	openEfficiency := (2.0 * minLoad) / totalLoad
 
-	// Shift LSD torque away from the faster-spinning wheel toward the slower-spinning wheel.
-	spinBias := (math.Abs(w0.angularVelocity) - math.Abs(w1.angularVelocity)) * 0.05
-	if spinBias > 0.5 {
-		spinBias = 0.5
-	} else if spinBias < -0.5 {
-		spinBias = -0.5
+	// On-ground wheels with traction receive a balanced 50/50 base split so tiny surface bumps
+	// do not induce violent torque-steer; load-transfer locking engages when a wheel loses traction.
+	t0 := 0.5 * axleTorque
+	t1 := 0.5 * axleTorque
+	if openEfficiency < 0.25 {
+		openTorque := 0.5 * axleTorque * openEfficiency
+		loadShare0 := load0 / totalLoad
+		loadShare1 := load1 / totalLoad
+		t0 = (1.0-lock)*openTorque + lock*(axleTorque*loadShare0)
+		t1 = (1.0-lock)*openTorque + lock*(axleTorque*loadShare1)
 	}
 
-	lsdShare0 := clamp01(load0/totalLoad - spinBias)
-	lsdShare1 := 1.0 - lsdShare0
-
-	openTorque := 0.5 * axleTorque * openEfficiency
-	t0 := (1.0-lock)*openTorque + lock*(axleTorque*lsdShare0)
-	t1 := (1.0-lock)*openTorque + lock*(axleTorque*lsdShare1)
+	// Mechanical viscous LSD reaction torque proportional to axle half-shaft speed difference (delta omega)
+	if lock > 0.0 {
+		deltaOmega := w1.angularVelocity - w0.angularVelocity
+		viscousBias := lock * 15.0 * deltaOmega
+		maxBias := 0.35 * math.Abs(axleTorque)
+		if viscousBias > maxBias {
+			viscousBias = maxBias
+		} else if viscousBias < -maxBias {
+			viscousBias = -maxBias
+		}
+		t0 += viscousBias
+		t1 -= viscousBias
+	}
 
 	w0.SetDriveTorque(t0)
 	w1.SetDriveTorque(t1)
@@ -190,10 +201,10 @@ func wheelNormalLoad(w *Wheel) float64 {
 
 func axleStats(isFront bool, count int, wheels []*Wheel) (float64, float64) {
 	var totalLoad, totalSpin float64
-	for i := 0; i < len(wheels); i++ {
+	for i := range wheels {
 		w := wheels[i]
 		if w.isDrive && w.isFront == isFront {
-			totalLoad += wheelNormalLoad(w)
+			totalLoad += w.NormalLoad()
 			totalSpin += math.Abs(w.angularVelocity)
 		}
 	}

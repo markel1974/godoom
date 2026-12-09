@@ -1,6 +1,10 @@
 package vehicle
 
-import "math"
+import (
+	"math"
+
+	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
+)
 
 // reverseEngageSpeed is the backward speed threshold that keeps automatic shifting in reverse.
 const reverseEngageSpeed = 2.0
@@ -16,22 +20,24 @@ type Transmission struct {
 	reverseRatio     float64
 	finalDrive       float64
 	shiftCooldown    float64 // Minimum hysteresis time (s) between automatic gear shifts
+	dt               float64 // Configured integration step (s); falls back to 1/GetFps()
+	peakEngineTorque float64 // Configured peak crankshaft torque (N*m)
 }
 
 // NewTransmission creates a transmission linked to engine, initialized in neutral automatic mode.
-func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults []float64) *Transmission {
+func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults []float64, gearRatios []float64, reverseRatio, finalDrive float64) *Transmission {
 	if len(gearTopFractions) == 0 {
 		panic("gearTopFractions must not be empty")
 	}
-	if len(gearTorqueMults) != len(gearTopFractions) {
-		panic("gearTopFractions and gearTorqueMults must have the same length")
+	if len(gearTorqueMults) != len(gearTopFractions) || len(gearRatios) != len(gearTopFractions) {
+		panic("gearTopFractions, gearTorqueMults gearRatios and must have the same length")
 	}
 	return &Transmission{
 		gearTopFractions: gearTopFractions,
 		gearTorqueMults:  gearTorqueMults,
-		gearRatios:       []float64{3.40, 2.15, 1.50, 1.12, 0.88},
-		reverseRatio:     3.45,
-		finalDrive:       3.55,
+		gearRatios:       gearRatios,
+		reverseRatio:     reverseRatio,
+		finalDrive:       finalDrive,
 		engine:           engine,
 		currentGear:      0,
 		auto:             true,
@@ -186,14 +192,46 @@ func (t *Transmission) manualMode(dt, driveInput, peakEngineTorque, forwardSpeed
 	return crankT, totalRatio
 }
 
-// Compute returns the normalized drive factor for automatic or manual gearing using a default 60 Hz step.
+// SetDt configures the time step (s) used by Compute when no explicit dt is passed.
+func (t *Transmission) SetDt(dt float64) {
+	if dt > 0.0 {
+		t.dt = dt
+	}
+}
+
+// SetPeakEngineTorque configures the peak crankshaft torque (N*m) used by Compute.
+func (t *Transmission) SetPeakEngineTorque(torque float64) {
+	if torque > 0.0 {
+		t.peakEngineTorque = torque
+	}
+}
+
+// Compute returns the drive axle torque using the configured dt (or rigid_body.GetFps()) and peakEngineTorque.
 func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float64 {
-	return t.ComputeAxleTorque(1.0/60.0, driveInput, 1.0, forwardSpeed, 0.0, maxSpeed)
+	dt := t.dt
+	if dt <= 0.0 {
+		if fps := rigid_body.GetFps(); fps > 0 {
+			dt = 1.0 / float64(fps)
+		} else {
+			dt = 1.0 / 60.0
+		}
+	}
+	peakTorque := t.peakEngineTorque
+	if peakTorque <= 0.0 {
+		peakTorque = 1.0
+	}
+	return t.ComputeAxleTorque(dt, driveInput, peakTorque, forwardSpeed, 0.0, maxSpeed)
 }
 
 // ComputeAxleTorque integrates engine/drivetrain dynamics by dt using peakEngineTorque at the crankshaft
 // and returns the physical axle torque (N*m) multiplied by active gear ratio * final drive.
 func (t *Transmission) ComputeAxleTorque(dt, driveInput, peakEngineTorque, forwardSpeed, wheelOmega, maxSpeed float64) float64 {
+	if dt > 0.0 {
+		t.dt = dt
+	}
+	if peakEngineTorque > 0.0 {
+		t.peakEngineTorque = peakEngineTorque
+	}
 	refMaxSpeed := maxSpeed
 	if refMaxSpeed <= 0.0 {
 		refMaxSpeed = 500.0

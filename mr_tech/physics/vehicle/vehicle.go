@@ -7,17 +7,21 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
+const (
+	reverseRatio = 3.45
+	finalDrive   = 3.55
+)
+
 // Defines per-gear speed thresholds and torque multipliers used for drivetrain calculations.
 var (
 	_gearTopFractions = []float64{0.22, 0.44, 0.68, 0.86, 1.00}
 	_gearTorqueMults  = []float64{1.00, 0.95, 0.90, 0.85, 0.80}
+	_gearRatios       = []float64{3.40, 2.15, 1.50, 1.12, 0.88}
 )
 
 // RaycastFn casts a ray from a world point along a direction up to a maximum distance.
 // It returns the hit distance, surface normal, and whether an intersection occurred.
 type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool)
-
-// DriveType specifies which axles receive engine drive torque.
 
 // Vehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
 type Vehicle struct {
@@ -65,7 +69,8 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	engine := NewEngine()
 	differential := NewDifferential(0.35, 0.25, 0.65)
-	transmission := NewTransmission(engine, _gearTopFractions, _gearTorqueMults)
+	transmission := NewTransmission(engine, _gearTopFractions, _gearTorqueMults, _gearRatios, reverseRatio, finalDrive)
+	transmission.SetPeakEngineTorque(maxEngineTorque)
 	antiRollBar := NewAntiRollBar(differential, antiRollBarStiffness)
 
 	rv := &Vehicle{
@@ -82,39 +87,6 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		antiRollBar:     antiRollBar,
 	}
 	return rv
-}
-
-// GetDifferential returns the vehicle's differential controller.
-func (v *Vehicle) GetDifferential() *Differential {
-	return v.differential
-}
-
-// SetDifferential configures AWD front torque bias and front/rear axle lock ratios [0..1].
-func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
-	v.differential.SetFrontBias(frontBias)
-	v.differential.SetLock(frontLock, rearLock)
-}
-
-// SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
-func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
-	n := v.differential.GetWheelsLen()
-	for i := range n {
-		w := v.differential.GetWheelAt(i)
-		if w.isFront == isFront {
-			w.suspension.SetGeometry(motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
-		}
-	}
-}
-
-// SetSuspensionKinematics configures travel-dependent camber, motion ratio, and instant-center curves per axle.
-func (v *Vehicle) SetSuspensionKinematics(isFront bool, staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope float64) {
-	n := v.differential.GetWheelsLen()
-	for i := range n {
-		w := v.differential.GetWheelAt(i)
-		if w.isFront == isFront {
-			w.suspension.SetKinematics(staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope)
-		}
-	}
 }
 
 // Setup derives wheel placement offsets from the chassis size and configured distance scales.
@@ -189,6 +161,39 @@ func (v *Vehicle) Finalize() {
 	v.entity.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
 }
 
+// GetDifferential returns the vehicle's differential controller.
+func (v *Vehicle) GetDifferential() *Differential {
+	return v.differential
+}
+
+// SetDifferential configures AWD front torque bias and front/rear axle lock ratios [0..1].
+func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
+	v.differential.SetFrontBias(frontBias)
+	v.differential.SetLock(frontLock, rearLock)
+}
+
+// SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
+func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
+	n := v.differential.GetWheelsLen()
+	for i := range n {
+		w := v.differential.GetWheelAt(i)
+		if w.isFront == isFront {
+			w.suspension.SetGeometry(motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
+		}
+	}
+}
+
+// SetSuspensionKinematics configures travel-dependent camber, motion ratio, and instant-center curves per axle.
+func (v *Vehicle) SetSuspensionKinematics(isFront bool, staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope float64) {
+	n := v.differential.GetWheelsLen()
+	for i := range n {
+		w := v.differential.GetWheelAt(i)
+		if w.isFront == isFront {
+			w.suspension.SetKinematics(staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope)
+		}
+	}
+}
+
 // GetChassis returns the rigid body entity used as the vehicle chassis.
 func (v *Vehicle) GetChassis() *rigid_body.Entity {
 	return v.entity
@@ -227,6 +232,7 @@ func (v *Vehicle) SetHandbrake(engaged bool) {
 // SetMaxEngineTorque sets the vehicle's peak engine torque in newton-meters.
 func (v *Vehicle) SetMaxEngineTorque(torque float64) {
 	v.maxEngineTorque = torque
+	v.transmission.SetPeakEngineTorque(torque)
 }
 
 // SetMaxBrakeTorque sets the vehicle's maximum service brake torque in N*m.

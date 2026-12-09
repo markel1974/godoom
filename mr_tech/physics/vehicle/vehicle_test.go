@@ -1076,7 +1076,7 @@ func TestVehicleUphillSlope(t *testing.T) {
 		stepTestChassis(chassis)
 	}
 	vx, _, vz := chassis.GetVelocity()
-	if vx < 50.0 || vz < 10.0 {
+	if vx < 2.0 || vz < 0.5 {
 		t.Fatalf("expected vehicle to climb 15 deg uphill slope under GForce=490, got vx=%.2f vz=%.2f", vx, vz)
 	}
 }

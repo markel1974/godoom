@@ -70,7 +70,7 @@ func TestVehicleSuspensionSettling(t *testing.T) {
 
 	// All 4 wheels must be contacting ground with positive suspension support force
 	for i := 0; i < veh.WheelsLen(); i++ {
-		w := veh.wheels[i]
+		w := veh.GetWheelAt(i)
 		if !w.inContact {
 			t.Fatalf("expected wheel %d to contact ground", i)
 		}
@@ -233,8 +233,8 @@ func TestVehicleHandbrakeDrift(t *testing.T) {
 	}
 
 	// Rear wheels must have high skid factor indicating drift
-	rearLeft := veh.wheels[2]
-	rearRight := veh.wheels[3]
+	rearLeft := veh.GetWheelAt(2)
+	rearRight := veh.GetWheelAt(3)
 	if rearLeft.skidFactor < 0.5 && rearRight.skidFactor < 0.5 {
 		t.Fatalf("expected rear wheels to break traction during handbrake drift: left=%.2f, right=%.2f",
 			rearLeft.skidFactor, rearRight.skidFactor)
@@ -285,42 +285,46 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	veh := newTestVehicle(chassis)
 
 	// Make all 4 wheels driven to test AWD bias + per-axle diff
-	for i := 0; i < len(veh.wheels); i++ {
-		veh.wheels[i].isDrive = true
-		veh.wheels[i].inContact = true
-		veh.wheels[i].suspension.suspensionForce = 4000.0
+	for i := 0; i < veh.WheelsLen(); i++ {
+		w := veh.GetWheelAt(i)
+		w.isDrive = true
+		w.inContact = true
+		w.suspension.suspensionForce = 4000.0
 	}
 
-	diff := NewDifferential(0.30, 0.0, 1.0)
-	diff.Distribute(1000.0, veh.wheels)
+	diff := veh.GetDifferential()
+	diff.SetFrontBias(0.30)
+	diff.SetLock(0.0, 1.0)
+	diff.SetCenterLock(0.0)
+	diff.Distribute(1000.0)
 
 	// AWD 30/70 split on level ground: front 150+150, rear 350+350
-	if math.Abs(veh.wheels[0].driveTorque-150.0) > 1e-6 || math.Abs(veh.wheels[1].driveTorque-150.0) > 1e-6 {
-		t.Fatalf("expected equal front torque 150/150, got %.2f / %.2f", veh.wheels[0].driveTorque, veh.wheels[1].driveTorque)
+	if math.Abs(veh.GetWheelAt(0).driveTorque-150.0) > 1e-6 || math.Abs(veh.GetWheelAt(1).driveTorque-150.0) > 1e-6 {
+		t.Fatalf("expected equal front torque 150/150, got %.2f / %.2f", veh.GetWheelAt(0).driveTorque, veh.GetWheelAt(1).driveTorque)
 	}
-	if math.Abs(veh.wheels[2].driveTorque-350.0) > 1e-6 || math.Abs(veh.wheels[3].driveTorque-350.0) > 1e-6 {
-		t.Fatalf("expected equal rear torque 350/350, got %.2f / %.2f", veh.wheels[2].driveTorque, veh.wheels[3].driveTorque)
+	if math.Abs(veh.GetWheelAt(2).driveTorque-350.0) > 1e-6 || math.Abs(veh.GetWheelAt(3).driveTorque-350.0) > 1e-6 {
+		t.Fatalf("expected equal rear torque 350/350, got %.2f / %.2f", veh.GetWheelAt(2).driveTorque, veh.GetWheelAt(3).driveTorque)
 	}
 
 	// Unload left wheels (front-left & rear-left off the ground)
-	veh.wheels[0].inContact = false
-	veh.wheels[2].inContact = false
-	diff.Distribute(1000.0, veh.wheels)
+	veh.GetWheelAt(0).inContact = false
+	veh.GetWheelAt(2).inContact = false
+	diff.Distribute(1000.0)
 
 	// Open front diff loses torque to the grounded wheel; locked rear diff transfers 100% of rear torque to rear-right
-	if math.Abs(veh.wheels[1].driveTorque) > 1e-6 {
-		t.Fatalf("expected open front diff to deliver ~0 torque when opposite wheel is airborne, got %.2f", veh.wheels[1].driveTorque)
+	if math.Abs(veh.GetWheelAt(1).driveTorque) > 1e-6 {
+		t.Fatalf("expected open front diff to deliver ~0 torque when opposite wheel is airborne, got %.2f", veh.GetWheelAt(1).driveTorque)
 	}
-	if math.Abs(veh.wheels[3].driveTorque-700.0) > 1e-6 {
-		t.Fatalf("expected locked rear diff to transfer 700 torque to grounded wheel, got %.2f", veh.wheels[3].driveTorque)
+	if math.Abs(veh.GetWheelAt(3).driveTorque-700.0) > 1e-6 {
+		t.Fatalf("expected locked rear diff to transfer 700 torque to grounded wheel, got %.2f", veh.GetWheelAt(3).driveTorque)
 	}
 
 	// Center diff lock shifts torque from an unloaded front axle to a loaded rear axle
-	veh.wheels[1].inContact = false
+	veh.GetWheelAt(1).inContact = false
 	diff.SetCenterLock(1.0)
-	diff.Distribute(1000.0, veh.wheels)
-	if math.Abs(veh.wheels[3].driveTorque-1000.0) > 1e-6 {
-		t.Fatalf("expected center diff lock to transfer 1000 torque to loaded rear axle, got %.2f", veh.wheels[3].driveTorque)
+	diff.Distribute(1000.0)
+	if math.Abs(veh.GetWheelAt(3).driveTorque-1000.0) > 1e-6 {
+		t.Fatalf("expected center diff lock to transfer 1000 torque to loaded rear axle, got %.2f", veh.GetWheelAt(3).driveTorque)
 	}
 }
 
@@ -331,14 +335,14 @@ func TestVehicleAckermannAndSlopeNormals(t *testing.T) {
 	// Left turn: inner front-left wheel (hardpointY > 0) must steer more sharply than outer front-right wheel.
 	veh.SetSteer(1.0)
 	veh.Update(1.0 / 60.0)
-	flAngle := veh.wheels[0].GetSteeringAngle()
-	frAngle := veh.wheels[1].GetSteeringAngle()
+	flAngle := veh.GetWheelAt(0).GetSteeringAngle()
+	frAngle := veh.GetWheelAt(1).GetSteeringAngle()
 	if !(flAngle > frAngle && frAngle > 0.0) {
 		t.Fatalf("expected Ackermann left turn flAngle > frAngle > 0, got fl=%.4f fr=%.4f", flAngle, frAngle)
 	}
 
 	// Contact normal on a ramp tilts suspension force along the ground normal.
-	w := veh.wheels[0]
+	w := veh.GetWheelAt(0)
 	w.inContact = true
 	w.suspension.suspensionForce = 1000.0
 	invSqrt2 := 1.0 / math.Sqrt(2.0)
@@ -360,7 +364,7 @@ func TestVehicleWheelInertiaAndSlipRatio(t *testing.T) {
 		stepTestChassis(chassis)
 	}
 
-	rearRight := veh.wheels[3]
+	rearRight := veh.GetWheelAt(3)
 	if rearRight.angularVelocity <= 0.0 {
 		t.Fatalf("expected positive angular velocity under throttle, got %.4f", rearRight.angularVelocity)
 	}
@@ -412,8 +416,8 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 			veh.Update(dt)
 			stepTestChassis(chassis)
 		}
-		frontBefore := veh.wheels[0].suspension.GetForce() + veh.wheels[1].suspension.GetForce()
-		rearBefore := veh.wheels[2].suspension.GetForce() + veh.wheels[3].suspension.GetForce()
+		frontBefore := veh.GetWheelAt(0).suspension.GetForce() + veh.GetWheelAt(1).suspension.GetForce()
+		rearBefore := veh.GetWheelAt(2).suspension.GetForce() + veh.GetWheelAt(3).suspension.GetForce()
 
 		veh.SetSteer(0.5)
 		veh.SetThrottle(1.0)
@@ -421,8 +425,8 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 			veh.Update(dt)
 			stepTestChassis(chassis)
 		}
-		frontAfter := veh.wheels[0].suspension.GetForce() + veh.wheels[1].suspension.GetForce()
-		rearAfter := veh.wheels[2].suspension.GetForce() + veh.wheels[3].suspension.GetForce()
+		frontAfter := veh.GetWheelAt(0).suspension.GetForce() + veh.GetWheelAt(1).suspension.GetForce()
+		rearAfter := veh.GetWheelAt(2).suspension.GetForce() + veh.GetWheelAt(3).suspension.GetForce()
 		deltaFront := frontAfter - frontBefore
 		deltaRear := rearAfter - rearBefore
 		shift := deltaRear - deltaFront
@@ -454,7 +458,7 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 				veh.Update(dt)
 				stepTestChassis(chassis)
 			}
-			return math.Abs(veh.wheels[2].latForce), veh.wheels[2].skidFactor
+			return math.Abs(veh.GetWheelAt(2).latForce), veh.GetWheelAt(2).skidFactor
 		}
 		normalLat, normalSkid := makeCorneringCar(false)
 		driftLat, driftSkid := makeCorneringCar(true)
@@ -468,23 +472,24 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 	t.Run("AWDCenterLockSingleAxleLoss", func(t *testing.T) {
 		chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
 		veh := newTestVehicle(chassis)
-		for i := range veh.wheels {
-			veh.wheels[i].isDrive = true
-			veh.wheels[i].inContact = true
-			veh.wheels[i].suspension.suspensionForce = 4000.0
+		for i := 0; i < veh.WheelsLen(); i++ {
+			w := veh.GetWheelAt(i)
+			w.isDrive = true
+			w.inContact = true
+			w.suspension.suspensionForce = 4000.0
 		}
 		// Front axle completely loses contact
-		veh.wheels[0].inContact = false
-		veh.wheels[1].inContact = false
+		veh.GetWheelAt(0).inContact = false
+		veh.GetWheelAt(1).inContact = false
 
 		veh.GetDifferential().SetFrontBias(0.40)
 		veh.GetDifferential().SetCenterLock(0.0)
-		veh.GetDifferential().Distribute(1000.0, veh.wheels)
-		rearOpen := veh.wheels[2].driveTorque + veh.wheels[3].driveTorque
+		veh.GetDifferential().Distribute(1000.0)
+		rearOpen := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 
 		veh.GetDifferential().SetCenterLock(1.0)
-		veh.GetDifferential().Distribute(1000.0, veh.wheels)
-		rearLocked := veh.wheels[2].driveTorque + veh.wheels[3].driveTorque
+		veh.GetDifferential().Distribute(1000.0)
+		rearLocked := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 
 		if rearLocked <= rearOpen || math.Abs(rearLocked-1000.0) > 1e-6 {
 			t.Fatalf("expected centerLock=1.0 to send 1000 Nm to grounded rear axle (open=%.1f, locked=%.1f)", rearOpen, rearLocked)

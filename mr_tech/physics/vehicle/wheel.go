@@ -4,13 +4,13 @@ import (
 	"math"
 )
 
-// maxDropDist is the maximum distance a wheel may drop when not supported by suspension contact.
+// maxDropDist is the maximum distance a wheel may drop when no ground contact is found.
 const maxDropDist = 500.0
 
-// minCompression is the minimum suspension compression distance maintained for target hit distance calculations.
+// minCompression is the minimum suspension compression maintained when computing the target wheel hit distance.
 const minCompression = 0.2
 
-// Wheel models a raycast vehicle wheel with suspension, tire forces, braking, steering, and drive behavior.
+// Wheel models a vehicle wheel that combines tire contact, suspension response, and drive or brake dynamics.
 type Wheel struct {
 	idx       int
 	raycastFn RaycastFn
@@ -64,11 +64,11 @@ type Wheel struct {
 	suspension *Suspension
 }
 
-// NewWheel creates a wheel with the given raycast function, mount position, suspension, tire, and role settings.
-func NewWheel(idx int, raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
+// NewWheel creates a wheel with the given raycast callback, hardpoint, tire, suspension, and role settings.
+func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
 	suspension := NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb)
 	w := &Wheel{
-		idx:                idx,
+		idx:                -1,
 		raycastFn:          raycastFn,
 		hardpointX:         hx,
 		hardpointY:         hy,
@@ -95,24 +95,59 @@ func NewWheel(idx int, raycastFn RaycastFn, hx, hy, hz float64, radius, restLeng
 	return w
 }
 
-// GetHardpoint returns the wheel hardpoint coordinates in local chassis space.
+// SetIndex sets the wheel index used to identify its position in a wheel collection.
+func (w *Wheel) SetIndex(idx int) {
+	w.idx = idx
+}
+
+// GetHardpoint returns the wheel hardpoint coordinates in chassis space.
 func (w *Wheel) GetHardpoint() (float64, float64, float64) {
 	return w.hardpointX, w.hardpointY, w.hardpointZ
 }
 
-// GetTargetHitDist returns the ray hit distance that leaves the suspension at minimum compression.
+// GetTargetHitDist returns the hit distance that preserves at least the minimum suspension compression.
 func (w *Wheel) GetTargetHitDist() float64 {
 	// We want compression >= minCompression: restLen - (hitDist - wheelRadius) >= minCompression.
 	targetHitDist := w.suspension.GetRestLength() + w.radius - minCompression
 	return targetHitDist
 }
 
-// GetMaxDropDist returns the maximum downward raycast distance used when placing the wheel.
+// GetHitPoint0 returns the first coordinate of the wheel's contact hit point.
+func (w *Wheel) GetHitPoint0() float64 {
+	return w.hitPoint[0]
+}
+
+// GetHitPoint1 returns the Y coordinate of the wheel's current hit point.
+func (w *Wheel) GetHitPoint1() float64 {
+	return w.hitPoint[1]
+}
+
+// GetHitPoint2 returns the third coordinate of the wheel contact hit point.
+func (w *Wheel) GetHitPoint2() float64 {
+	return w.hitPoint[2]
+}
+
+// GetMaxDropDist returns the maximum downward distance used when raycasting to place the wheel.
 func (w *Wheel) GetMaxDropDist() float64 {
 	return maxDropDist
 }
 
-// GetMaxRayDist returns the maximum wheel raycast distance including rest length, radius, and suspension travel.
+// GetAngularVelocity returns the wheel's current angular velocity.
+func (w *Wheel) GetAngularVelocity() float64 {
+	return w.angularVelocity
+}
+
+// GetRadius returns the wheel radius.
+func (w *Wheel) GetRadius() float64 {
+	return w.radius
+}
+
+// GetHardPointY returns the wheel hardpoint's local Y coordinate.
+func (d *Wheel) GetHardPointY() float64 {
+	return d.hardpointY
+}
+
+// GetMaxRayDist returns the maximum raycast distance including suspension rest length, wheel radius, and max travel.
 func (w *Wheel) GetMaxRayDist() float64 {
 	return w.suspension.GetRestLength() + w.radius + w.suspension.GetMaxTravel()
 }
@@ -122,12 +157,12 @@ func (w *Wheel) IsDrive() bool {
 	return w.isDrive
 }
 
-// IsSteerable reports whether the wheel can be steered.
+// IsSteerable reports whether the wheel can be controlled by steering input.
 func (w *Wheel) IsSteerable() bool {
 	return w.isSteerable
 }
 
-// IsFront reports whether the wheel is on the front axle.
+// IsFront reports whether the wheel belongs to the front axle.
 func (w *Wheel) IsFront() bool {
 	return w.isFront
 }
@@ -137,22 +172,22 @@ func (w *Wheel) GetSteeringAngle() float64 {
 	return w.steeringAngle
 }
 
-// GetLongSlip returns the current longitudinal slip ratio kappa.
+// GetLongSlip returns the wheel's longitudinal slip.
 func (w *Wheel) GetLongSlip() float64 {
 	return w.longSlip
 }
 
-// GetSlipAngle returns the current lateral slip angle in radians.
+// GetSlipAngle returns the wheel's current slip angle.
 func (w *Wheel) GetSlipAngle() float64 {
 	return w.slipAngle
 }
 
-// GetCamberAngle returns the current dynamic suspension camber angle in radians.
+// GetCamberAngle returns the wheel's current camber angle.
 func (w *Wheel) GetCamberAngle() float64 {
 	return w.camberAngle
 }
 
-// GetBrakeBias returns the braking torque fraction for this wheel based on whether it is front or rear.
+// GetBrakeBias returns the brake torque distribution factor for the wheel, 0.60 front or 0.40 rear.
 func (w *Wheel) GetBrakeBias() float64 {
 	//TODO FROM CONFIG
 	brakeBias := 0.60
@@ -162,14 +197,15 @@ func (w *Wheel) GetBrakeBias() float64 {
 	return brakeBias
 }
 
-// SetBrake applies brake input scaled by maximum torque and brake bias, and engages the handbrake on rear wheels.
+// SetBrake applies brake input scaled by maximum torque and wheel brake bias.
+// It enables the handbrake only when requested on non-front wheels.
 func (w *Wheel) SetBrake(brakeInput, maxBrakeTorque float64, handbrakeInput bool) {
 	brakeBias := w.GetBrakeBias()
 	w.brakeTorque = brakeInput * maxBrakeTorque * brakeBias
 	w.handbrake = handbrakeInput && !w.isFront
 }
 
-// SetSteeringAngle sets the wheel steering angle, or resets it to zero when the wheel is not steerable.
+// SetSteeringAngle sets the wheel steering angle, or resets it to zero if the wheel is not steerable.
 func (w *Wheel) SetSteeringAngle(angle float64) {
 	if w.isSteerable {
 		w.steeringAngle = angle
@@ -178,7 +214,7 @@ func (w *Wheel) SetSteeringAngle(angle float64) {
 	}
 }
 
-// SetDriveTorque sets the wheel's drive torque when it is a drive wheel, or clears it otherwise.
+// SetDriveTorque sets the wheel's drive torque, or clears it when the wheel is not driven.
 func (w *Wheel) SetDriveTorque(torquePerWheel float64) {
 	if w.isDrive {
 		w.driveTorque = torquePerWheel
@@ -187,7 +223,7 @@ func (w *Wheel) SetDriveTorque(torquePerWheel float64) {
 	}
 }
 
-// ComputeSpringCompression updates contact state, suspension length, and spring force using a chassis-space raycast.
+// ComputeSpringCompression raycasts from the wheel hardpoint and updates contact, suspension compression, and camber.
 func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
 	hpx, hpy, hpz := w.GetHardpoint()
 	// Mount point in world space
@@ -231,7 +267,7 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 	}
 }
 
-// ComputeSuspensionForce returns the suspension force vector and chassis-space application point if the wheel is loaded.
+// ComputeSuspensionForce returns the suspension force and hardpoint position when the wheel is in contact.
 func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) (float64, float64, float64, float64, float64, float64, bool) {
 	suspensionForce := w.suspension.GetForce()
 	if !w.inContact || suspensionForce <= 0.0 {
@@ -257,15 +293,14 @@ func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z,
 	return fx, fy, fz, mx, my, mz, true
 }
 
-// pacejkaMagicFormula evaluates sin(C * atan(B*x - E*(B*x - atan(B*x)))),
-// returning normalized tire force in [-1..1] for longitudinal slip kappa or slip angle alpha.
+// pacejkaMagicFormula evaluates the normalized Pacejka magic formula for x using shape parameters b, c, and e.
 func pacejkaMagicFormula(x, b, c, e float64) float64 {
 	bx := b * x
 	return math.Sin(c * math.Atan(bx-e*(bx-math.Atan(bx))))
 }
 
-// ComputeTireFriction computes tire grip forces at the contact patch from chassis motion, contact normal,
-// rotational wheel inertia, longitudinal slip ratio, and nonlinear tire grip curves.
+// ComputeTireFriction computes tire contact friction from chassis motion, wheel state, and suspension load.
+// It updates wheel slip, angular velocity, and force state, returning no force when the wheel lacks valid contact.
 func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z float64) (float64, float64, float64, float64, float64, bool) {
 	suspensionForce := w.suspension.GetForce()
 	if !w.inContact || suspensionForce <= 0.0 {
@@ -509,8 +544,8 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	return totalFx, totalFy, totalFz, w.hitPoint[0], w.hitPoint[1], true
 }
 
-// ComputeRollingVisualRotationAngle updates the wheel's visual rolling angle from physical wheel angular velocity.
-// It stops visual rolling while the handbrake is engaged and advances the angle by dt.
+// ComputeRollingVisualRotationAngle updates the wheel's visual rotation angle over dt.
+// It stops angular velocity first when the handbrake is engaged.
 func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 	if w.handbrake {
 		w.angularVelocity = 0.0
@@ -518,6 +553,7 @@ func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 	w.rotationAngle += w.angularVelocity * dt
 }
 
+// NormalLoad returns the non-negative suspension force when the wheel is in contact, or zero otherwise.
 func (w *Wheel) NormalLoad() float64 {
 	if !w.inContact {
 		return 0.0

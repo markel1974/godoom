@@ -106,6 +106,17 @@ func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCo
 	}
 }
 
+// SetSuspensionKinematics configures travel-dependent camber, motion ratio, and instant-center curves per axle.
+func (v *Vehicle) SetSuspensionKinematics(isFront bool, staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope float64) {
+	n := v.differential.GetWheelsLen()
+	for i := range n {
+		w := v.differential.GetWheelAt(i)
+		if w.isFront == isFront {
+			w.suspension.SetKinematics(staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope)
+		}
+	}
+}
+
 // Setup derives wheel placement offsets from the chassis size and configured distance scales.
 func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistScale, wheelDownDist float64) {
 	width, height, _ := v.entity.GetSize()
@@ -292,7 +303,7 @@ func (v *Vehicle) Update(dt float64) {
 			driveInput = -brakeInput * reverseTorqueRatio
 			brakeInput = 0.0
 		}
-	} else if driveInput > 0.0 && forwardSpeed < -reverseEngageSpeed {
+	} else if driveInput > 0.0 && forwardSpeed < -15.0 {
 		brakeInput = math.Max(brakeInput, driveInput)
 		driveInput = 0.0
 	}

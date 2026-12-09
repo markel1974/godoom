@@ -15,6 +15,7 @@ type Transmission struct {
 	gearRatios       []float64 // Kinematic gear ratios (index 0..N-1 for forward gears)
 	reverseRatio     float64
 	finalDrive       float64
+	shiftCooldown    float64 // Minimum hysteresis time (s) between automatic gear shifts
 }
 
 // NewTransmission creates a transmission linked to engine, initialized in neutral automatic mode.
@@ -91,16 +92,52 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 		return 0.0, 0.0
 	}
 
-	gearIdx := len(t.gearTopFractions) - 1
-	prevFrac := 0.0
-	for g := range t.gearTopFractions {
-		if speedNorm <= t.gearTopFractions[g] {
-			gearIdx = g
-			break
+	if t.shiftCooldown > 0.0 {
+		t.shiftCooldown -= dt
+		if t.shiftCooldown < 0.0 {
+			t.shiftCooldown = 0.0
 		}
-		prevFrac = t.gearTopFractions[g]
 	}
-	t.currentGear = gearIdx + 1
+
+	maxGear := len(t.gearTopFractions)
+	if t.currentGear <= 0 {
+		// Entering forward drive from neutral or reverse: match speed to initial gear
+		gearIdx := maxGear - 1
+		for g := range t.gearTopFractions {
+			if speedNorm <= t.gearTopFractions[g] {
+				gearIdx = g
+				break
+			}
+		}
+		t.currentGear = gearIdx + 1
+	} else if t.shiftCooldown <= 0.0 {
+		throttleAbs := math.Abs(driveInput)
+		// Load-adaptive RPM shift thresholds with hysteresis + kickdown at high throttle
+		upshiftRPM := 0.62 + 0.30*throttleAbs
+		downshiftRPM := 0.36 + 0.16*throttleAbs
+		if throttleAbs > 0.80 {
+			downshiftRPM += 0.10
+		}
+		curRPM := t.engine.GetRPM()
+		curTopFrac := t.gearTopFractions[t.currentGear-1]
+
+		if t.currentGear < maxGear && (curRPM >= upshiftRPM && speedNorm >= curTopFrac*0.70 || speedNorm > curTopFrac*1.05) {
+			t.currentGear++
+			t.shiftCooldown = 0.15
+		} else if t.currentGear > 1 {
+			prevTopFrac := t.gearTopFractions[t.currentGear-2]
+			if (curRPM <= downshiftRPM && speedNorm < prevTopFrac*0.95) || speedNorm < prevTopFrac*0.72 {
+				t.currentGear--
+				t.shiftCooldown = 0.15
+			}
+		}
+	}
+
+	gearIdx := t.currentGear - 1
+	prevFrac := 0.0
+	if gearIdx > 0 {
+		prevFrac = t.gearTopFractions[gearIdx-1]
+	}
 	span := math.Max(0.05, t.gearTopFractions[gearIdx]-prevFrac)
 	inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
 	totalRatio := t.GetTotalGearRatio()

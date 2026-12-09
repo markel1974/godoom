@@ -132,18 +132,32 @@ func (d *Differential) Distribute(totalTorque float64) {
 		totalLoad := frontLoad + rearLoad
 		frontShare := d.frontBias
 		if d.centerLock > 0.0 && totalLoad > 1e-6 {
-			loadShare := frontLoad / totalLoad
-			spinBias := (frontSpin - rearSpin) * 0.04
-			if spinBias > 0.4 {
-				spinBias = 0.4
-			} else if spinBias < -0.4 {
-				spinBias = -0.4
+			// Kinematic center differential coupling: transfer torque from faster-spinning axle
+			// to slower-spinning axle via viscous + torque-sensitive ramp locking, preserving totalTorque.
+			deltaAxleOmega := rearSpin - frontSpin
+			viscousTransfer := d.centerLock * 18.0 * deltaAxleOmega
+			rampTransfer := d.centerLock * 0.35 * math.Abs(totalTorque) * math.Tanh(deltaAxleOmega*0.5)
+			loadBias := (frontLoad/totalLoad - d.frontBias) * d.centerLock * totalTorque
+			frontTorque = totalTorque*frontShare + viscousTransfer + rampTransfer + loadBias
+			// Clamp so neither axle exceeds [0, totalTorque] in drive direction
+			if totalTorque >= 0.0 {
+				if frontTorque < 0.0 {
+					frontTorque = 0.0
+				} else if frontTorque > totalTorque {
+					frontTorque = totalTorque
+				}
+			} else {
+				if frontTorque > 0.0 {
+					frontTorque = 0.0
+				} else if frontTorque < totalTorque {
+					frontTorque = totalTorque
+				}
 			}
-			lockedShare := clamp01(loadShare - spinBias)
-			frontShare = (1.0-d.centerLock)*d.frontBias + d.centerLock*lockedShare
+			rearTorque = totalTorque - frontTorque
+		} else {
+			frontTorque = totalTorque * frontShare
+			rearTorque = totalTorque * (1.0 - frontShare)
 		}
-		frontTorque = totalTorque * frontShare
-		rearTorque = totalTorque * (1.0 - frontShare)
 	} else if d.frontDriveCount > 0 {
 		frontTorque = totalTorque
 	} else {
@@ -222,31 +236,34 @@ func (d *Differential) distributeAxleTorque(axleTorque, lock float64, isFront bo
 		t1 = (1.0-lock)*openTorque + lock*(axleTorque*loadShare1)
 	}
 
-	// Mechanical viscous LSD reaction torque proportional to axle half-shaft speed difference (delta omega)
+	// Kinematic half-shaft LSD coupling: viscous + torque-sensitive ramp locking
+	// transfers torque from the faster half-shaft to the slower one while conserving axleTorque.
 	if lock > 0.0 {
 		deltaOmega := w1.angularVelocity - w0.angularVelocity
 		viscousBias := lock * 15.0 * deltaOmega
-		maxBias := 0.35 * math.Abs(axleTorque)
-		if viscousBias > maxBias {
-			viscousBias = maxBias
-		} else if viscousBias < -maxBias {
-			viscousBias = -maxBias
+		rampBias := lock * 0.35 * math.Abs(axleTorque) * math.Tanh(deltaOmega*0.5)
+		lockTorque := viscousBias + rampBias
+		maxLock := lock * 0.45 * math.Max(math.Abs(axleTorque), 100.0)
+		if lockTorque > maxLock {
+			lockTorque = maxLock
+		} else if lockTorque < -maxLock {
+			lockTorque = -maxLock
 		}
-		t0 += viscousBias
-		t1 -= viscousBias
+		t0 += lockTorque
+		t1 -= lockTorque
 	}
 
 	w0.SetDriveTorque(t0)
 	w1.SetDriveTorque(t1)
 }
 
-// AxleStats returns total normal load and average absolute spin for driven wheels on the selected axle.
+// AxleStats returns total normal load and average signed angular velocity for driven wheels on the selected axle.
 func (d *Differential) AxleStats(isFront bool, count int) (float64, float64) {
 	var totalLoad, totalSpin float64
 	for _, w := range d.wheelsDrive {
 		if w.isFront == isFront {
 			totalLoad += w.NormalLoad()
-			totalSpin += math.Abs(w.angularVelocity)
+			totalSpin += w.angularVelocity
 		}
 	}
 	return totalLoad, totalSpin / float64(count)

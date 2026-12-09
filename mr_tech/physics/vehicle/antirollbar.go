@@ -87,6 +87,14 @@ func (d *AntiRollBar) applyAntiRollPair(entity *rigid_body.Entity, wL, wR *Wheel
 		return
 	}
 
+	// Propagate normal-load transfer to grounded tires (+antiRollForce on compressed side, - on unloaded side)
+	if wL.inContact {
+		wL.SetAntiRollLoad(antiRollForce)
+	}
+	if wR.inContact {
+		wR.SetAntiRollLoad(-antiRollForce)
+	}
+
 	fx := a2x * antiRollForce
 	fy := a2y * antiRollForce
 	fz := a2z * antiRollForce

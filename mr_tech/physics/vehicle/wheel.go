@@ -60,6 +60,7 @@ type Wheel struct {
 	latForce      float64
 	latForceState float64 // Transient lateral force state for relaxation length
 	longForce     float64
+	antiRollLoad  float64 // Normal-load transfer (N) from anti-roll bar coupling
 
 	suspension *Suspension
 }
@@ -243,8 +244,14 @@ func (w *Wheel) SetDriveTorque(torquePerWheel float64) {
 	}
 }
 
+// SetAntiRollLoad sets the anti-roll bar normal-load transfer (N) for the current frame.
+func (w *Wheel) SetAntiRollLoad(load float64) {
+	w.antiRollLoad = load
+}
+
 // ComputeSpringCompression raycasts from the wheel hardpoint and updates contact, suspension compression, and camber.
 func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
+	w.antiRollLoad = 0.0
 	hpx, hpy, hpz := w.GetHardpoint()
 	// Mount point in world space
 	mx := cx + hpx*a0x + hpy*a1x + hpz*a2x
@@ -275,7 +282,7 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 		if w.hardpointY < 0.0 {
 			camberSign = -1.0
 		}
-		w.camberAngle = camberSign * (-0.06) * (0.5 - w.suspension.GetTravelRatio())
+		w.camberAngle = camberSign * w.suspension.ComputeCamber()
 	} else {
 		w.inContact = false
 		w.suspension.Reset()
@@ -391,8 +398,9 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	w.vLong = vcx*wfX + vcy*wfY + vcz*wfZ
 	w.vLat = vcx*wlX + vcy*wlY + vcz*wlZ
 
-	// Normal load on tire with vertical load sensitivity: doubling Fn yields < 2x peak grip.
-	fn := suspensionForce
+	// Normal load on tire (suspension + anti-roll load transfer) with vertical load sensitivity:
+	// doubling Fn yields < 2x peak grip.
+	fn := math.Max(0.0, suspensionForce+w.antiRollLoad)
 	muEff := w.frictionSlip / (1.0 + w.loadSensitivity*(fn/math.Max(w.referenceLoad, 1.0)))
 	maxFrictionForce := fn * muEff
 	camberGrip := 1.0 - 0.12*math.Abs(w.camberAngle)
@@ -406,34 +414,33 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		w.longSlip = -math.Copysign(1.0, w.vLong)
 		w.skidFactor = 1.0
 	} else {
-		// Unified rotational wheel dynamics: I_w * d(omega)/dt = T_drive - T_brake - (F_long + F_roll) * R
+		// Unified rotational wheel dynamics with semi-implicit tire-slip stiffness:
+		// I_w * d(omega)/dt = T_drive - T_brake - T_roll - F_long * R
 		const subSteps = 8
 		subDt := dt / float64(subSteps)
 		denom := math.Max(math.Abs(w.vLong), 2.5)
-		rollingF := 0.0
+		rollingTorque := 0.0
 		if w.driveTorque == 0.0 && math.Abs(w.vLong) > 0.05 {
-			rollingF = -math.Copysign(math.Min(maxFrictionForce*0.04, math.Abs(w.vLong)*18.0), w.vLong)
-		}
-		// Smooth standstill damping when coasting near zero speed to avoid static micro-oscillations
-		standstillScale := 1.0
-		if w.driveTorque == 0.0 && w.brakeTorque == 0.0 {
-			effSpeed := math.Max(math.Abs(w.vLong), math.Abs(w.angularVelocity*w.radius))
-			if effSpeed < 0.3 {
-				standstillScale = 0.0
-			} else if effSpeed < 0.8 {
-				r := (effSpeed - 0.3) / 0.5
-				standstillScale = r * r
-			}
+			rollF := math.Min(fn*0.03, math.Abs(w.vLong)*18.0)
+			rollingTorque = math.Copysign(rollF*w.radius, w.vLong)
 		}
 
 		omegaZero := 0.0
 		if w.radius > 1e-4 {
 			omegaZero = w.vLong / w.radius
 		}
+		slipOmega := w.angularVelocity - omegaZero
+		if w.driveTorque == 0.0 {
+			// When off-throttle, residual drive slip in the direction of motion must not keep
+			// propelling the vehicle forward or in reverse on subsequent frames.
+			if (w.vLong >= 0.0 && slipOmega > 0.0) || (w.vLong < 0.0 && slipOmega < 0.0) {
+				slipOmega = 0.0
+			}
+		}
 
 		var avgLongF, lastKappa float64
 		for range subSteps {
-			vWheel := w.angularVelocity * w.radius
+			vWheel := (omegaZero + slipOmega) * w.radius
 			kappa := (vWheel - w.vLong) / denom
 			if kappa > 3.0 {
 				kappa = 3.0
@@ -441,61 +448,59 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				kappa = -3.0
 			}
 
-			fLong := maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong) * standstillScale
+			fLong := maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong)
 
 			if subDt > 0.0 && w.inertia > 0.0 {
-				netTorque := w.driveTorque - (fLong+rollingF)*w.radius
+				curOmega := omegaZero + slipOmega
+				netTorque := w.driveTorque - fLong*w.radius - rollingTorque
 				if w.brakeTorque > 0.0 {
-					if math.Abs(w.angularVelocity) > 0.2 {
-						netTorque -= math.Copysign(w.brakeTorque, w.angularVelocity)
+					if math.Abs(curOmega) > 0.2 {
+						netTorque -= math.Copysign(w.brakeTorque, curOmega)
 					} else if math.Abs(w.vLong) > 0.05 {
 						netTorque -= math.Copysign(w.brakeTorque, w.vLong)
 					} else {
-						w.angularVelocity = 0.0
+						slipOmega = -omegaZero
 						netTorque = 0.0
 					}
 				}
-				prevAngVel := w.angularVelocity
-				w.angularVelocity += (netTorque / w.inertia) * subDt
-				// Prevent stiff-tire substep overshoot across synchronous rolling speed (vLong / R)
-				if (prevAngVel-omegaZero)*(w.angularVelocity-omegaZero) < 0.0 && math.Abs(w.driveTorque) <= maxFrictionForce*w.radius {
-					w.angularVelocity = omegaZero
+				// Semi-implicit integration of slipOmega around omegaZero using Pacejka stiffness:
+				// tracks vehicle speed without lagging behind vLong/R and avoids artificial spin clamps.
+				var dFdKappa float64
+				if math.Abs(kappa) > 1e-4 {
+					dFdKappa = math.Abs(fLong / kappa)
+				} else {
+					dFdKappa = maxFrictionForce * w.bLong * w.cLong
 				}
-				if w.brakeTorque > 0.0 && prevAngVel*w.angularVelocity < 0.0 {
-					w.angularVelocity = 0.0
+				kOmega := math.Max(0.0, dFdKappa*(w.radius/denom))
+				baseInertia := w.inertia
+				if w.isDrive && w.driveTorque != 0.0 {
+					baseInertia += w.inertia * 8.0
 				}
-				// Prevent runaway wheelspin under high arcade torque so releasing throttle stops acceleration immediately
-				if w.radius > 1e-4 {
-					maxSpinDelta := math.Max(math.Abs(w.vLong)*0.35, 12.0) / w.radius
-					if w.driveTorque == 0.0 {
-						// When off-throttle, wheel cannot keep spinning faster than road speed to propel the car
-						if w.vLong >= 0.0 && w.angularVelocity > omegaZero {
-							w.angularVelocity = omegaZero
-						} else if w.vLong < 0.0 && w.angularVelocity < omegaZero {
-							w.angularVelocity = omegaZero
-						}
-					} else if w.angularVelocity > omegaZero+maxSpinDelta {
-						w.angularVelocity = omegaZero + maxSpinDelta
-					} else if w.angularVelocity < omegaZero-maxSpinDelta {
-						w.angularVelocity = omegaZero - maxSpinDelta
-					}
+				effInertia := baseInertia + kOmega*w.radius*subDt
+
+				prevAngVel := omegaZero + slipOmega
+				slipOmega += (netTorque / effInertia) * subDt
+				nextAngVel := omegaZero + slipOmega
+				if w.brakeTorque > 0.0 && prevAngVel*nextAngVel < 0.0 {
+					slipOmega = -omegaZero
 				}
 
 				// Evaluate longitudinal force at updated wheel angular velocity
-				vWheelUpdated := w.angularVelocity * w.radius
+				vWheelUpdated := (omegaZero + slipOmega) * w.radius
 				kappa = (vWheelUpdated - w.vLong) / denom
 				if kappa > 3.0 {
 					kappa = 3.0
 				} else if kappa < -3.0 {
 					kappa = -3.0
 				}
-				fLong = maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong) * standstillScale
+				fLong = maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong)
 			}
 
 			lastKappa = kappa
 			avgLongF += fLong
 		}
-		w.longForce = avgLongF/float64(subSteps) + rollingF
+		w.angularVelocity = omegaZero + slipOmega
+		w.longForce = avgLongF / float64(subSteps)
 		w.longSlip = lastKappa
 	}
 
@@ -560,12 +565,12 @@ func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 	w.rotationAngle += w.angularVelocity * dt
 }
 
-// NormalLoad returns the non-negative suspension force when the wheel is in contact, or zero otherwise.
+// NormalLoad returns the non-negative effective normal load (suspension + anti-roll transfer) when in contact.
 func (w *Wheel) NormalLoad() float64 {
 	if !w.inContact {
 		return 0.0
 	}
-	f := w.suspension.GetForce()
+	f := w.suspension.GetForce() + w.antiRollLoad
 	if f < 0.0 {
 		return 0.0
 	}
@@ -578,7 +583,7 @@ func (w *Wheel) GetAntiPitchForce(cz float64) float64 {
 	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointX) < 1e-4 {
 		return 0.0
 	}
-	antiFactor := w.suspension.GetAntiGeometry()
+	antiFactor := w.suspension.GetEffectiveAntiGeometry()
 	if antiFactor <= 0.0 {
 		return 0.0
 	}
@@ -587,31 +592,15 @@ func (w *Wheel) GetAntiPitchForce(cz float64) float64 {
 }
 
 // GetRollCenterForce returns the vertical (+a2) geometric suspension-link reaction force
-// at hardpointY that models the suspension roll center height ratio.
+// at hardpointY that models the travel-dependent suspension roll center height ratio.
 func (w *Wheel) GetRollCenterForce(cz float64) float64 {
 	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointY) < 1e-4 {
 		return 0.0
 	}
-	rcRatio := w.suspension.GetRollCenterRatio()
+	rcRatio := w.suspension.GetEffectiveRollCenterRatio()
 	if rcRatio <= 0.0 {
 		return 0.0
 	}
 	dz := cz - w.hitPoint[2]
 	return -rcRatio * w.latForce * dz / w.hardpointY
 }
-
-/*
-// DebugSpringCompression prints the wheel's contact, suspension compression, force, and hardpoint diagnostics.
-func (w *Wheel) DebugSpringCompression() {
-	suspLen := w.suspension.GetLength()
-	fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n", w.idx, w.inContact, suspLen, w.suspension.GetRestLength()-suspLen, w.suspension.GetForce(), w.hardpointX, w.hardpointY, w.hardpointZ)
-}
-
-// DebugSteeringAngle prints steering angle, contact state, tire velocities, and tire forces for debugging.
-func (w *Wheel) DebugSteeringAngle() {
-	if !w.isSteerable {
-		return
-	}
-	fmt.Printf("[WHEEL %d] contact=%v angle=%.3f  vLong=%.3f vLat=%.3f latForce=%.2f longForce=%.2f suspensionLength=%.2f suspensionForce=%.2f\n ", w.idx, w.inContact, w.steeringAngle, w.vLong, w.vLat, w.latForce, w.longForce, w.suspension.GetLength(), w.suspension.GetForce())
-}
-*/

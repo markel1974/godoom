@@ -69,10 +69,15 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 
 	if inNeutral {
 		e.clutch = 0.0
-	} else if inGearRatio < 0.15 {
-		e.clutch = 0.85 + 0.15*(inGearRatio/0.15)
 	} else {
-		e.clutch = 1.0
+		drivetrainOmegaCheck := math.Abs(wheelOmega * totalGearRatio)
+		if drivetrainOmegaCheck < idleOmega*0.85 && inGearRatio < 0.15 {
+			// Progressive launch clutch modulation based on engine speed above idle
+			rpmAboveIdle := math.Max(0.0, (e.omega-idleOmega)/(redlineOmega-idleOmega))
+			e.clutch = math.Min(1.0, 0.35+0.65*math.Min(1.0, rpmAboveIdle*3.5))
+		} else {
+			e.clutch = 1.0
+		}
 	}
 
 	if dt <= 0.0 || e.inertia <= 0.0 {
@@ -83,10 +88,9 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 		return throttleInput * peakCrankTorque * e.TorqueFactor(e.rpm) * e.clutch
 	}
 
-	// Scale crankshaft inertia and clutch stiffness proportionally to engine torque scale
+	// Scale crankshaft inertia proportionally to engine torque scale
 	// so both meter-scale (~300 Nm) and arcade configs rev smoothly without 1-frame redline stutter.
 	effCrankInertia := math.Max(e.inertia, peakCrankTorque*0.00025)
-	clutchStiffness := math.Max(peakCrankTorque*0.015, 5.0)
 
 	// Smooth proportional rev-limiter taper between revLimitOmega and redlineOmega (never cuts to 0)
 	revFactor := 1.0
@@ -97,27 +101,27 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 		}
 	}
 	combMag := throttleAbs * peakCrankTorque * e.TorqueFactor(e.rpm) * revFactor
-	// Internal engine braking / pumping drag above idle
-	dragMag := e.engineBrakeCoeff * (effCrankInertia / e.inertia) * math.Max(0.0, e.omega-idleOmega)
-
 	drivetrainOmega := math.Abs(wheelOmega * totalGearRatio)
+	// Internal engine braking / pumping drag above idle (includes overrun speed when coasting)
+	effEngineOmega := math.Max(e.omega, drivetrainOmega)
+	dragMag := e.engineBrakeCoeff * (effCrankInertia / e.inertia) * math.Max(0.0, effEngineOmega-idleOmega)
 	clutchLoadTorque := 0.0
+	clutchSlope := 0.0
 	if !inNeutral && e.clutch > 0.0 {
-		// Positive when engine spins faster than drivetrain (accelerating), negative on overrun (engine braking)
-		clutchLoadTorque = clutchStiffness * e.clutch * (e.omega - drivetrainOmega)
-		maxClutch := math.Max(peakCrankTorque*1.35, 100.0) * e.clutch
-		if clutchLoadTorque > maxClutch {
-			clutchLoadTorque = maxClutch
-		} else if clutchLoadTorque < -maxClutch*0.4 {
-			clutchLoadTorque = -maxClutch * 0.4
+		// Dry-friction clutch torque-capacity model: T_clutch = T_cap * tanh(slip / slipRef)
+		const slipRefOmega = 18.0
+		slipOmega := e.omega - drivetrainOmega
+		clutchCapacity := math.Max(peakCrankTorque*1.35, 100.0) * e.clutch
+		if slipOmega < 0.0 {
+			clutchCapacity *= 0.45
 		}
+		tanhVal := math.Tanh(slipOmega / slipRefOmega)
+		clutchLoadTorque = clutchCapacity * tanhVal
+		clutchSlope = (clutchCapacity / slipRefOmega) * (1.0 - tanhVal*tanhVal)
 	}
 
-	// Integrate crankshaft omega: I * d(omega)/dt = combMag - dragMag - clutchLoadTorque
-	damping := e.engineBrakeCoeff * (effCrankInertia / e.inertia)
-	if !inNeutral {
-		damping += clutchStiffness * e.clutch
-	}
+	// Integrate crankshaft omega semi-implicitly: I * d(omega)/dt = combMag - dragMag - clutchLoadTorque
+	damping := e.engineBrakeCoeff*(effCrankInertia/e.inertia) + clutchSlope
 	effInertia := effCrankInertia + damping*dt
 	e.omega += ((combMag - dragMag - clutchLoadTorque) / effInertia) * dt
 	if e.omega < idleOmega {
@@ -147,7 +151,7 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 			return 0.0
 		}
 		ramp := math.Min(1.0, (math.Abs(wheelOmega)-8.0)/20.0)
-		overrun := math.Min(-clutchLoadTorque, math.Min(dragMag, peakCrankTorque*0.002))
+		overrun := math.Min(-clutchLoadTorque, math.Min(dragMag, peakCrankTorque*0.025))
 		sign := 1.0
 		if wheelOmega < 0.0 {
 			sign = -1.0
@@ -158,7 +162,13 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 	if throttleInput < 0.0 {
 		sign = -1.0
 	}
-	return sign * clutchLoadTorque
+	// When throttle is applied, drivetrain receives clutch reaction torque (or combustion torque
+	// if wheelspin momentarily pushes drivetrainOmega slightly past crankshaft omega).
+	delivered := clutchLoadTorque
+	if delivered < combMag*e.clutch {
+		delivered = combMag * e.clutch
+	}
+	return sign * delivered
 }
 
 // Update updates normalized RPM and clutch engagement from the drivetrain speed ratio in the current gear.

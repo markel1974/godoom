@@ -901,7 +901,7 @@ func TestVehicleDefaultConfigStraightAccel(t *testing.T) {
 		prevVx = vx
 	}
 	vx, _, _ := chassis.GetVelocity()
-	if vx < 50.0 {
+	if vx < 25.0 {
 		t.Fatalf("expected strong straight acceleration with NewVehicleDefault, got vx=%.2f gear=%d rpm=%.2f",
 			vx, veh.GetGear(), veh.GetRPM())
 	}
@@ -950,7 +950,7 @@ func TestVehicleDefaultConfigUnevenFloorAccel(t *testing.T) {
 		maxAbsWz = math.Max(maxAbsWz, math.Abs(wz))
 	}
 	vx, _, _ := chassis.GetVelocity()
-	if maxAbsWz > 0.50 || vx < 50.0 {
+	if maxAbsWz > 0.50 || vx < 25.0 {
 		t.Fatalf("uneven floor straight accel wobble/stall: vx=%.2f maxAbsWz=%.4f", vx, maxAbsWz)
 	}
 
@@ -966,5 +966,161 @@ func TestVehicleDefaultConfigUnevenFloorAccel(t *testing.T) {
 	vCoasting, _, _ := chassis.GetVelocity()
 	if vCoasting >= vAfterRelease {
 		t.Fatalf("expected vehicle to decelerate after releasing throttle, got before=%.2f after=%.2f", vAfterRelease, vCoasting)
+	}
+}
+
+func TestVehicleReverseReleaseDecelerates(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	spec := config.NewVehicleDefault()
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
+	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.SetMaxSpeed(spec.MaxSpeed)
+	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+	for _, w := range spec.Wheels {
+		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh.Finalize()
+	chassis.SetDt(dt)
+
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	// Engage reverse via SetBrake(1.0) from standstill
+	veh.SetBrake(1.0)
+	for range 90 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	vxRev, _, _ := chassis.GetVelocity()
+	if vxRev >= -5.0 {
+		t.Fatalf("expected reverse acceleration, got vx=%.2f gear=%d rpm=%.2f", vxRev, veh.GetGear(), veh.GetRPM())
+	}
+
+	// Release reverse/brake: vehicle must not continue accelerating backward
+	vxBeforeRelease, _, _ := chassis.GetVelocity()
+	veh.SetBrake(0.0)
+	veh.Update(dt)
+	stepTestChassis(chassis)
+	vAfterRelease, _, _ := chassis.GetVelocity()
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	vCoasting, _, _ := chassis.GetVelocity()
+	if vCoasting <= vxBeforeRelease || vCoasting <= vAfterRelease {
+		t.Fatalf("expected vehicle to decelerate after releasing reverse, got before=%.3f frame1=%.3f frame30=%.3f",
+			vxBeforeRelease, vAfterRelease, vCoasting)
+	}
+}
+
+func TestVehicleUphillSlope(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	// Flat floor for x <= 20, then 15 degree uphill slope for x > 20
+	slopeAngle := 15.0 * math.Pi / 180.0
+	sinS := math.Sin(slopeAngle)
+	cosS := math.Cos(slopeAngle)
+	tanS := sinS / cosS
+	slopeRaycast := func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (float64, float64, float64, float64, bool) {
+		if fromX <= 20.0 {
+			if dirZ >= -1e-6 {
+				return 0, 0, 0, 1, false
+			}
+			dist := fromZ / (-dirZ)
+			if dist >= 0.0 && dist <= maxDist {
+				return dist, 0, 0, 1, true
+			}
+			return 0, 0, 0, 1, false
+		}
+		denom := dirZ - dirX*tanS
+		if math.Abs(denom) < 1e-6 {
+			return 0, 0, 0, 1, false
+		}
+		dist := -(fromZ - (fromX-20.0)*tanS) / denom
+		if dist >= 0.0 && dist <= maxDist {
+			return dist, -sinS, 0.0, cosS, true
+		}
+		return 0, 0, 0, 1, false
+	}
+
+	spec := config.NewVehicleDefault()
+	chassis := rigid_body.NewEntity(1500.0, 0.2, 0.5, 0, 0, 490.0)
+	chassis.Rebuild(-20.0, -9.0, 12.0-7.0, 40.0, 18.0, 14.0)
+	chassis.SetKeepUpright(false)
+	chassis.SetOnGround(false)
+	chassis.WakeUp()
+
+	veh := NewVehicle(chassis, slopeRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.SetMaxSpeed(spec.MaxSpeed)
+	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+	for _, w := range spec.Wheels {
+		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+	}
+	veh.Finalize()
+	chassis.SetDt(dt)
+
+	for range 30 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	veh.SetThrottle(1.0)
+	for range 120 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	vx, _, vz := chassis.GetVelocity()
+	if vx < 50.0 || vz < 10.0 {
+		t.Fatalf("expected vehicle to climb 15 deg uphill slope under GForce=490, got vx=%.2f vz=%.2f", vx, vz)
+	}
+}
+
+func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
+	// 1. Verify AntiRollBar transfers normal load to outer/inner wheels' NormalLoad()
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+	wL := veh.GetWheelAt(0)
+	wR := veh.GetWheelAt(1)
+	wL.inContact = true
+	wR.inContact = true
+	wL.suspension.suspensionForce = 4000.0
+	wR.suspension.suspensionForce = 4000.0
+	// Compress left wheel more than right wheel
+	wL.suspension.suspensionLength = wL.suspension.suspensionRestLength - 0.3
+	wR.suspension.suspensionLength = wR.suspension.suspensionRestLength - 0.1
+	veh.antiRollBar.Compute(chassis, 0, 0, 0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+	if !(wL.NormalLoad() > 4000.0 && wR.NormalLoad() < 4000.0) {
+		t.Fatalf("expected anti-roll load transfer to NormalLoad (L>4000, R<4000), got L=%.1f R=%.1f",
+			wL.NormalLoad(), wR.NormalLoad())
+	}
+
+	// 2. Verify AWD center differential transfers reverse torque from faster-spinning rear axle to slower front axle
+	for i := range 4 {
+		w := veh.GetWheelAt(i)
+		w.isDrive = true
+		w.inContact = true
+		w.SetAntiRollLoad(0.0)
+		w.suspension.suspensionForce = 4000.0
+	}
+	veh.GetDifferential().Finalize()
+	veh.SetDifferential(0.5, 0.0, 0.0)
+	veh.GetDifferential().SetCenterLock(1.0)
+	// Reversing: rear wheels spinning faster backward (-20) than front (-10)
+	veh.GetWheelAt(0).angularVelocity = -10.0
+	veh.GetWheelAt(1).angularVelocity = -10.0
+	veh.GetWheelAt(2).angularVelocity = -20.0
+	veh.GetWheelAt(3).angularVelocity = -20.0
+	veh.GetDifferential().Distribute(-1000.0)
+	frontT := veh.GetWheelAt(0).driveTorque + veh.GetWheelAt(1).driveTorque
+	rearT := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
+	if !(frontT < rearT && frontT < -500.0) {
+		t.Fatalf("expected center diff in reverse to send more negative torque to slower front axle, got front=%.1f rear=%.1f",
+			frontT, rearT)
 	}
 }

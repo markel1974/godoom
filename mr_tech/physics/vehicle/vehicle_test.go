@@ -279,3 +279,84 @@ func TestVehicleChassisAngularVelocityLimits(t *testing.T) {
 		t.Fatalf("expected vehicle yaw beyond prop cap 4.5 and <= %v, got wz=%v", vehicleMaxYawVel, wz)
 	}
 }
+
+func TestVehicleDifferentialDistribution(t *testing.T) {
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+
+	// Make all 4 wheels driven to test AWD bias + per-axle diff
+	for i := 0; i < len(veh.wheels); i++ {
+		veh.wheels[i].isDrive = true
+		veh.wheels[i].inContact = true
+		veh.wheels[i].suspension.suspensionForce = 4000.0
+	}
+
+	diff := NewDifferential(0.30, 0.0, 1.0)
+	diff.Distribute(1000.0, veh.wheels)
+
+	// AWD 30/70 split on level ground: front 150+150, rear 350+350
+	if math.Abs(veh.wheels[0].driveTorque-150.0) > 1e-6 || math.Abs(veh.wheels[1].driveTorque-150.0) > 1e-6 {
+		t.Fatalf("expected equal front torque 150/150, got %.2f / %.2f", veh.wheels[0].driveTorque, veh.wheels[1].driveTorque)
+	}
+	if math.Abs(veh.wheels[2].driveTorque-350.0) > 1e-6 || math.Abs(veh.wheels[3].driveTorque-350.0) > 1e-6 {
+		t.Fatalf("expected equal rear torque 350/350, got %.2f / %.2f", veh.wheels[2].driveTorque, veh.wheels[3].driveTorque)
+	}
+
+	// Unload left wheels (front-left & rear-left off the ground)
+	veh.wheels[0].inContact = false
+	veh.wheels[2].inContact = false
+	diff.Distribute(1000.0, veh.wheels)
+
+	// Open front diff loses torque to the grounded wheel; locked rear diff transfers 100% of rear torque to rear-right
+	if math.Abs(veh.wheels[1].driveTorque) > 1e-6 {
+		t.Fatalf("expected open front diff to deliver ~0 torque when opposite wheel is airborne, got %.2f", veh.wheels[1].driveTorque)
+	}
+	if math.Abs(veh.wheels[3].driveTorque-700.0) > 1e-6 {
+		t.Fatalf("expected locked rear diff to transfer 700 torque to grounded wheel, got %.2f", veh.wheels[3].driveTorque)
+	}
+}
+
+func TestVehicleAckermannAndSlopeNormals(t *testing.T) {
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+
+	// Left turn: inner front-left wheel (hardpointY > 0) must steer more sharply than outer front-right wheel.
+	veh.SetSteer(1.0)
+	veh.Update(1.0 / 60.0)
+	flAngle := veh.wheels[0].GetSteeringAngle()
+	frAngle := veh.wheels[1].GetSteeringAngle()
+	if !(flAngle > frAngle && frAngle > 0.0) {
+		t.Fatalf("expected Ackermann left turn flAngle > frAngle > 0, got fl=%.4f fr=%.4f", flAngle, frAngle)
+	}
+
+	// Contact normal on a ramp tilts suspension force along the ground normal.
+	w := veh.wheels[0]
+	w.inContact = true
+	w.suspension.suspensionForce = 1000.0
+	invSqrt2 := 1.0 / math.Sqrt(2.0)
+	w.hitNormal = [3]float64{invSqrt2, 0.0, invSqrt2}
+	fx, fy, fz, _, _, _, ok := w.ComputeSuspensionForce(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+	if !ok || math.Abs(fx-500.0) > 1e-3 || math.Abs(fy) > 1e-3 || math.Abs(fz-500.0) > 1e-3 {
+		t.Fatalf("expected slope suspension force (500, 0, 500), got (%.2f, %.2f, %.2f) ok=%v", fx, fy, fz, ok)
+	}
+}
+
+func TestVehicleWheelInertiaAndSlipRatio(t *testing.T) {
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+
+	dt := 1.0 / 60.0
+	veh.SetThrottle(1.0)
+	for range 10 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+
+	rearRight := veh.wheels[3]
+	if rearRight.angularVelocity <= 0.0 {
+		t.Fatalf("expected positive angular velocity under throttle, got %.4f", rearRight.angularVelocity)
+	}
+	if rearRight.GetLongSlip() <= 0.0 {
+		t.Fatalf("expected positive longitudinal slip ratio under acceleration, got %.4f", rearRight.GetLongSlip())
+	}
+}

@@ -1,0 +1,173 @@
+package vehicle
+
+import "math"
+
+// Differential distributes engine torque across driven axles (center diff / AWD bias)
+// and between left/right wheels on each axle (open, limited-slip, or locked).
+type Differential struct {
+	frontBias float64 // [0..1] fraction of total torque sent to front axle in AWD
+	frontLock float64 // [0..1] front axle lock ratio (0=open, 0..1=LSD, 1=locked)
+	rearLock  float64 // [0..1] rear axle lock ratio (0=open, 0..1=LSD, 1=locked)
+}
+
+// NewDifferential creates a differential with the given AWD front bias and axle lock ratios.
+func NewDifferential(frontBias, frontLock, rearLock float64) *Differential {
+	d := &Differential{}
+	d.SetFrontBias(frontBias)
+	d.SetLock(frontLock, rearLock)
+	return d
+}
+
+// SetFrontBias sets the center differential torque split [0..1] toward the front axle.
+func (d *Differential) SetFrontBias(bias float64) {
+	d.frontBias = clamp01(bias)
+}
+
+// SetLock sets the front and rear axle differential lock ratios [0..1].
+func (d *Differential) SetLock(frontLock, rearLock float64) {
+	d.frontLock = clamp01(frontLock)
+	d.rearLock = clamp01(rearLock)
+}
+
+// GetFrontBias returns the center differential front torque bias [0..1].
+func (d *Differential) GetFrontBias() float64 {
+	return d.frontBias
+}
+
+// GetFrontLock returns the front axle lock ratio [0..1].
+func (d *Differential) GetFrontLock() float64 {
+	return d.frontLock
+}
+
+// GetRearLock returns the rear axle lock ratio [0..1].
+func (d *Differential) GetRearLock() float64 {
+	return d.rearLock
+}
+
+// Distribute splits totalTorque across driven axles and left/right wheels with zero heap allocations.
+func (d *Differential) Distribute(totalTorque float64, wheels []*Wheel) {
+	var frontCount, rearCount int
+	for i := range wheels {
+		w := wheels[i]
+		w.SetDriveTorque(0.0)
+		if !w.isDrive {
+			continue
+		}
+		if w.isFront {
+			frontCount++
+		} else {
+			rearCount++
+		}
+	}
+
+	if frontCount == 0 && rearCount == 0 {
+		return
+	}
+
+	var frontTorque, rearTorque float64
+	if frontCount > 0 && rearCount > 0 {
+		frontTorque = totalTorque * d.frontBias
+		rearTorque = totalTorque * (1.0 - d.frontBias)
+	} else if frontCount > 0 {
+		frontTorque = totalTorque
+	} else {
+		rearTorque = totalTorque
+	}
+
+	if frontCount > 0 {
+		distributeAxleTorque(frontTorque, d.frontLock, true, frontCount, wheels)
+	}
+	if rearCount > 0 {
+		distributeAxleTorque(rearTorque, d.rearLock, false, rearCount, wheels)
+	}
+}
+
+func distributeAxleTorque(axleTorque, lock float64, isFront bool, count int, wheels []*Wheel) {
+	if count == 1 {
+		for i := range wheels {
+			w := wheels[i]
+			if w.isDrive && w.isFront == isFront {
+				w.SetDriveTorque(axleTorque)
+				return
+			}
+		}
+		return
+	}
+
+	if count > 2 {
+		perWheel := axleTorque / float64(count)
+		for i := range wheels {
+			w := wheels[i]
+			if w.isDrive && w.isFront == isFront {
+				w.SetDriveTorque(perWheel)
+			}
+		}
+		return
+	}
+
+	var w0, w1 *Wheel
+	for i := range wheels {
+		w := wheels[i]
+		if !w.isDrive || w.isFront != isFront {
+			continue
+		}
+		if w0 == nil {
+			w0 = w
+		} else {
+			w1 = w
+			break
+		}
+	}
+
+	load0 := wheelNormalLoad(w0)
+	load1 := wheelNormalLoad(w1)
+	totalLoad := load0 + load1
+	if totalLoad <= 1e-6 {
+		half := 0.5 * axleTorque
+		w0.SetDriveTorque(half)
+		w1.SetDriveTorque(half)
+		return
+	}
+
+	minLoad := math.Min(load0, load1)
+	openEfficiency := (2.0 * minLoad) / totalLoad
+
+	// Shift LSD torque away from the faster-spinning wheel toward the slower-spinning wheel.
+	spinBias := (math.Abs(w0.angularVelocity) - math.Abs(w1.angularVelocity)) * 0.05
+	if spinBias > 0.5 {
+		spinBias = 0.5
+	} else if spinBias < -0.5 {
+		spinBias = -0.5
+	}
+
+	lsdShare0 := clamp01(load0/totalLoad - spinBias)
+	lsdShare1 := 1.0 - lsdShare0
+
+	openTorque := 0.5 * axleTorque * openEfficiency
+	t0 := (1.0-lock)*openTorque + lock*(axleTorque*lsdShare0)
+	t1 := (1.0-lock)*openTorque + lock*(axleTorque*lsdShare1)
+
+	w0.SetDriveTorque(t0)
+	w1.SetDriveTorque(t1)
+}
+
+func wheelNormalLoad(w *Wheel) float64 {
+	if !w.inContact {
+		return 0.0
+	}
+	f := w.suspension.GetForce()
+	if f < 0.0 {
+		return 0.0
+	}
+	return f
+}
+
+func clamp01(v float64) float64 {
+	if v < 0.0 {
+		return 0.0
+	}
+	if v > 1.0 {
+		return 1.0
+	}
+	return v
+}

@@ -48,6 +48,7 @@ type Vehicle struct {
 
 	transmission *Transmission
 	engine       *Engine
+	differential *Differential
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -79,8 +80,20 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		qChassisScratch:      aabb.NewQuaternionIdentity(),
 		transmission:         NewTransmission(engine, _gearTopFractions, _gearTorqueMults),
 		engine:               engine,
+		differential:         NewDifferential(0.35, 0.25, 0.65),
 	}
 	return rv
+}
+
+// GetDifferential returns the vehicle's differential controller.
+func (v *Vehicle) GetDifferential() *Differential {
+	return v.differential
+}
+
+// SetDifferential configures AWD front torque bias and front/rear axle lock ratios [0..1].
+func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
+	v.differential.SetFrontBias(frontBias)
+	v.differential.SetLock(frontLock, rearLock)
 }
 
 // Setup derives wheel placement offsets from the chassis size and configured distance scales.
@@ -277,15 +290,10 @@ func (v *Vehicle) Update(dt float64) {
 	driveInput = v.transmission.Compute(driveInput, forwardSpeed, v.maxSpeed)
 
 	steeringAngle := v.steerInput * v.maxSteerAngle
-	torquePerWheel := 0.0
-	if v.driveWheelCount > 0 {
-		torquePerWheel = (driveInput * v.maxEngineTorque) / float64(v.driveWheelCount)
-	}
-
+	wheelbase := v.frontDist + v.rearDist
 	for i := 0; i < v.wheelsLen; i++ {
 		wheel := v.wheels[i]
-		wheel.SetDriveTorque(torquePerWheel)
-		wheel.SetSteeringAngle(steeringAngle)
+		wheel.SetSteeringAngle(computeAckermannAngle(steeringAngle, wheelbase, v.halfWidth, wheel.hardpointY))
 		wheel.SetBrake(brakeInput, v.maxBrakeTorque, v.handbrakeInput)
 	}
 
@@ -301,6 +309,9 @@ func (v *Vehicle) Update(dt float64) {
 		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1]) // Rear axle
 	}
 
+	// Distribute engine torque across driven axles and left/right wheels using current wheel loads
+	v.differential.Distribute(driveInput*v.maxEngineTorque, v.wheels)
+
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]
@@ -314,7 +325,7 @@ func (v *Vehicle) Update(dt float64) {
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
 	for i := 0; i < v.wheelsLen; i++ {
 		w := v.wheels[i]
-		totalFx, totalFy, totalFz, hitPoint0, hitPoint1, ok := w.ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z)
+		totalFx, totalFy, totalFz, hitPoint0, hitPoint1, ok := w.ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z)
 		if !ok {
 			continue
 		}
@@ -325,15 +336,31 @@ func (v *Vehicle) Update(dt float64) {
 		w.ComputeRollingVisualRotationAngle(dt)
 	}
 
-	// Aerodynamic Downforce (prevents high-speed takeoff over crests)
+	// Aerodynamic Downforce applied as a chassis force along -a2 so it loads suspensions at speed.
 	curVx, curVy, curVz := v.entity.GetVelocity()
 	speedSq := curVx*curVx + curVy*curVy + curVz*curVz
 	if speedSq > 25.0 && v.downforceCoeff > 0.0 {
-		if mass := v.entity.GetMass(); mass > 0.0 {
-			downforceImp := v.downforceCoeff * speedSq * dt
-			v.entity.SetV(curVx, curVy, curVz-downforceImp/mass)
-		}
+		downforce := v.downforceCoeff * speedSq
+		v.entity.AddForce(-a2x*downforce, -a2y*downforce, -a2z*downforce)
 	}
+}
+
+// computeAckermannAngle calculates inner/outer wheel steering angles from wheelbase and half-track width.
+func computeAckermannAngle(baseAngle, wheelbase, halfWidth, hardpointY float64) float64 {
+	absAngle := math.Abs(baseAngle)
+	if absAngle <= 1e-5 || wheelbase <= 1e-4 || halfWidth <= 1e-4 {
+		return baseAngle
+	}
+	turnRadius := wheelbase / math.Tan(absAngle)
+	isInner := (baseAngle > 0.0 && hardpointY > 0.0) || (baseAngle < 0.0 && hardpointY < 0.0)
+	var wheelAngle float64
+	if isInner {
+		denom := math.Max(turnRadius-halfWidth, 0.25)
+		wheelAngle = math.Atan2(wheelbase, denom)
+	} else {
+		wheelAngle = math.Atan2(wheelbase, turnRadius+halfWidth)
+	}
+	return math.Copysign(wheelAngle, baseAngle)
 }
 
 // applyAntiRollPair transfers suspension force between paired wheels to resist chassis roll.

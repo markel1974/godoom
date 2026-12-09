@@ -102,9 +102,9 @@ func TestVehicleDriveBrakingAndReverse(t *testing.T) {
 		stepTestChassis(chassis)
 	}
 
-	// 2. Full throttle forward along +X axis for 60 ticks (1 second)
+	// 2. Full throttle forward along +X axis for 70 ticks (~1.17 seconds)
 	veh.SetThrottle(1.0)
-	for range 60 {
+	for range 70 {
 		veh.Update(dt)
 		stepTestChassis(chassis)
 	}

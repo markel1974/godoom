@@ -23,7 +23,7 @@ func NewEngine() *Engine {
 	return &Engine{
 		rpm:              0.2,
 		omega:            idle * rpmToRadPerSec,
-		inertia:          0.28,
+		inertia:          0.08,
 		idleRPM:          idle,
 		redlineRPM:       7000.0,
 		revLimitRPM:      6850.0,
@@ -85,8 +85,8 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 
 	// Scale crankshaft inertia and clutch stiffness proportionally to engine torque scale
 	// so both meter-scale (~300 Nm) and arcade configs rev smoothly without 1-frame redline stutter.
-	effCrankInertia := math.Max(e.inertia, peakCrankTorque*0.0008)
-	clutchStiffness := math.Max(peakCrankTorque*0.03, 18.0)
+	effCrankInertia := math.Max(e.inertia, peakCrankTorque*0.00025)
+	clutchStiffness := math.Max(peakCrankTorque*0.015, 5.0)
 
 	// Smooth proportional rev-limiter taper between revLimitOmega and redlineOmega (never cuts to 0)
 	revFactor := 1.0
@@ -188,7 +188,7 @@ func (e *Engine) TorqueFactor(normRPM float64) float64 {
 	} else if u > 1.0 {
 		u = 1.0
 	}
-	// Smooth bell-shaped curve: 0.84 at idle, 1.00 at u=0.65, 0.95 at redline
+	// Smooth bell-shaped curve: 0.90 at idle, 1.00 at u=0.65, 0.97 at redline
 	diff := u - 0.65
-	return 1.0 - 0.38*diff*diff
+	return 1.0 - 0.24*diff*diff
 }

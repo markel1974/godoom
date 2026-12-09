@@ -192,10 +192,9 @@ func (v *Vehicle) Jump(leapX, leapY, zFactor float64) bool {
 	return false
 }
 
-// Impact handles collision with another entity.
+// Impact handles collision/hitscan impact with another entity, forwarding to Base.
 func (v *Vehicle) Impact(other config.IThingConfig, id string, force, closestDist, dirX, dirY, dirZ float64) {
-	// Forward impact to solver for physics response.
-	// Note: AddImpact may not exist on Solver; use available API.
+	v.Base.Impact(other, id, force, closestDist, dirX, dirY, dirZ)
 }
 
 // PostMessage sends a ThingEvent instance to the Vehicle's inbox channel for processing.
@@ -276,9 +275,9 @@ func (v *Vehicle) StageResolvePosition() {
 	v.GetSolver().StageResolvePosition()
 }
 
-// IsDeformable reports whether the Vehicle can be deformed by collisions.
+// IsDeformable reports whether the Vehicle can be deformed by collisions or impacts.
 func (v *Vehicle) IsDeformable() bool {
-	return false
+	return v.Base.IsDeformable()
 }
 
 // GetDistSq returns the squared distance from the Vehicle to a point.

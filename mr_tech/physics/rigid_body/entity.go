@@ -256,6 +256,11 @@ func (e *Entity) ClearActiveContact() {
 	e.hasActiveContact = false
 }
 
+// GetActiveContact returns the active collision contact normal, world point, and whether a contact is active.
+func (e *Entity) GetActiveContact() (nx, ny, nz, px, py, pz float64, ok bool) {
+	return e.contactNX, e.contactNY, e.contactNZ, e.contactPX, e.contactPY, e.contactPZ, e.hasActiveContact
+}
+
 // ComputeNormalKineticImpactAt computes physical impact energy (Joules, 50 units/m) between this entity
 // and another along contact normal (nx, ny, nz) at world contact point (px, py, pz).
 func (e *Entity) ComputeNormalKineticImpactAt(otherEntity *Entity, nx, ny, nz, px, py, pz float64) float64 {

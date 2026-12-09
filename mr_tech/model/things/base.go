@@ -457,6 +457,7 @@ func (t *Base) Impact(other config.IThingConfig, id string, force, closestDist, 
 
 // onElasticCollision handles elastic collision energy with another object when it is a thing.
 func (t *Base) onElasticCollision(other aabb.IObject, energy float64) {
+	t.applyCollisionDeform(energy)
 	z, ok := other.(ithing.IThing)
 	if ok {
 		t.onCollision(z, energy)
@@ -479,7 +480,27 @@ func resolveCollisionOwner(other aabb.IObject) (ithing.IThing, bool) {
 
 // onInelasticCollision handles an inelastic collision with another object using the given collision energy.
 func (t *Base) onInelasticCollision(other aabb.IObject, energy float64) {
-	//TODO
+	t.applyCollisionDeform(energy)
+}
+
+// applyCollisionDeform applies localized mesh denting when a deformable thing experiences a significant collision.
+func (t *Base) applyCollisionDeform(energy float64) {
+	const minCollisionDeformEnergy = 15.0
+	if !t.IsDeformable() || energy <= minCollisionDeformEnergy || t.ent == nil {
+		return
+	}
+	nx, ny, nz, px, py, pz, ok := t.ent.GetActiveContact()
+	if !ok {
+		return
+	}
+	// Ensure normal points outward from this thing's center so DeformDent pushes vertices inward.
+	cx, cy, cz := t.ent.GetCenter()
+	if (cx-px)*nx+(cy-py)*ny+(cz-pz)*nz > 0.0 {
+		nx, ny, nz = -nx, -ny, -nz
+	}
+	dentDepth := math.Min(math.Max(math.Sqrt(energy)*0.05, 0.8), 6.0)
+	dentRadius := math.Min(math.Max(math.Sqrt(energy)*0.18, 5.0), 16.0)
+	t.DeformDent(geometry.XYZ{X: px, Y: py, Z: pz}, geometry.XYZ{X: nx, Y: ny, Z: nz}, dentDepth, dentRadius)
 }
 
 // DeformDent produces an indentation on the thing's vertices around a world-space impact point.

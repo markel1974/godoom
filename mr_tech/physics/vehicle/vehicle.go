@@ -59,7 +59,7 @@ const (
 	// High-speed maneuvers, ramp launches, and rollovers need higher angular caps than props/ragdolls.
 	vehicleMaxTiltVel = 8.0
 	vehicleMaxYawVel  = 10.0
-	squatDiveFactor   = 0.0
+	squatDiveFactor   = 0.20
 )
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
@@ -288,6 +288,17 @@ func (v *Vehicle) Update(dt float64) {
 	}
 
 	driveInput = v.transmission.Compute(driveInput, forwardSpeed, v.maxSpeed)
+	if v.maxSpeed > 0.0 && forwardSpeed >= v.maxSpeed {
+		for i := 0; i < v.wheelsLen; i++ {
+			w := v.wheels[i]
+			if w.isDrive && w.radius > 0.0 {
+				maxOmega := v.maxSpeed / w.radius
+				if w.angularVelocity > maxOmega {
+					w.angularVelocity = maxOmega
+				}
+			}
+		}
+	}
 
 	steeringAngle := v.steerInput * v.maxSteerAngle
 	wheelbase := v.frontDist + v.rearDist

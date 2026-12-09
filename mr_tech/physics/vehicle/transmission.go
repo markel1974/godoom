@@ -78,9 +78,8 @@ func (t *Transmission) autoMode(driveInput, forwardSpeed, refMaxSpeed float64) f
 		t.currentGear = gearIdx + 1
 		span := math.Max(0.05, t.gearTopFractions[gearIdx]-prevFrac)
 		inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
-		t.engine.SetRPM(0.30 + 0.70*inGear)
-		// Peak torque in mid-high RPM band (0.85..1.00x) multiplied by gear ratio
-		rpmCurve := 0.85 + 0.15*math.Sin(inGear*math.Pi)
+		t.engine.Update(inGear, math.Abs(driveInput), false)
+		rpmCurve := t.engine.TorqueFactor(t.engine.GetRPM())
 		gearMultiply = t.gearTorqueMults[gearIdx] * rpmCurve
 	}
 	return gearMultiply
@@ -90,7 +89,7 @@ func (t *Transmission) autoMode(driveInput, forwardSpeed, refMaxSpeed float64) f
 // updates engine RPM, and enforces per-gear torque and rev-limiter speed caps.
 func (t *Transmission) manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpeed float64) (float64, float64) {
 	if t.currentGear == 0 {
-		t.engine.SetRPM(0.2 + 0.6*math.Abs(driveInput))
+		t.engine.Update(0.0, math.Abs(driveInput), true)
 		return 0.0, 1.0
 	}
 	if t.currentGear < 0 {
@@ -118,9 +117,9 @@ func (t *Transmission) manualMode(driveInput, forwardSpeed, maxSpeed, refMaxSpee
 	speedNorm := math.Min(1.0, math.Max(0.0, forwardSpeed)/refMaxSpeed)
 	span := math.Max(0.05, topFrac-prevFrac)
 	inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
-	t.engine.SetRPM(0.30 + 0.70*inGear)
+	t.engine.Update(inGear, math.Abs(driveInput), false)
 
-	rpmCurve := 0.85 + 0.15*math.Sin(inGear*math.Pi)
+	rpmCurve := t.engine.TorqueFactor(t.engine.GetRPM())
 	gearMultiply := t.gearTorqueMults[gearIdx] * rpmCurve
 	if maxSpeed > 0.0 && driveInput > 0.0 && forwardSpeed >= refMaxSpeed*topFrac {
 		driveInput = 0.0

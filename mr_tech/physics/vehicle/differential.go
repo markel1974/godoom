@@ -2,12 +2,13 @@ package vehicle
 
 import "math"
 
-// Differential distributes engine torque across driven axles (center diff / AWD bias)
+// Differential distributes engine torque across driven axles (center diff / AWD bias + lock)
 // and between left/right wheels on each axle (open, limited-slip, or locked).
 type Differential struct {
-	frontBias float64 // [0..1] fraction of total torque sent to front axle in AWD
-	frontLock float64 // [0..1] front axle lock ratio (0=open, 0..1=LSD, 1=locked)
-	rearLock  float64 // [0..1] rear axle lock ratio (0=open, 0..1=LSD, 1=locked)
+	frontBias  float64 // [0..1] fraction of total torque sent to front axle in AWD
+	centerLock float64 // [0..1] center axle-to-axle lock ratio (0=open/fixed bias, 1=locked)
+	frontLock  float64 // [0..1] front axle lock ratio (0=open, 0..1=LSD, 1=locked)
+	rearLock   float64 // [0..1] rear axle lock ratio (0=open, 0..1=LSD, 1=locked)
 }
 
 // NewDifferential creates a differential with the given AWD front bias and axle lock ratios.
@@ -16,6 +17,16 @@ func NewDifferential(frontBias, frontLock, rearLock float64) *Differential {
 	d.SetFrontBias(frontBias)
 	d.SetLock(frontLock, rearLock)
 	return d
+}
+
+// SetCenterLock sets the center differential lock ratio [0..1] between front and rear axles.
+func (d *Differential) SetCenterLock(lock float64) {
+	d.centerLock = clamp01(lock)
+}
+
+// GetCenterLock returns the center differential lock ratio [0..1].
+func (d *Differential) GetCenterLock() float64 {
+	return d.centerLock
 }
 
 // SetFrontBias sets the center differential torque split [0..1] toward the front axle.
@@ -66,8 +77,23 @@ func (d *Differential) Distribute(totalTorque float64, wheels []*Wheel) {
 
 	var frontTorque, rearTorque float64
 	if frontCount > 0 && rearCount > 0 {
-		frontTorque = totalTorque * d.frontBias
-		rearTorque = totalTorque * (1.0 - d.frontBias)
+		frontLoad, frontSpin := axleStats(true, frontCount, wheels)
+		rearLoad, rearSpin := axleStats(false, rearCount, wheels)
+		totalLoad := frontLoad + rearLoad
+		frontShare := d.frontBias
+		if d.centerLock > 0.0 && totalLoad > 1e-6 {
+			loadShare := frontLoad / totalLoad
+			spinBias := (frontSpin - rearSpin) * 0.04
+			if spinBias > 0.4 {
+				spinBias = 0.4
+			} else if spinBias < -0.4 {
+				spinBias = -0.4
+			}
+			lockedShare := clamp01(loadShare - spinBias)
+			frontShare = (1.0-d.centerLock)*d.frontBias + d.centerLock*lockedShare
+		}
+		frontTorque = totalTorque * frontShare
+		rearTorque = totalTorque * (1.0 - frontShare)
 	} else if frontCount > 0 {
 		frontTorque = totalTorque
 	} else {
@@ -149,6 +175,29 @@ func distributeAxleTorque(axleTorque, lock float64, isFront bool, count int, whe
 
 	w0.SetDriveTorque(t0)
 	w1.SetDriveTorque(t1)
+}
+
+func wheelNormalLoad(w *Wheel) float64 {
+	if !w.inContact {
+		return 0.0
+	}
+	f := w.suspension.GetForce()
+	if f < 0.0 {
+		return 0.0
+	}
+	return f
+}
+
+func axleStats(isFront bool, count int, wheels []*Wheel) (float64, float64) {
+	var totalLoad, totalSpin float64
+	for i := 0; i < len(wheels); i++ {
+		w := wheels[i]
+		if w.isDrive && w.isFront == isFront {
+			totalLoad += wheelNormalLoad(w)
+			totalSpin += math.Abs(w.angularVelocity)
+		}
+	}
+	return totalLoad, totalSpin / float64(count)
 }
 
 func clamp01(v float64) float64 {

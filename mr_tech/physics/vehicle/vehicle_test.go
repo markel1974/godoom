@@ -314,6 +314,14 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	if math.Abs(veh.wheels[3].driveTorque-700.0) > 1e-6 {
 		t.Fatalf("expected locked rear diff to transfer 700 torque to grounded wheel, got %.2f", veh.wheels[3].driveTorque)
 	}
+
+	// Center diff lock shifts torque from an unloaded front axle to a loaded rear axle
+	veh.wheels[1].inContact = false
+	diff.SetCenterLock(1.0)
+	diff.Distribute(1000.0, veh.wheels)
+	if math.Abs(veh.wheels[3].driveTorque-1000.0) > 1e-6 {
+		t.Fatalf("expected center diff lock to transfer 1000 torque to loaded rear axle, got %.2f", veh.wheels[3].driveTorque)
+	}
 }
 
 func TestVehicleAckermannAndSlopeNormals(t *testing.T) {

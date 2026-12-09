@@ -1,6 +1,7 @@
 package vehicle
 
 import (
+	"fmt"
 	"math"
 )
 
@@ -12,6 +13,7 @@ const minCompression = 0.2
 
 // Wheel models a raycast vehicle wheel with suspension, tire forces, braking, steering, and drive behavior.
 type Wheel struct {
+	idx       int
 	raycastFn RaycastFn
 	// Local hardpoint on chassis
 	hardpointX, hardpointY, hardpointZ float64
@@ -56,8 +58,9 @@ type Wheel struct {
 }
 
 // NewWheel creates a wheel with the given raycast function, mount position, suspension, tire, and role settings.
-func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
+func NewWheel(idx int, raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
 	w := &Wheel{
+		idx:                      idx,
 		raycastFn:                raycastFn,
 		hardpointX:               hx,
 		hardpointY:               hy,
@@ -329,4 +332,9 @@ func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 	}
 	w.angularVelocity = wheelSpeed
 	w.rotationAngle += wheelSpeed * dt
+}
+
+// DebugSpringCompression prints the wheel's contact, suspension compression, force, and hardpoint diagnostics.
+func (w *Wheel) DebugSpringCompression() {
+	fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n", w.idx, w.inContact, w.suspensionLength, w.suspensionRestLength-w.suspensionLength, w.suspensionForce, w.hardpointX, w.hardpointY, w.hardpointZ)
 }

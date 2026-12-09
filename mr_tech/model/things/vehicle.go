@@ -34,11 +34,10 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 	// Create RaycastVehicle with default chassis entity (now that Prepare has created it).
 	solver := veh.GetSolver()
-	ent := solver.GetEntity()
 
-	spec := veh.vehicleSpec
+	sc := veh.vehicleSpec
 
-	veh.raycastVehicle = vehicle.NewRaycastVehicle(ent, veh.raycastFn, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
+	veh.raycastVehicle = vehicle.NewRaycastVehicle(solver.GetEntity(), veh.raycastFn, sc.MaxEngineTorque, sc.MaxBrakeTorque, sc.MaxSteerAngle, sc.AntiRollBarStiffness, sc.DownforceCoeff)
 
 	// Configure solver for vehicle physics.
 	solver.SetIgnoreStatic(false)
@@ -53,26 +52,13 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 // Ready initializes the vehicle after addThing has positioned it.
 func (v *Vehicle) Ready() {
+	v.raycastVehicle.Setup(v.vehicleSpec.WheelHalfWidthScale, v.vehicleSpec.WheelFrontDistScale, v.vehicleSpec.WheelRearDistScale, v.vehicleSpec.WheelDownDist)
 	ent := v.GetEntity()
-	width, height, _ := ent.GetSize()
-	// Vehicle placement derived from chassis size and config (X = forward length, Y = lateral width).
-	halfWidth := height * v.vehicleSpec.WheelHalfWidthScale
-	frontDist := width * v.vehicleSpec.WheelFrontDistScale
-	rearDist := width * v.vehicleSpec.WheelRearDistScale
-	downDist := -v.vehicleSpec.WheelDownDist // Wheels hang below chassis
 	cx, cy, cz := ent.GetCenter()
 	maxRequiredDrop := 0.0
 	// Use the actual wheel hardpoints from RaycastVehicle (already computed in Setup).
 	for _, ws := range v.vehicleSpec.Wheels {
-		longX := frontDist
-		latY := halfWidth
-		if !ws.IsFront {
-			longX = -rearDist
-		}
-		if !ws.IsLeft {
-			latY = -halfWidth
-		}
-		wheel := v.raycastVehicle.AddWheel(longX, latY, downDist, ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsSteerable, ws.IsDrive)
+		wheel := v.raycastVehicle.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
 		hx, hy, hz := wheel.GetHardpoint()
 		// Mount point in world space (chassis is axis-aligned at spawn).
 		mountX, mountY, mountZ := cx+hx, cy+hy, cz+hz

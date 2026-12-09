@@ -1,10 +1,8 @@
 package vehicle
 
 import (
-	"fmt"
 	"math"
 
-	"github.com/markel1974/godoom/mr_tech/config"
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
@@ -40,7 +38,11 @@ type RaycastVehicle struct {
 	brakeInput     float64 // [0..1]
 	steerInput     float64 // [-1..+1]
 	handbrakeInput bool
-	configWheels   []*config.WheelSpec
+
+	halfWidth float64
+	frontDist float64
+	rearDist  float64
+	downDist  float64
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -70,9 +72,27 @@ func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngine
 	return rv
 }
 
+func (v *RaycastVehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistScale, wheelDownDist float64) {
+	width, height, _ := v.entity.GetSize()
+	// Vehicle placement derived from chassis size and config (X = forward length, Y = lateral width).
+	v.halfWidth = height * wheelHalfWidthScale
+	v.frontDist = width * wheelFrontDistScale
+	v.rearDist = width * wheelRearDistScale
+	v.downDist = -wheelDownDist // Wheels hang below chassis
+}
+
 // AddWheel appends wheel to the vehicle and returns its index.
-func (v *RaycastVehicle) AddWheel(hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
-	wheel := NewWheel(v.raycastFn, hx, hy, hz, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
+func (v *RaycastVehicle) AddWheel(radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isLeft, isSteerable, isDrive bool) *Wheel {
+	longX := v.frontDist
+	latY := v.halfWidth
+	if !isFront {
+		longX = -v.rearDist
+	}
+	if !isLeft {
+		latY = -v.halfWidth
+	}
+	wheel := NewWheel(v.wheelsLen, v.raycastFn, longX, latY, v.downDist, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
+
 	v.wheels = append(v.wheels, wheel)
 	v.wheelsLen = len(v.wheels)
 
@@ -178,14 +198,6 @@ func (v *RaycastVehicle) Update(dt float64) {
 	vx, vy, vz := v.entity.GetVelocity()
 	wx, wy, wz := v.entity.GetAngularVelocity()
 
-	//if v.throttleInput > 0 {
-	//	fmt.Printf("[CHASSIS] center=(%.2f,%.2f,%.2f) vel=(%.2f,%.2f,%.2f)\n", cx, cy, cz, vx, vy, vz)
-	//	fmt.Printf("a0=(%.3f,%.3f,%.3f) a1=(%.3f,%.3f,%.3f) a2=(%.3f,%.3f,%.3f)\n",
-	//		a0x, a0y, a0z,
-	//		a1x, a1y, a1z,
-	//		a2x, a2y, a2z)
-	//}
-
 	// Debug: log steering input
 	//if v.throttleInput > 0 || v.steerInput != 0.0 {
 	//	fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
@@ -209,6 +221,9 @@ func (v *RaycastVehicle) Update(dt float64) {
 	for i := 0; i < v.wheelsLen; i++ {
 		wheel := v.wheels[i]
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+		if v.throttleInput > 0 {
+			wheel.DebugSpringCompression()
+		}
 	}
 
 	// Apply Anti-Roll Bar coupling (left vs right per axle)
@@ -218,17 +233,6 @@ func (v *RaycastVehicle) Update(dt float64) {
 		// Rear axle
 		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1])
 	}
-
-	// Debug: log all wheel states after suspension calculation
-	//if v.throttleInput > 0 {
-	//	fmt.Printf("[WHEEL STATES] throttle=%.2f\n", v.throttleInput)
-	//	for i := 0; i < v.wheelsLen; i++ {
-	//		w := v.wheels[i]
-	//		fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n",
-	//			i, w.inContact, w.suspensionLength, w.suspensionRestLength-w.suspensionLength, w.suspensionForce,
-	//			w.hardpointX, w.hardpointY, w.hardpointZ)
-	//	}
-	//}
 
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
@@ -306,9 +310,9 @@ func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel) {
 // The force is accumulated by the cinematic entity and integrated during its Update step.
 func (v *RaycastVehicle) applyWorldForceAtPoint(fx, fy, fz, px, py, pz, cx, cy, cz float64) {
 	ent := v.entity
-	if v.throttleInput > 0 {
-		fmt.Printf("Throttle input: %f, fx: %f, fy: %f, fz: %f\n", v.throttleInput, fx, fy, fz)
-	}
+	//if v.throttleInput > 0 {
+	//	fmt.Printf("Throttle input: %f, fx: %f, fy: %f, fz: %f\n", v.throttleInput, fx, fy, fz)
+	//}
 	// Accumulate force and torque via the cinematic entity's force buffer.
 	// Entity.AddForceAtPoint internally computes the lever arm from the entity's center of mass.
 	ent.AddForceAtPoint(fx, fy, fz, px, py, pz)

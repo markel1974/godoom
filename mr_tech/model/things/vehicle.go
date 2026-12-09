@@ -1,7 +1,6 @@
 package things
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/config"
@@ -73,8 +72,7 @@ func (v *Vehicle) Ready() {
 		if !ws.IsLeft {
 			latY = -halfWidth
 		}
-		wheel := vehicle.NewWheel(v.raycastFn, longX, latY, downDist, ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsSteerable, ws.IsDrive)
-		v.raycastVehicle.AddWheel(wheel)
+		wheel := v.raycastVehicle.AddWheel(longX, latY, downDist, ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsSteerable, ws.IsDrive)
 		hx, hy, hz := wheel.GetHardpoint()
 		// Mount point in world space (chassis is axis-aligned at spawn).
 		mountX, mountY, mountZ := cx+hx, cy+hy, cz+hz
@@ -94,7 +92,6 @@ func (v *Vehicle) Ready() {
 	if maxRequiredDrop > 0 {
 		targetZ := cz - maxRequiredDrop
 		ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
-		fmt.Printf("[SPAWN] DROPPED: targetZ=%.2f (maxDrop=%.2f)\n", targetZ, maxRequiredDrop)
 	}
 
 	// Force chassis to be horizontal (no pitch/roll) to ensure stable suspension.

@@ -33,6 +33,7 @@ type RaycastVehicle struct {
 	maxSteerAngle        float64 // Maximum steering lock (radians)
 	antiRollBarStiffness float64 // Anti-roll bar coupling stiffness (N/m)
 	downforceCoeff       float64 // Aerodynamic downforce coefficient
+	driveWheelCount      int
 
 	// Driver controls
 	throttleInput  float64 // [0..1]
@@ -63,16 +64,26 @@ func NewRaycastVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngine
 		maxSteerAngle:        maxSteerAngle,
 		antiRollBarStiffness: antiRollBarStiffness,
 		downforceCoeff:       downforceCoeff,
+		driveWheelCount:      0,
 		qChassisScratch:      aabb.NewQuaternionIdentity(),
 	}
 	return rv
 }
 
 // AddWheel appends wheel to the vehicle and returns its index.
-func (v *RaycastVehicle) AddWheel(wheel *Wheel) int {
+func (v *RaycastVehicle) AddWheel(hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
+	wheel := NewWheel(v.raycastFn, hx, hy, hz, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
 	v.wheels = append(v.wheels, wheel)
 	v.wheelsLen = len(v.wheels)
-	return v.wheelsLen - 1
+
+	v.driveWheelCount = 0
+	for i := 0; i < v.wheelsLen; i++ {
+		if v.wheels[i].IsDrive() {
+			v.driveWheelCount++
+		}
+	}
+
+	return wheel
 }
 
 // GetChassis returns the chassis rigid body entity.
@@ -112,11 +123,6 @@ func (v *RaycastVehicle) SetSteer(steer float64) {
 func (v *RaycastVehicle) SetHandbrake(engaged bool) {
 	v.handbrakeInput = engaged
 }
-
-// SetDriveType sets the vehicle drivetrain layout (RWD, FWD, AWD).
-//func (v *RaycastVehicle) SetDriveType(dt DriveType) {
-//	v.driveType = dt
-//}
 
 // SetMaxEngineTorque configures the peak engine output torque.
 func (v *RaycastVehicle) SetMaxEngineTorque(torque float64) {
@@ -185,18 +191,11 @@ func (v *RaycastVehicle) Update(dt float64) {
 	//	fmt.Printf("[STEER] steerInput=%.2f maxSteerAngle=%.2f\n", v.steerInput, v.maxSteerAngle)
 	//}
 
-	driveWheelCount := 0
-	for i := 0; i < v.wheelsLen; i++ {
-		if v.wheels[i].IsDrive() {
-			driveWheelCount++
-		}
-	}
-
 	// Distribute driver inputs across wheels
 	steeringAngle := v.steerInput * v.maxSteerAngle
 	torquePerWheel := 0.0
-	if driveWheelCount > 0 {
-		torquePerWheel = (v.throttleInput * v.maxEngineTorque) / float64(driveWheelCount)
+	if v.driveWheelCount > 0 {
+		torquePerWheel = (v.throttleInput * v.maxEngineTorque) / float64(v.driveWheelCount)
 	}
 
 	for i := 0; i < v.wheelsLen; i++ {
@@ -215,21 +214,21 @@ func (v *RaycastVehicle) Update(dt float64) {
 	// Apply Anti-Roll Bar coupling (left vs right per axle)
 	if v.antiRollBarStiffness > 0.0 && v.wheelsLen >= 4 {
 		// Front axle
-		v.applyAntiRollPair(v.wheels[0], v.wheels[1], a2x, a2y, a2z)
+		v.applyAntiRollPair(v.wheels[0], v.wheels[1])
 		// Rear axle
-		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1], a2x, a2y, a2z)
+		v.applyAntiRollPair(v.wheels[v.wheelsLen-2], v.wheels[v.wheelsLen-1])
 	}
 
 	// Debug: log all wheel states after suspension calculation
-	if v.throttleInput > 0 {
-		fmt.Printf("[WHEEL STATES] throttle=%.2f\n", v.throttleInput)
-		for i := 0; i < v.wheelsLen; i++ {
-			w := v.wheels[i]
-			fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n",
-				i, w.inContact, w.suspensionLength, w.suspensionRestLength-w.suspensionLength, w.suspensionForce,
-				w.hardpointX, w.hardpointY, w.hardpointZ)
-		}
-	}
+	//if v.throttleInput > 0 {
+	//	fmt.Printf("[WHEEL STATES] throttle=%.2f\n", v.throttleInput)
+	//	for i := 0; i < v.wheelsLen; i++ {
+	//		w := v.wheels[i]
+	//		fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n",
+	//			i, w.inContact, w.suspensionLength, w.suspensionRestLength-w.suspensionLength, w.suspensionForce,
+	//			w.hardpointX, w.hardpointY, w.hardpointZ)
+	//	}
+	//}
 
 	// Apply suspension normal forces to chassis
 	for i := 0; i < v.wheelsLen; i++ {
@@ -256,11 +255,11 @@ func (v *RaycastVehicle) Update(dt float64) {
 	}
 
 	// Debug: log chassis state before downforce
-	if v.throttleInput > 0 {
-		curVx, curVy, curVz := v.entity.GetVelocity()
-		avx, avy, avz := v.entity.GetAngularVelocity()
-		fmt.Printf("[CHASSIS END] vel=(%.2f,%.2f,%.2f) angVel=(%.2f,%.2f,%.2f)\n", curVx, curVy, curVz, avx, avy, avz)
-	}
+	//if v.throttleInput > 0 {
+	//	curVx, curVy, curVz := v.entity.GetVelocity()
+	//	avx, avy, avz := v.entity.GetAngularVelocity()
+	//	fmt.Printf("[CHASSIS END] vel=(%.2f,%.2f,%.2f) angVel=(%.2f,%.2f,%.2f)\n", curVx, curVy, curVz, avx, avy, avz)
+	//}
 
 	// Aerodynamic Downforce (prevents high-speed takeoff over crests)
 	curVx, curVy, curVz := v.entity.GetVelocity()
@@ -274,7 +273,7 @@ func (v *RaycastVehicle) Update(dt float64) {
 }
 
 // applyAntiRollPair applies torsion bar balancing between left and right wheels of one axle.
-func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel, upX, upY, upZ float64) {
+func (v *RaycastVehicle) applyAntiRollPair(wL, wR *Wheel) {
 	if !wL.inContact && !wR.inContact {
 		return
 	}

@@ -33,12 +33,12 @@ func NewWheelSpec() *WheelSpec {
 	return &WheelSpec{
 		Radius:      2.5,   // Wheels (scaled for medikit size)
 		RestLen:     4.5,   // Suspension rest length (derived: wheelRadius 2.5 + |downDist| 2.0 = 4.5)
-		MaxTravel:   40.0,  // Suspension travel (increased for medikits, ground is ~38 units below mount point)
+		MaxTravel:   5.0,   // Suspension travel (increased for medikits, ground is ~38 units below mount point)
 		Stiffness:   32000, // Spring stiffness
 		DampComp:    2800,  // Bump damping
 		DampReb:     4200,  // Rebound damping
-		Grip:        200,   // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
-		CornerStiff: 1.0,   // Cornering stiffness (reduced for medikit scale)
+		Grip:        20.0,  // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
+		CornerStiff: 10.0,  // Cornering stiffness (reduced for medikit scale)
 		IsFront:     false,
 		IsLeft:      false,
 		IsSteerable: false,

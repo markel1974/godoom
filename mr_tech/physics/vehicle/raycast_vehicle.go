@@ -1,6 +1,7 @@
 package vehicle
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/physics/aabb"
@@ -282,7 +283,10 @@ func (v *RaycastVehicle) Update(dt float64) {
 		}
 		if v.throttleInput > 0 {
 			w.DebugSteeringAngle()
+			_, _, avz := v.entity.GetAngularVelocity()
+			fmt.Printf("[CHASSIS] yawRate=%.6f\n", avz)
 		}
+
 		// Apply tire forces at COM height (cz) to preserve yaw steering torque (rx*Fy - ry*Fx)
 		// without inducing unrealistic wheelie pitch torque from high drive forces below COM.
 		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, cz, cx, cy, cz)

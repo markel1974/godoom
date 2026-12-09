@@ -335,5 +335,8 @@ func (w *Wheel) DebugSpringCompression() {
 
 // DebugSteeringAngle prints steering angle, contact state, tire velocities, and tire forces for debugging.
 func (w *Wheel) DebugSteeringAngle() {
-	fmt.Printf("[TIRE %d] contact=%v angle=%.3f  vLong=%.3f vLat=%.3f latForce=%.2f longForce=%.2f\n", w.idx, w.inContact, w.steeringAngle, w.vLong, w.vLat, w.latForce, w.longForce)
+	if !w.isSteerable {
+		return
+	}
+	fmt.Printf("[WHEEL %d] contact=%v angle=%.3f  vLong=%.3f vLat=%.3f latForce=%.2f longForce=%.2f suspensionLength=%.2f suspensionForce=%.2f\n ", w.idx, w.inContact, w.steeringAngle, w.vLong, w.vLat, w.latForce, w.longForce, w.suspensionLength, w.suspensionForce)
 }

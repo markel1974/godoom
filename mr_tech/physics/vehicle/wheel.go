@@ -508,7 +508,8 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		if dt > 0.0 && w.radius > 1e-4 {
 			slipVel := math.Abs(w.angularVelocity*w.radius - w.vLong)
 			driveF := math.Abs(w.driveTorque) / w.radius
-			maxNyquistLong := (375.0*slipVel)/dt + driveF
+			brakeF := w.brake.GetEffectiveBrakeTorque() / w.radius
+			maxNyquistLong := (375.0*slipVel)/dt + driveF + brakeF
 			if math.Abs(w.longForce) > maxNyquistLong {
 				w.longForce = math.Copysign(maxNyquistLong, w.longForce)
 			}

@@ -89,8 +89,8 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		engine:          engine,
 		differential:    differential,
 		antiRollBar:     antiRollBar,
-		absEnabled:      false,
-		ebdEnabled:      false,
+		absEnabled:      true,
+		ebdEnabled:      true,
 	}
 	return rv
 }
@@ -345,9 +345,9 @@ func (v *Vehicle) Update(dt float64) {
 			driveInput = -brakeInput * reverseTorqueRatio
 			brakeInput = 0.0
 		}
-	} else if driveInput > 0.0 && forwardSpeed < -reverseEngageSpeed {
-		// When rolling/rebounding backward, apply service brakes first so the vehicle stops
-		// quickly instead of fighting reverse momentum in 1st gear.
+	} else if driveInput > 0.0 && forwardSpeed < -8.0 {
+		// At high backward speed, apply service brakes first until slowed to -8.0,
+		// then allow 1st-gear forward drive to engage smoothly without requiring a full stop.
 		brakeInput = math.Max(brakeInput, driveInput)
 		driveInput = 0.0
 	}

@@ -1,7 +1,6 @@
 package vehicle
 
 import (
-	"fmt"
 	"math"
 )
 
@@ -19,14 +18,9 @@ type Wheel struct {
 	hardpointX, hardpointY, hardpointZ float64
 
 	// Suspension parameters
-	suspensionRestLength     float64 // Uncompressed spring length
-	suspensionMaxTravel      float64 // Maximum spring compression/droop
-	suspensionPrevLength     float64 // Internal state tracking
-	springStiffness          float64 // Hooke's spring constant k (N/m)
-	springDampingCompression float64 // Damper coefficient in compression (N*s/m)
-	springDampingRebound     float64 // Damper coefficient in rebound (N*s/m)
-	radius                   float64 // Outer tire radius
-	width                    float64 // Tire tread width
+
+	radius float64 // Outer tire radius
+	width  float64 // Tire tread width
 
 	// Tire friction & cornering properties
 	frictionSlip       float64 // Coulomb friction coefficient (mu)
@@ -44,43 +38,39 @@ type Wheel struct {
 	handbrake     bool    // handbrake lock
 
 	// Instantaneous state computed during simulation
-	inContact        bool       // Is tire contacting ground?
-	hitPoint         [3]float64 // World contact point
-	hitNormal        [3]float64 // Ground normal at contact point
-	suspensionLength float64    // Current spring length
-	suspensionForce  float64    // Upward spring force (N)
-	rotationAngle    float64    // Cumulative rolling angle for visual rendering (rad)
-	angularVelocity  float64    // Angular wheel spin speed (rad/s)
-	skidFactor       float64    // Lateral skid intensity [0..1] for tire smoke / skidmarks
+	inContact bool       // Is tire contacting ground?
+	hitPoint  [3]float64 // World contact point
+	hitNormal [3]float64 // Ground normal at contact point
+
+	rotationAngle   float64 // Cumulative rolling angle for visual rendering (rad)
+	angularVelocity float64 // Angular wheel spin speed (rad/s)
+	skidFactor      float64 // Lateral skid intensity [0..1] for tire smoke / skidmarks
 
 	vLong     float64
 	vLat      float64
 	latForce  float64
 	longForce float64
+
+	suspension *Suspension
 }
 
 // NewWheel creates a wheel with the given raycast function, mount position, suspension, tire, and role settings.
 func NewWheel(idx int, raycastFn RaycastFn, hx, hy, hz float64, radius, restLength, maxTravel float64, stiffness, dampingComp, dampingReb float64, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
+	suspension := NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb)
 	w := &Wheel{
-		idx:                      idx,
-		raycastFn:                raycastFn,
-		hardpointX:               hx,
-		hardpointY:               hy,
-		hardpointZ:               hz,
-		radius:                   radius,
-		width:                    radius * 0.5,
-		suspensionRestLength:     restLength,
-		suspensionMaxTravel:      maxTravel,
-		suspensionLength:         restLength,
-		suspensionPrevLength:     restLength,
-		springStiffness:          stiffness,
-		springDampingCompression: dampingComp,
-		springDampingRebound:     dampingReb,
-		frictionSlip:             frictionSlip,
-		corneringStiffness:       corneringStiffness,
-		isFront:                  isFront,
-		isSteerable:              isSteerable,
-		isDrive:                  isDrive,
+		idx:                idx,
+		raycastFn:          raycastFn,
+		hardpointX:         hx,
+		hardpointY:         hy,
+		hardpointZ:         hz,
+		radius:             radius,
+		width:              radius * 0.5,
+		frictionSlip:       frictionSlip,
+		corneringStiffness: corneringStiffness,
+		isFront:            isFront,
+		isSteerable:        isSteerable,
+		isDrive:            isDrive,
+		suspension:         suspension,
 	}
 	return w
 }
@@ -93,7 +83,7 @@ func (w *Wheel) GetHardpoint() (float64, float64, float64) {
 // GetTargetHitDist returns the ray hit distance that leaves the suspension at minimum compression.
 func (w *Wheel) GetTargetHitDist() float64 {
 	// We want compression >= minCompression: restLen - (hitDist - wheelRadius) >= minCompression.
-	targetHitDist := w.suspensionRestLength + w.radius - minCompression
+	targetHitDist := w.suspension.GetRestLength() + w.radius - minCompression
 	return targetHitDist
 }
 
@@ -104,7 +94,7 @@ func (w *Wheel) GetMaxDropDist() float64 {
 
 // GetMaxRayDist returns the maximum wheel raycast distance including rest length, radius, and suspension travel.
 func (w *Wheel) GetMaxRayDist() float64 {
-	return w.suspensionRestLength + w.radius + w.suspensionMaxTravel
+	return w.suspension.GetRestLength() + w.radius + w.suspension.GetMaxTravel()
 }
 
 // IsDrive reports whether the wheel receives drive torque.
@@ -187,50 +177,25 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 
 		// Compressed suspension length
 		suspLen := hitDist - w.radius
-		if suspLen < w.suspensionRestLength-w.suspensionMaxTravel {
-			suspLen = w.suspensionRestLength - w.suspensionMaxTravel
-		}
-		if suspLen > w.suspensionRestLength+w.suspensionMaxTravel {
-			suspLen = w.suspensionRestLength + w.suspensionMaxTravel
-		}
-		w.suspensionLength = suspLen
 
-		// Spring compression distance x > 0 when compressed
-		compression := w.suspensionRestLength - w.suspensionLength
-
-		// Spring velocity (positive = compressing, negative = extending)
-		suspVel := (w.suspensionPrevLength - w.suspensionLength) / dt
-		w.suspensionPrevLength = w.suspensionLength
-
-		damping := w.springDampingCompression
-		if suspVel < 0.0 {
-			damping = w.springDampingRebound
-		}
-
-		// Hooke's spring force with viscous damping: F = k*x + c*v
-		force := w.springStiffness*compression + damping*suspVel
-		if force < 0.0 {
-			force = 0.0
-		}
-		w.suspensionForce = force
+		suspLen = w.suspension.Compute(dt, suspLen)
 	} else {
 		w.inContact = false
-		w.suspensionLength = w.suspensionRestLength
-		w.suspensionPrevLength = w.suspensionRestLength
-		w.suspensionForce = 0.0
+		w.suspension.Reset()
 		w.skidFactor = 0.0
 	}
 }
 
 // ComputeSuspensionForce returns the suspension force vector and chassis-space application point if the wheel is loaded.
 func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) (float64, float64, float64, float64, float64, float64, bool) {
-	if !w.inContact || w.suspensionForce <= 0.0 {
+	suspensionForce := w.suspension.GetForce()
+	if !w.inContact || suspensionForce <= 0.0 {
 		return 0, 0, 0, 0, 0, 0, false
 	}
 	// Suspension pushes chassis upward along chassis vertical axis
-	fx := a2x * w.suspensionForce
-	fy := a2y * w.suspensionForce
-	fz := a2z * w.suspensionForce
+	fx := a2x * suspensionForce
+	fy := a2y * suspensionForce
+	fz := a2z * suspensionForce
 	mx := cx + w.hardpointX*a0x + w.hardpointY*a1x + w.hardpointZ*a2x
 	my := cy + w.hardpointX*a0y + w.hardpointY*a1y + w.hardpointZ*a2y
 	mz := cz + w.hardpointX*a0z + w.hardpointY*a1z + w.hardpointZ*a2z
@@ -240,7 +205,8 @@ func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z,
 // ComputeTireFriction computes tire grip forces at the contact patch from chassis motion and wheel orientation.
 // It returns the world-space force, application point coordinates, and whether a valid contact force was produced.
 func (w *Wheel) ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z float64) (float64, float64, float64, float64, float64, bool) {
-	if !w.inContact || w.suspensionForce <= 0.0 {
+	suspensionForce := w.suspension.GetForce()
+	if !w.inContact || suspensionForce <= 0.0 {
 		return 0, 0, 0, 0, 0, false
 	}
 	// Wheel orientation considering steering angle around chassis Z (a2)
@@ -268,7 +234,7 @@ func (w *Wheel) ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y
 	w.vLong = vcx*wfX + vcy*wfY + vcz*wfZ
 	w.vLat = vcx*wlX + vcy*wlY + vcz*wlZ
 	// Normal load on tire
-	fn := w.suspensionForce
+	fn := suspensionForce
 	maxFrictionForce := fn * w.frictionSlip
 	// Lateral force (Cornering stiffness + Pacejka-like grip saturation). Tires must resist lateral sliding even when the wheel is straight.
 	w.latForce = -w.vLat * w.corneringStiffness * 50.0
@@ -330,9 +296,11 @@ func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 	w.rotationAngle += wheelSpeed * dt
 }
 
+/*
 // DebugSpringCompression prints the wheel's contact, suspension compression, force, and hardpoint diagnostics.
 func (w *Wheel) DebugSpringCompression() {
-	fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n", w.idx, w.inContact, w.suspensionLength, w.suspensionRestLength-w.suspensionLength, w.suspensionForce, w.hardpointX, w.hardpointY, w.hardpointZ)
+	suspLen := w.suspension.GetLength()
+	fmt.Printf("[WHEEL %d] contact=%v suspLen=%.2f comp=%.2f force=%.2f hardpoint=(%.2f,%.2f,%.2f)\n", w.idx, w.inContact, suspLen, w.suspension.GetRestLength()-suspLen, w.suspension.GetForce(), w.hardpointX, w.hardpointY, w.hardpointZ)
 }
 
 // DebugSteeringAngle prints steering angle, contact state, tire velocities, and tire forces for debugging.
@@ -340,5 +308,6 @@ func (w *Wheel) DebugSteeringAngle() {
 	if !w.isSteerable {
 		return
 	}
-	fmt.Printf("[WHEEL %d] contact=%v angle=%.3f  vLong=%.3f vLat=%.3f latForce=%.2f longForce=%.2f suspensionLength=%.2f suspensionForce=%.2f\n ", w.idx, w.inContact, w.steeringAngle, w.vLong, w.vLat, w.latForce, w.longForce, w.suspensionLength, w.suspensionForce)
+	fmt.Printf("[WHEEL %d] contact=%v angle=%.3f  vLong=%.3f vLat=%.3f latForce=%.2f longForce=%.2f suspensionLength=%.2f suspensionForce=%.2f\n ", w.idx, w.inContact, w.steeringAngle, w.vLong, w.vLat, w.latForce, w.longForce, w.suspension.GetLength(), w.suspension.GetForce())
 }
+*/

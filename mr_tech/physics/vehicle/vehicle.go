@@ -343,25 +343,19 @@ func (v *Vehicle) applyAntiRollPair(wL, wR *Wheel) {
 	}
 	travelL := 1.0
 	if wL.inContact {
-		travelL = (wL.suspensionLength - (wL.suspensionRestLength - wL.suspensionMaxTravel)) / (2.0 * wL.suspensionMaxTravel)
+		travelL = wL.suspension.GetTravelRatio()
 	}
 	travelR := 1.0
 	if wR.inContact {
-		travelR = (wR.suspensionLength - (wR.suspensionRestLength - wR.suspensionMaxTravel)) / (2.0 * wR.suspensionMaxTravel)
+		travelR = wR.suspension.GetTravelRatio()
 	}
 
 	diff := travelL - travelR
 	antiRollForce := diff * v.antiRollBarStiffness
 	if wL.inContact {
-		wL.suspensionForce -= antiRollForce
-		if wL.suspensionForce < 0.0 {
-			wL.suspensionForce = 0.0
-		}
+		wL.suspension.AddForce(-antiRollForce)
 	}
 	if wR.inContact {
-		wR.suspensionForce += antiRollForce
-		if wR.suspensionForce < 0.0 {
-			wR.suspensionForce = 0.0
-		}
+		wR.suspension.AddForce(antiRollForce)
 	}
 }

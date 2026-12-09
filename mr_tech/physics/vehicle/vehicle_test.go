@@ -74,8 +74,8 @@ func TestVehicleSuspensionSettling(t *testing.T) {
 		if !w.inContact {
 			t.Fatalf("expected wheel %d to contact ground", i)
 		}
-		if w.suspensionForce < 1000.0 {
-			t.Fatalf("wheel %d suspension force too low: %.1f N", i, w.suspensionForce)
+		if w.suspension.GetForce() < 1000.0 {
+			t.Fatalf("wheel %d suspension force too low: %.1f N", i, w.suspension.GetForce())
 		}
 	}
 

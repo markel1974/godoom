@@ -20,6 +20,7 @@ type Transmission struct {
 	reverseRatio     float64
 	finalDrive       float64
 	shiftCooldown    float64 // Minimum hysteresis time (s) between automatic gear shifts
+	shiftTimer       float64 // Remaining clutch-cut duration (s) during an active gear shift
 	dt               float64 // Configured integration step (s); falls back to 1/GetFps()
 	peakEngineTorque float64 // Configured peak crankshaft torque (N*m)
 }
@@ -105,6 +106,13 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 		}
 	}
 
+	if t.shiftTimer > 0.0 {
+		t.shiftTimer -= dt
+		if t.shiftTimer < 0.0 {
+			t.shiftTimer = 0.0
+		}
+	}
+
 	maxGear := len(t.gearTopFractions)
 	if t.currentGear <= 0 {
 		// Entering forward drive from neutral or reverse: match forward speed to initial gear
@@ -119,7 +127,7 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 	} else if t.shiftCooldown <= 0.0 {
 		throttleAbs := math.Abs(driveInput)
 		// Load-adaptive RPM shift thresholds with hysteresis + kickdown at high throttle
-		upshiftRPM := 0.62 + 0.30*throttleAbs
+		upshiftRPM := 0.58 + 0.27*throttleAbs
 		downshiftRPM := 0.36 + 0.16*throttleAbs
 		if throttleAbs > 0.80 {
 			downshiftRPM += 0.10
@@ -127,14 +135,16 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 		curRPM := t.engine.GetRPM()
 		curTopFrac := t.gearTopFractions[t.currentGear-1]
 
-		if t.currentGear < maxGear && (curRPM >= upshiftRPM && fwdNorm >= curTopFrac*0.70 || fwdNorm > curTopFrac*1.05) {
+		if t.currentGear < maxGear && ((curRPM >= upshiftRPM && fwdNorm >= curTopFrac*0.45) || fwdNorm > curTopFrac*1.02) {
 			t.currentGear++
-			t.shiftCooldown = 0.15
+			t.shiftCooldown = 0.25
+			t.shiftTimer = 0.12
 		} else if t.currentGear > 1 {
 			prevTopFrac := t.gearTopFractions[t.currentGear-2]
 			if (curRPM <= downshiftRPM && fwdNorm < prevTopFrac*0.95) || fwdNorm < prevTopFrac*0.72 {
 				t.currentGear--
-				t.shiftCooldown = 0.15
+				t.shiftCooldown = 0.25
+				t.shiftTimer = 0.10
 			}
 		}
 	}
@@ -147,7 +157,12 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 	span := math.Max(0.05, t.gearTopFractions[gearIdx]-prevFrac)
 	inGear := math.Max(0.0, math.Min(1.0, (fwdNorm-prevFrac)/span))
 	totalRatio := t.GetTotalGearRatio()
-	crankT := t.engine.Step(dt, inGear, driveInput, peakEngineTorque, wheelOmega, totalRatio, false)
+	shiftCut := t.shiftTimer > 0.0
+	crankT := t.engine.Step(dt, inGear, driveInput, peakEngineTorque, wheelOmega, totalRatio, shiftCut)
+	if shiftCut {
+		// Brief torque dip during gear synchronization so upshifts/downshifts are clearly felt
+		return crankT * 0.15, totalRatio
+	}
 	return crankT, totalRatio
 }
 

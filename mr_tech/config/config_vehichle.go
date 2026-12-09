@@ -76,9 +76,9 @@ type VehicleSpec struct {
 func NewVehicleDefault() *VehicleSpec {
 	v := &VehicleSpec{
 		FrictionSlip:         2.0,
-		MaxEngineTorque:      80000.0,
+		MaxEngineTorque:      120000.0,
 		MaxBrakeTorque:       350000.0,
-		MaxSpeed:             1500.0,
+		MaxSpeed:             5000.0,
 		MaxSteerAngle:        math.Pi * 0.18,
 		AntiRollBarStiffness: 8000.0,
 		DownforceCoeff:       0.25,

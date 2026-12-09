@@ -271,11 +271,18 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 			}
 			vi.vehicleFreeLookTimer -= decay
 			if vi.vehicleFreeLookTimer <= 0.0 {
-				vi.vehicleFreeLook = false
 				vi.vehicleFreeLookTimer = 0.0
+				recenter := math.Exp(-4.0 * dt)
+				vi.vehicleFreeLookYaw *= recenter
+				vi.vehicleFreeLookPitch *= recenter
+				if math.Abs(vi.vehicleFreeLookYaw) < 0.002 && math.Abs(vi.vehicleFreeLookPitch) < 0.002 {
+					vi.vehicleFreeLookYaw = 0.0
+					vi.vehicleFreeLookPitch = 0.0
+					vi.vehicleFreeLook = false
+				}
 			}
 		}
-		vi.arm.UpdateFromVehicle(dt, geometry.XYZ{X: centerX, Y: centerY, Z: centerZ}, yaw, pitch, roll, speed, vi.vehicleFreeLookYaw, vi.vehicleFreeLookPitch, vi.vehicleFreeLook, vi.raycaster)
+		vi.arm.UpdateFromVehicle(dt, geometry.XYZ{X: centerX, Y: centerY, Z: centerZ}, yaw, pitch, roll, speed, yaw+vi.vehicleFreeLookYaw, pitch+vi.vehicleFreeLookPitch, vi.vehicleFreeLook, vi.raycaster)
 		return
 	}
 	vi.firstPerson.UpdateFromPlayer(dt, player, vi.raycaster)
@@ -288,24 +295,27 @@ func (vi *ViewMatrix) Update(player *things.Player) {
 func (vi *ViewMatrix) SetVehicle(veh *things.Vehicle) {
 	vi.vehicle = veh
 	vi.vehicleFreeLook = false
+	vi.vehicleFreeLookYaw = 0.0
+	vi.vehicleFreeLookPitch = 0.0
 	vi.vehicleFreeLookTimer = 0.0
 }
 
-// AddVehicleFreeLook applies mouse look deltas while in a vehicle and schedules automatic recentering.
+// AddVehicleFreeLook applies mouse look deltas as smooth offsets while in a vehicle and schedules recentering.
 func (vi *ViewMatrix) AddVehicleFreeLook(deltaYaw, deltaPitch float64) {
 	if vi.vehicle == nil {
 		return
 	}
-	if !vi.vehicleFreeLook {
-		vi.vehicleFreeLookYaw = vi.vehicle.GetYaw()
-		vi.vehicleFreeLookPitch = vi.vehicle.GetPitch()
-	}
 	vi.vehicleFreeLookYaw += deltaYaw
+	if vi.vehicleFreeLookYaw > math.Pi {
+		vi.vehicleFreeLookYaw -= 2.0 * math.Pi
+	} else if vi.vehicleFreeLookYaw < -math.Pi {
+		vi.vehicleFreeLookYaw += 2.0 * math.Pi
+	}
 	vi.vehicleFreeLookPitch += deltaPitch
-	if vi.vehicleFreeLookPitch > 1.5 {
-		vi.vehicleFreeLookPitch = 1.5
-	} else if vi.vehicleFreeLookPitch < -1.5 {
-		vi.vehicleFreeLookPitch = -1.5
+	if vi.vehicleFreeLookPitch > 1.2 {
+		vi.vehicleFreeLookPitch = 1.2
+	} else if vi.vehicleFreeLookPitch < -1.2 {
+		vi.vehicleFreeLookPitch = -1.2
 	}
 	vi.vehicleFreeLook = true
 	vi.vehicleFreeLookTimer = 1.5

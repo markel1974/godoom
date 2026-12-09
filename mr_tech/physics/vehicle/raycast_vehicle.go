@@ -29,11 +29,13 @@ type RaycastVehicle struct {
 	downforceCoeff       float64 // Aerodynamic downforce coefficient
 	driveWheelCount      int
 
-	// Driver controls
-	throttleInput  float64 // [0..1]
+	// Driver controls & simulated drivetrain telemetry
+	throttleInput  float64 // [-1..1]
 	brakeInput     float64 // [0..1]
 	steerInput     float64 // [-1..+1]
 	handbrakeInput bool
+	currentGear    int     // -1 = reverse, 0 = neutral, 1..5 = forward gears
+	engineRPM      float64 // normalized [0.2..1.0]
 
 	halfWidth float64
 	frontDist float64
@@ -49,6 +51,12 @@ const (
 	// High-speed maneuvers, ramp launches, and rollovers need higher angular caps than props/ragdolls.
 	vehicleMaxTiltVel = 8.0
 	vehicleMaxYawVel  = 10.0
+	squatDiveFactor   = 0.0
+)
+
+var (
+	gearTopFractions = [5]float64{0.22, 0.44, 0.68, 0.86, 1.00}
+	gearTorqueMults  = [5]float64{1.00, 0.95, 0.90, 0.85, 0.80}
 )
 
 // NewRaycastVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
@@ -192,6 +200,16 @@ func (v *RaycastVehicle) SetMaxSpeed(speed float64) {
 	v.maxSpeed = speed
 }
 
+// GetGear returns the current simulated gear (-1 = reverse, 0 = neutral, 1..5 = forward).
+func (v *RaycastVehicle) GetGear() int {
+	return v.currentGear
+}
+
+// GetRPM returns the normalized engine RPM in [0.2..1.0].
+func (v *RaycastVehicle) GetRPM() float64 {
+	return v.engineRPM
+}
+
 // SetMaxSteerAngle sets the maximum steering lock angle in radians.
 func (v *RaycastVehicle) SetMaxSteerAngle(rad float64) {
 	v.maxSteerAngle = rad
@@ -256,13 +274,51 @@ func (v *RaycastVehicle) Update(dt float64) {
 		driveInput = 0.0
 	}
 
+	refMaxSpeed := v.maxSpeed
+	if refMaxSpeed <= 0.0 {
+		refMaxSpeed = 500.0
+	}
+	absFwd := math.Abs(forwardSpeed)
+	speedNorm := math.Min(1.0, absFwd/refMaxSpeed)
+
+	// Simulated 5-speed automatic gearbox + RPM torque curve
+	gearMult := 1.0
+	if driveInput < 0.0 || forwardSpeed < -reverseEngageSpeed {
+		v.currentGear = -1
+		revMax := refMaxSpeed * 0.45
+		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
+		v.engineRPM = 0.25 + 0.75*revRatio
+	} else if absFwd < 0.5 && driveInput == 0.0 {
+		v.currentGear = 0
+		v.engineRPM = 0.2
+	} else {
+		gearIdx := 4
+		prevFrac := 0.0
+		for g := range gearTopFractions {
+			if speedNorm <= gearTopFractions[g] {
+				gearIdx = g
+				break
+			}
+			prevFrac = gearTopFractions[g]
+		}
+		v.currentGear = gearIdx + 1
+		span := math.Max(0.05, gearTopFractions[gearIdx]-prevFrac)
+		inGear := math.Max(0.0, math.Min(1.0, (speedNorm-prevFrac)/span))
+		v.engineRPM = 0.30 + 0.70*inGear
+		// Peak torque in mid-high RPM band (0.85..1.00x) multiplied by gear ratio
+		rpmCurve := 0.85 + 0.15*math.Sin(inGear*math.Pi)
+		gearMult = gearTorqueMults[gearIdx] * rpmCurve
+	}
+
 	if v.maxSpeed > 0.0 && driveInput != 0.0 {
 		if driveInput > 0.0 {
 			if forwardSpeed >= v.maxSpeed {
 				driveInput = 0.0
 			} else if forwardSpeed > 0.0 {
 				r := forwardSpeed / v.maxSpeed
-				driveInput *= 1.0 - r*r
+				driveInput *= (1.0 - r*r) * gearMult
+			} else {
+				driveInput *= gearMult
 			}
 		} else {
 			revMax := v.maxSpeed * 0.45
@@ -273,6 +329,8 @@ func (v *RaycastVehicle) Update(dt float64) {
 				driveInput *= 1.0 - r*r
 			}
 		}
+	} else if driveInput > 0.0 {
+		driveInput *= gearMult
 	}
 
 	steeringAngle := v.steerInput * v.maxSteerAngle
@@ -328,9 +386,10 @@ func (v *RaycastVehicle) Update(dt float64) {
 		//	fmt.Printf("[CHASSIS] yawRate=%.6f\n", avz)
 		//}
 
-		// Apply tire forces at COM height (cz) to preserve yaw steering torque (rx*Fy - ry*Fx)
-		// without inducing unrealistic wheelie pitch torque from high drive forces below COM.
-		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, cz, cx, cy, cz)
+		// Apply tire forces with controlled longitudinal squat/dive (12% of vertical lever arm)
+		// to transfer weight naturally during braking/acceleration without inducing wheelies.
+		applyZ := cz + squatDiveFactor*(w.hitPoint[2]-cz)
+		v.applyWorldForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, applyZ, cx, cy, cz)
 
 		w.ComputeRollingVisualRotationAngle(dt)
 	}

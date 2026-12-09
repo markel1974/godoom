@@ -355,13 +355,14 @@ func (w *RenderOpenGL) RenderPlayerMouseMove(mouseX float64, mouseY float64) {
 		mouseY = -offset
 	}
 
+	sensScale := w.vi.GetSensitivityScale()
+
 	// If in vehicle, use freeLook with auto-recenter instead of player movement.
 	if w.currentVehicle != nil {
-		w.vi.AddVehicleFreeLook(-mouseX*0.03, mouseY*0.03)
+		w.vi.AddVehicleFreeLook(-mouseX*0.03*sensScale, -mouseY*0.03*sensScale)
 		return
 	}
 
-	sensScale := w.vi.GetSensitivityScale()
 	w.player.AddAngle(-mouseX * 0.03 * sensScale)
 	w.player.SetPitch(mouseY * sensScale)
 }

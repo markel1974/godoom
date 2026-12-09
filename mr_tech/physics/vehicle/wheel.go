@@ -290,12 +290,14 @@ func (w *Wheel) ComputeTireFriction(cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y
 		if w.driveTorque != 0.0 && w.radius > 0.0 {
 			w.longForce += w.driveTorque / w.radius
 		}
-		// Brake friction
+		// Brake friction or coasting rolling resistance
 		if w.brakeTorque > 0.0 && w.radius > 0.0 {
 			maxBrakeF := w.brakeTorque / w.radius
 			if math.Abs(w.vLong) > 0.05 {
 				w.longForce -= math.Copysign(math.Min(maxBrakeF, math.Abs(w.vLong)*3000.0), w.vLong)
 			}
+		} else if w.driveTorque == 0.0 && math.Abs(w.vLong) > 0.05 {
+			w.longForce -= math.Copysign(math.Min(maxFrictionForce*0.04, math.Abs(w.vLong)*18.0), w.vLong)
 		}
 	}
 	// Friction circle clamping: F_long^2 + F_lat^2 <= (mu * Fn)^2

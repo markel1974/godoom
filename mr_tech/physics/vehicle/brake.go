@@ -14,16 +14,18 @@ type Brake struct {
 	absActive       bool    // True when ABS is actively reducing brake pressure
 	targetSlip      float64 // Peak longitudinal braking slip threshold
 	brakeBias       float64
+	maxBrakeTorque  float64
 }
 
 // NewBrake creates a brake configured for a front or rear wheel with ABS/EBD enabled by default.
-func NewBrake(hasHandbrake bool, brakeBias float64) *Brake {
+func NewBrake(hasHandbrake bool, brakeBias, maxBrakeTorque float64) *Brake {
 	return &Brake{
-		hasHandbrake: hasHandbrake,
-		absEnabled:   true,
-		ebdEnabled:   true,
-		targetSlip:   0.15,
-		brakeBias:    brakeBias,
+		hasHandbrake:   hasHandbrake,
+		absEnabled:     true,
+		ebdEnabled:     true,
+		targetSlip:     0.15,
+		brakeBias:      brakeBias,
+		maxBrakeTorque: maxBrakeTorque,
 	}
 }
 
@@ -72,9 +74,9 @@ func (w *Brake) HasHandbrake() bool {
 
 // Compute applies brake input scaled by maximum torque and brake bias.
 // It enables the handbrake only when requested on non-front brakes.
-func (w *Brake) Compute(brakeInput, maxBrakeTorque float64, handbrakeInput bool) {
+func (w *Brake) Compute(brakeInput float64, handbrakeInput bool) {
 	brakeBias := w.GetBrakeBias()
-	w.brakeTorque = brakeInput * maxBrakeTorque * brakeBias
+	w.brakeTorque = brakeInput * w.maxBrakeTorque * brakeBias
 	w.handbrake = handbrakeInput && !w.hasHandbrake
 	if w.brakeTorque <= 0.0 || w.handbrake {
 		w.effectiveTorque = w.brakeTorque

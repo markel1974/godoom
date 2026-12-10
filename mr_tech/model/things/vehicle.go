@@ -41,7 +41,16 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 	sc := veh.vehicleSpec
 
-	veh.physics = vehicle.NewVehicle(solver.GetEntity(), veh.raycastFn, sc.MaxEngineTorque, sc.MaxBrakeTorque, sc.MaxSteerAngle, sc.AntiRollBarStiffness, sc.DownforceCoeff)
+	eSpec := sc.Engine
+	tSpec := sc.Transmission
+	dSpec := sc.Differential
+	wheels := vehicle.NewWheelsStore()
+	engine := vehicle.NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia)
+	transmission := vehicle.NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive)
+	transmission.SetPeakEngineTorque(eSpec.MaxTorque)
+	differential := vehicle.NewDifferential(wheels, dSpec.FrontBias, dSpec.FrontLock, dSpec.RearLock)
+	antiRollBar := vehicle.NewAntiRollBar(wheels, sc.AntiRollBarStiffness)
+	veh.physics = vehicle.NewVehicle(solver.GetEntity(), veh.raycastFn, wheels, engine, transmission, differential, antiRollBar, sc.MaxSteerAngle, sc.DownforceCoeff)
 	veh.physics.SetMaxSpeed(sc.MaxSpeed)
 
 	// Configure solver for vehicle physics.
@@ -60,7 +69,7 @@ func (v *Vehicle) Ready() {
 	v.physics.Setup(v.vehicleSpec.WheelHalfWidthScale, v.vehicleSpec.WheelFrontDistScale, v.vehicleSpec.WheelRearDistScale, v.vehicleSpec.WheelDownDist)
 	for _, ws := range v.vehicleSpec.Wheels {
 		suspension := vehicle.NewSuspension(ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb)
-		brake := vehicle.NewBrake(ws.HasHandbrake, ws.BrakeBias)
+		brake := vehicle.NewBrake(ws.HasHandbrake, ws.BrakeBias, ws.MaxBrakeTorque)
 		brake.SetABSEnabled(v.absEnabled)
 		brake.SetEBDEnabled(v.ebdEnabled)
 		wheel := vehicle.NewWheel(v.raycastFn, suspension, brake, ws.Radius, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsSteerable, ws.IsDrive)

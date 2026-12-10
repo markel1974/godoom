@@ -7,18 +7,6 @@ import (
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
-const (
-	reverseRatio = 3.45
-	finalDrive   = 3.55
-)
-
-// Defines per-gear speed thresholds and torque multipliers used for drivetrain calculations.
-var (
-	_gearTopFractions = []float64{0.22, 0.44, 0.68, 0.86, 1.00}
-	_gearTorqueMults  = []float64{1.00, 0.95, 0.90, 0.85, 0.80}
-	_gearRatios       = []float64{3.40, 2.15, 1.50, 1.12, 0.88}
-)
-
 // RaycastFn casts a ray from a world point along a direction up to a maximum distance.
 // It returns the hit distance, surface normal, and whether an intersection occurred.
 type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool)
@@ -30,11 +18,9 @@ type Vehicle struct {
 	raycastFn RaycastFn
 
 	// Drivetrain configuration
-	maxEngineTorque float64 // Peak engine torque in N*m
-	maxBrakeTorque  float64 // Peak service brake torque in N*m
-	maxSpeed        float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
-	maxSteerAngle   float64 // Maximum steering lock (radians)
-	downforceCoeff  float64 // Aerodynamic downforce coefficient
+	maxSpeed       float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
+	maxSteerAngle  float64 // Maximum steering lock (radians)
+	downforceCoeff float64 // Aerodynamic downforce coefficient
 
 	// Driver controls & simulated drivetrain telemetry
 	throttleInput  float64 // [-1..1]
@@ -67,20 +53,11 @@ const (
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
 // It applies vehicle angular limits and initializes raycasting, wheel storage, and drivetrain settings.
-func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque, maxBrakeTorque, maxSteerAngle, antiRollBarStiffness, downforceCoeff float64) *Vehicle {
+func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsStore, engine *Engine, transmission *Transmission, differential *Differential, antiRollBar *AntiRollBar, maxSteerAngle, downforceCoeff float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
-	engine := NewEngine()
-	wheels := NewWheelsStore()
-	differential := NewDifferential(wheels, 0.35, 0.25, 0.65)
-	transmission := NewTransmission(engine, _gearTopFractions, _gearTorqueMults, _gearRatios, reverseRatio, finalDrive)
-	transmission.SetPeakEngineTorque(maxEngineTorque)
-	antiRollBar := NewAntiRollBar(wheels, antiRollBarStiffness)
-
 	rv := &Vehicle{
 		entity:          entity,
 		raycastFn:       raycastFn,
-		maxEngineTorque: maxEngineTorque,
-		maxBrakeTorque:  maxBrakeTorque,
 		maxSteerAngle:   maxSteerAngle,
 		downforceCoeff:  downforceCoeff,
 		qChassisScratch: aabb.NewQuaternionIdentity(),
@@ -250,13 +227,7 @@ func (v *Vehicle) SetHandbrake(engaged bool) {
 
 // SetMaxEngineTorque sets the vehicle's peak engine torque in newton-meters.
 func (v *Vehicle) SetMaxEngineTorque(torque float64) {
-	v.maxEngineTorque = torque
 	v.transmission.SetPeakEngineTorque(torque)
-}
-
-// SetMaxBrakeTorque sets the vehicle's maximum service brake torque in N*m.
-func (v *Vehicle) SetMaxBrakeTorque(torque float64) {
-	v.maxBrakeTorque = torque
 }
 
 // SetMaxSpeed configures the maximum forward longitudinal speed (<= 0 disables the cap).
@@ -365,7 +336,7 @@ func (v *Vehicle) Update(dt float64) {
 		}
 		avgDriveOmega /= float64(driveWheelCount)
 	}
-	axleTorque := v.transmission.ComputeAxleTorque(dt, effectiveDrive, v.maxEngineTorque, forwardSpeed, avgDriveOmega, v.maxSpeed)
+	axleTorque := v.transmission.ComputeAxleTorque(dt, effectiveDrive, forwardSpeed, avgDriveOmega, v.maxSpeed)
 
 	// Smooth steering slew toward target steerInput to avoid abrupt 1-frame snap oscillations
 	const steerSlewRate = 10.0
@@ -385,7 +356,7 @@ func (v *Vehicle) Update(dt float64) {
 	for i := range wheelsLen {
 		wheel := v.wheels.GetWheelAt(i)
 		wheel.SetSteeringAngle(computeAckermannAngle(steeringAngle, wheelbase, v.halfWidth, wheel.hardpointY))
-		wheel.SetBrake(brakeInput, v.maxBrakeTorque, v.handbrakeInput)
+		wheel.SetBrake(brakeInput, v.handbrakeInput)
 	}
 
 	// Perform suspension raycasts and compute spring compression

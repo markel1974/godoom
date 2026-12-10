@@ -235,18 +235,16 @@ func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float
 	if peakTorque <= 0.0 {
 		peakTorque = 1.0
 	}
-	return t.ComputeAxleTorque(dt, driveInput, peakTorque, forwardSpeed, 0.0, maxSpeed)
+	return t.ComputeAxleTorque(dt, driveInput, forwardSpeed, 0.0, maxSpeed)
 }
 
 // ComputeAxleTorque integrates engine/drivetrain dynamics by dt using peakEngineTorque at the crankshaft
 // and returns the physical axle torque (N*m) multiplied by active gear ratio * final drive.
-func (t *Transmission) ComputeAxleTorque(dt, driveInput, peakEngineTorque, forwardSpeed, wheelOmega, maxSpeed float64) float64 {
+func (t *Transmission) ComputeAxleTorque(dt, driveInput, forwardSpeed, wheelOmega, maxSpeed float64) float64 {
 	if dt > 0.0 {
 		t.dt = dt
 	}
-	if peakEngineTorque > 0.0 {
-		t.peakEngineTorque = peakEngineTorque
-	}
+	peakEngineTorque := t.peakEngineTorque
 	refMaxSpeed := maxSpeed
 	if refMaxSpeed <= 0.0 {
 		refMaxSpeed = 500.0

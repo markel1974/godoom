@@ -4,31 +4,34 @@ import "math"
 
 const rpmToRadPerSec = (2.0 * math.Pi) / 60.0
 
+const rpmMin = 0.2
+const rpmMax = 1.0
+const rpmDiff = rpmMax - rpmMin
+
 // Engine models an autonomous rotational crankshaft with inertia, torque curve, rev limiter,
 // engine braking, and dynamic clutch torque transmission to the drivetrain.
 type Engine struct {
-	rpm              float64 // normalized [0.2..1.0]
-	omega            float64 // crankshaft angular velocity (rad/s)
-	inertia          float64 // crankshaft + flywheel inertia (kg*m^2)
-	idleRPM          float64
-	redlineRPM       float64
-	revLimitRPM      float64
-	clutch           float64 // [0..1] clutch engagement
-	engineBrakeCoeff float64 // internal pumping/friction drag (N*m/(rad/s))
+	rpm         float64 // normalized [0.2..1.0]
+	omega       float64 // crankshaft angular velocity (rad/s)
+	inertia     float64 // crankshaft + flywheel inertia (kg*m^2)
+	idleRPM     float64
+	redlineRPM  float64
+	revLimitRPM float64
+	clutch      float64 // [0..1] clutch engagement
+	brakeCoeff  float64 // internal pumping/friction drag (N*m/(rad/s))
 }
 
 // NewEngine creates a new Engine with default idle/redline bounds (800..7000 RPM) and rotational inertia.
-func NewEngine() *Engine {
-	idle := 800.0
+func NewEngine(idleRPM, redlineRPM, revLimitRPM, brakeCoeff, inertia float64) *Engine {
 	return &Engine{
-		rpm:              0.2,
-		omega:            idle * rpmToRadPerSec,
-		inertia:          0.08,
-		idleRPM:          idle,
-		redlineRPM:       7000.0,
-		revLimitRPM:      6850.0,
-		clutch:           1.0,
-		engineBrakeCoeff: 0.12,
+		omega:       idleRPM * rpmToRadPerSec,
+		idleRPM:     idleRPM,
+		inertia:     inertia,
+		redlineRPM:  redlineRPM,
+		revLimitRPM: revLimitRPM,
+		brakeCoeff:  brakeCoeff,
+		rpm:         rpmMin,
+		clutch:      1.0,
 	}
 }
 
@@ -49,13 +52,13 @@ func (e *Engine) GetClutch() float64 {
 
 // SetRPM sets the engine's normalized RPM value, clamped to [0.2..1.0], and syncs omega.
 func (e *Engine) SetRPM(rpm float64) {
-	if rpm < 0.2 {
-		rpm = 0.2
-	} else if rpm > 1.0 {
-		rpm = 1.0
+	if rpm < rpmMin {
+		rpm = rpmMin
+	} else if rpm > rpmMax {
+		rpm = rpmMax
 	}
 	e.rpm = rpm
-	physRPM := e.idleRPM + ((rpm-0.2)/0.8)*(e.redlineRPM-e.idleRPM)
+	physRPM := e.idleRPM + ((rpm-rpmMin)/rpmDiff)*(e.redlineRPM-e.idleRPM)
 	e.omega = physRPM * rpmToRadPerSec
 }
 
@@ -104,7 +107,7 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 	drivetrainOmega := math.Abs(wheelOmega * totalGearRatio)
 	// Internal engine braking / pumping drag above idle (includes overrun speed when coasting)
 	effEngineOmega := math.Max(e.omega, drivetrainOmega)
-	dragMag := e.engineBrakeCoeff * (effCrankInertia / e.inertia) * math.Max(0.0, effEngineOmega-idleOmega)
+	dragMag := e.brakeCoeff * (effCrankInertia / e.inertia) * math.Max(0.0, effEngineOmega-idleOmega)
 	clutchLoadTorque := 0.0
 	clutchSlope := 0.0
 	if !inNeutral && e.clutch > 0.0 {
@@ -121,7 +124,7 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 	}
 
 	// Integrate crankshaft omega semi-implicitly: I * d(omega)/dt = combMag - dragMag - clutchLoadTorque
-	damping := e.engineBrakeCoeff*(effCrankInertia/e.inertia) + clutchSlope
+	damping := e.brakeCoeff*(effCrankInertia/e.inertia) + clutchSlope
 	effInertia := effCrankInertia + damping*dt
 	e.omega += ((combMag - dragMag - clutchLoadTorque) / effInertia) * dt
 	if e.omega < idleOmega {
@@ -131,11 +134,11 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 	}
 
 	physRPM := e.omega / rpmToRadPerSec
-	e.rpm = 0.2 + 0.8*((physRPM-e.idleRPM)/(e.redlineRPM-e.idleRPM))
-	if e.rpm < 0.2 {
-		e.rpm = 0.2
-	} else if e.rpm > 1.0 {
-		e.rpm = 1.0
+	e.rpm = rpmMin + (rpmDiff * ((physRPM - e.idleRPM) / (e.redlineRPM - e.idleRPM)))
+	if e.rpm < rpmMin {
+		e.rpm = rpmMin
+	} else if e.rpm > rpmMax {
+		e.rpm = rpmMax
 	}
 
 	if inNeutral || e.clutch <= 0.0 {
@@ -175,7 +178,7 @@ func (e *Engine) Step(dt, inGearRatio, throttleInput, peakCrankTorque, wheelOmeg
 func (e *Engine) Update(inGearRatio, throttleAbs float64, inNeutral bool) {
 	if inNeutral {
 		e.clutch = 0.0
-		e.SetRPM(0.2 + 0.6*throttleAbs)
+		e.SetRPM(rpmMin + 0.6*throttleAbs)
 		return
 	}
 	if inGearRatio < 0.15 {
@@ -192,13 +195,13 @@ func (e *Engine) Update(inGearRatio, throttleAbs float64, inNeutral bool) {
 // TorqueFactor evaluates the engine torque curve multiplier [0.84..1.00] from normalized RPM.
 func (e *Engine) TorqueFactor(normRPM float64) float64 {
 	// Normalize [0.2..1.0] -> [0..1], peaking around 0.65 (mid-high RPM)
-	u := (normRPM - 0.2) / 0.8
+	u := (normRPM - rpmMin) / rpmDiff
 	if u < 0.0 {
 		u = 0.0
-	} else if u > 1.0 {
-		u = 1.0
+	} else if u > rpmMax {
+		u = rpmMax
 	}
 	// Smooth bell-shaped curve: 0.90 at idle, 1.00 at u=0.65, 0.97 at redline
 	diff := u - 0.65
-	return 1.0 - 0.24*diff*diff
+	return rpmMax - 0.24*diff*diff
 }

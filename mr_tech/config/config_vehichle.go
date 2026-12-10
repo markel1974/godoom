@@ -6,33 +6,83 @@ import (
 	"github.com/markel1974/godoom/mr_tech/geometry"
 )
 
-// DriveType identifies the drivetrain configuration used by a vehicle.
-type DriveType int
+// EngineSpec defines engine crankshaft performance parameters for vehicle drivetrain simulation.
+type EngineSpec struct {
+	// Engine crankshaft parameters.
+	MaxTorque   float64 `json:"maxTorque"`
+	IdleRPM     float64 `json:"engineIdleRPM"`
+	Inertia     float64 `json:"engineInertia"`
+	RedlineRPM  float64 `json:"engineRedlineRPM"`
+	RevLimitRPM float64 `json:"engineRevLimitRPM"`
+	BrakeCoeff  float64 `json:"engineBrakeCoeff"`
+}
 
-// DriveType values identify a vehicle's drivetrain layout.
-const (
-	DriveRearWheel  DriveType = iota // RWD: classic 1930s-1950s Mafia cars
-	DriveFrontWheel                  // FWD: modern compact cars
-	DriveAllWheel                    // AWD / 4WD: trucks and military jeeps
-)
+// NewEngineSpec returns an EngineSpec initialized with default crankshaft and rev limit settings.
+func NewEngineSpec() *EngineSpec {
+	return &EngineSpec{
+		MaxTorque:   120000.0,
+		IdleRPM:     800.0,
+		Inertia:     0.08,
+		RedlineRPM:  7000.0,
+		RevLimitRPM: 6850.0,
+		BrakeCoeff:  0.12,
+	}
+}
 
-// WheelSpec defines the physical and configuration parameters for a vehicle wheel.
+// TransmissionSpec describes drivetrain gearing ratios and per-gear speed and torque scaling.
+type TransmissionSpec struct {
+	GearTopFractions []float64 `json:"gearTopFractions"`
+	GearTorqueMults  []float64 `json:"gearTorqueMults"`
+	GearRatios       []float64 `json:"gearRatios"`
+	ReverseRatio     float64   `json:"reverseRatio"`
+	FinalDrive       float64   `json:"finalDrive"`
+}
+
+// NewTransmissionSpec returns a TransmissionSpec initialized with default forward, reverse, and final drive ratios.
+func NewTransmissionSpec() *TransmissionSpec {
+	return &TransmissionSpec{
+		GearTopFractions: []float64{0.22, 0.44, 0.68, 0.86, 1.00},
+		GearTorqueMults:  []float64{1.00, 0.95, 0.90, 0.85, 0.80},
+		GearRatios:       []float64{3.40, 2.15, 1.50, 1.12, 0.88},
+		ReverseRatio:     3.45,
+		FinalDrive:       3.55,
+	}
+}
+
+// Differential describes drivetrain torque bias and axle lock ratios for vehicle differential behavior.
+type Differential struct {
+	FrontBias float64 `json:"diffFrontBias"`
+	FrontLock float64 `json:"diffFrontLock"`
+	RearLock  float64 `json:"diffRearLock"`
+}
+
+// NewDifferentialSpec returns a Differential with default torque bias and axle lock ratios.
+func NewDifferentialSpec() *Differential {
+	return &Differential{
+		FrontBias: 0.35,
+		FrontLock: 0.25,
+		RearLock:  0.65,
+	}
+}
+
+// WheelSpec defines wheel geometry, suspension, tire friction, braking, and axle role settings for vehicle simulation.
 type WheelSpec struct {
-	Radius       float64 `json:"radius"`
-	RestLen      float64 `json:"restLen"`
-	MaxTravel    float64 `json:"maxTravel"`
-	Stiffness    float64 `json:"stiffness"`
-	DampComp     float64 `json:"dampComp"`
-	DampReb      float64 `json:"dampReb"`
-	Grip         float64 `json:"grip"`
-	CornerStiff  float64 `json:"cornerStiff"`
-	BrakeBias    float64 `json:"brakeBias"`
-	IsFront      bool    `json:"isFront"`
-	IsLeft       bool    `json:"isLeft"`
-	IsSteerable  bool    `json:"isSteerable"`
-	IsDrive      bool    `json:"isDrive"`
-	Axel         int     `json:"axel"`
-	HasHandbrake bool    `json:"hasHandbrake"`
+	Radius         float64 `json:"radius"`
+	RestLen        float64 `json:"restLen"`
+	MaxTravel      float64 `json:"maxTravel"`
+	Stiffness      float64 `json:"stiffness"`
+	DampComp       float64 `json:"dampComp"`
+	DampReb        float64 `json:"dampReb"`
+	Grip           float64 `json:"grip"`
+	CornerStiff    float64 `json:"cornerStiff"`
+	BrakeBias      float64 `json:"brakeBias"`
+	MaxBrakeTorque float64 `json:"maxBrakeTorque"`
+	IsFront        bool    `json:"isFront"`
+	IsLeft         bool    `json:"isLeft"`
+	IsSteerable    bool    `json:"isSteerable"`
+	IsDrive        bool    `json:"isDrive"`
+	Axel           int     `json:"axel"`
+	HasHandbrake   bool    `json:"hasHandbrake"`
 
 	// Tire friction model parameters (Pacejka Magic Formula B/C/E for longitudinal slip).
 	PacejkaBLong float64 `json:"pacejkaBLong"`
@@ -55,22 +105,23 @@ type WheelSpec struct {
 	NyquistLongGain float64 `json:"nyquistLongGain"`
 }
 
-// NewWheelSpec returns a WheelSpec initialized with default suspension, tire, braking, and role settings.
+// NewWheelSpec returns a WheelSpec initialized with default suspension, tire, and friction settings.
 func NewWheelSpec() *WheelSpec {
 	return &WheelSpec{
-		Radius:      2.5,   // Wheels (scaled for medikit size)
-		RestLen:     4.5,   // Suspension rest length (derived: wheelRadius 2.5 + |downDist| 2.0 = 4.5)
-		MaxTravel:   5.0,   // Suspension travel (increased for medikits, ground is ~38 units below mount point)
-		Stiffness:   32000, // Spring stiffness
-		DampComp:    2800,  // Bump damping
-		DampReb:     4200,  // Rebound damping
-		Grip:        100.0, // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
-		CornerStiff: 500.0, // Cornering stiffness (reduced for medikit scale)
-		BrakeBias:   0.5,
-		IsFront:     false,
-		IsLeft:      false,
-		IsSteerable: false,
-		IsDrive:     false,
+		Radius:         2.5,   // Wheels (scaled for medikit size)
+		RestLen:        4.5,   // Suspension rest length (derived: wheelRadius 2.5 + |downDist| 2.0 = 4.5)
+		MaxTravel:      5.0,   // Suspension travel (increased for medikits, ground is ~38 units below mount point)
+		Stiffness:      32000, // Spring stiffness
+		DampComp:       2800,  // Bump damping
+		DampReb:        4200,  // Rebound damping
+		Grip:           100.0, // Tire friction (increased drastically: friction circle was clamping engine force from 400000 to ~5000)
+		CornerStiff:    500.0, // Cornering stiffness (reduced for medikit scale)
+		BrakeBias:      0.5,
+		MaxBrakeTorque: 350000.0,
+		IsFront:        false,
+		IsLeft:         false,
+		IsSteerable:    false,
+		IsDrive:        false,
 
 		PacejkaBLong: 10.0,
 		PacejkaCLong: 1.65,
@@ -87,7 +138,7 @@ func NewWheelSpec() *WheelSpec {
 	}
 }
 
-// Setup configures the wheel's drive, steering, position, brake bias, and axle assignment.
+// Setup assigns drive, steering, position, handbrake, brake bias, and axle settings for the wheel.
 func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft, hasHandbrake bool, brakeBias float64, axel int) {
 	v.IsDrive = isDrive
 	v.IsSteerable = isSteerable
@@ -98,10 +149,9 @@ func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft, hasHandbrake bo
 	v.Axel = axel
 }
 
-// VehicleSpec defines physical and handling parameters for a drivable vehicle, including wheel specifications.
+// VehicleSpec defines tunable physical and control parameters for a drivable vehicle.
+// It groups wheel, drivetrain, braking, steering, and stability settings used by vehicle simulation.
 type VehicleSpec struct {
-	MaxEngineTorque      float64      `json:"maxEngineTorque"`
-	MaxBrakeTorque       float64      `json:"maxBrakeTorque"`
 	MaxSpeed             float64      `json:"maxSpeed"`
 	MaxSteerAngle        float64      `json:"maxSteerAngle"`
 	FrictionSlip         float64      `json:"frictionSlip"`
@@ -114,16 +164,11 @@ type VehicleSpec struct {
 	Wheels               []*WheelSpec `json:"wheels"`
 
 	// Drivetrain gearing: per-gear speed thresholds, torque multipliers, and kinematic ratios.
-	GearTopFractions []float64 `json:"gearTopFractions"`
-	GearTorqueMults  []float64 `json:"gearTorqueMults"`
-	GearRatios       []float64 `json:"gearRatios"`
-	ReverseRatio     float64   `json:"reverseRatio"`
-	FinalDrive       float64   `json:"finalDrive"`
-
-	// Differential: front torque bias and front/rear axle lock ratios [0..1].
-	DiffFrontBias float64 `json:"diffFrontBias"`
-	DiffFrontLock float64 `json:"diffFrontLock"`
-	DiffRearLock  float64 `json:"diffRearLock"`
+	//GearTopFractions []float64 `json:"gearTopFractions"`
+	//GearTorqueMults  []float64 `json:"gearTorqueMults"`
+	//GearRatios       []float64 `json:"gearRatios"`
+	//ReverseRatio     float64   `json:"reverseRatio"`
+	//FinalDrive       float64   `json:"finalDrive"`
 
 	// Input smoothing slew rates (per second) for drive and steer.
 	DriveSlewRate float64 `json:"driveSlewRate"`
@@ -142,20 +187,15 @@ type VehicleSpec struct {
 	MaxTiltVel float64 `json:"maxTiltVel"`
 	MaxYawVel  float64 `json:"maxYawVel"`
 
-	// Engine crankshaft parameters.
-	EngineIdleRPM    float64 `json:"engineIdleRPM"`
-	EngineInertia    float64 `json:"engineInertia"`
-	EngineRedlineRPM float64 `json:"engineRedlineRPM"`
-	EngineRevLimit   float64 `json:"engineRevLimit"`
-	EngineBrakeCoeff float64 `json:"engineBrakeCoeff"`
+	Engine       *EngineSpec
+	Transmission *TransmissionSpec
+	Differential *Differential
 }
 
-// NewVehicleDefault creates a VehicleSpec with default vehicle tuning and four configured wheel specs.
+// NewVehicleDefault returns a vehicle specification initialized with default drivetrain, handling, and wheel settings.
 func NewVehicleDefault() *VehicleSpec {
 	v := &VehicleSpec{
 		FrictionSlip:         2.0,
-		MaxEngineTorque:      120000.0,
-		MaxBrakeTorque:       350000.0,
 		MaxSpeed:             5000.0,
 		MaxSteerAngle:        math.Pi * 0.18,
 		AntiRollBarStiffness: 8000.0,
@@ -166,16 +206,6 @@ func NewVehicleDefault() *VehicleSpec {
 		WheelFrontDistScale:  0.3,
 		WheelRearDistScale:   0.3,
 
-		GearTopFractions: []float64{0.20, 0.55, 1.00},
-		GearTorqueMults:  []float64{3.2, 2.0, 1.0},
-		GearRatios:       []float64{4.5, 2.5, 1.2},
-		ReverseRatio:     3.45,
-		FinalDrive:       3.55,
-
-		DiffFrontBias: 0.35,
-		DiffFrontLock: 0.25,
-		DiffRearLock:  0.65,
-
 		DriveSlewRate:             5.0,
 		SteerSlewRate:             10.0,
 		ReverseEngageSpeed:        2.0,
@@ -185,13 +215,12 @@ func NewVehicleDefault() *VehicleSpec {
 
 		MaxTiltVel: 8.0,
 		MaxYawVel:  10.0,
-
-		EngineIdleRPM:    800.0,
-		EngineInertia:    0.08,
-		EngineRedlineRPM: 7000.0,
-		EngineRevLimit:   6850.0,
-		EngineBrakeCoeff: 0.12,
 	}
+
+	v.Engine = NewEngineSpec()
+	v.Transmission = NewTransmissionSpec()
+	v.Differential = NewDifferentialSpec()
+
 	for i := range v.Wheels {
 		v.Wheels[i] = NewWheelSpec()
 	}

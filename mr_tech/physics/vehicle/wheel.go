@@ -220,8 +220,8 @@ func stabilizeLateralForce(dt, vLong, vLat, targetLatForce float64) float64 {
 
 // SetBrake applies brake input scaled by maximum torque and wheel brake bias.
 // It enables the handbrake only when requested on non-front wheels.
-func (w *Wheel) SetBrake(brakeInput, maxBrakeTorque float64, handbrakeInput bool) {
-	w.brake.Compute(brakeInput, maxBrakeTorque, handbrakeInput)
+func (w *Wheel) SetBrake(brakeInput float64, handbrakeInput bool) {
+	w.brake.Compute(brakeInput, handbrakeInput)
 }
 
 // SetSteeringAngle sets the wheel steering angle, or resets it to zero if the wheel is not steerable.

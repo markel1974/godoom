@@ -5,11 +5,11 @@ import (
 	"time"
 
 	"github.com/markel1974/godoom/mr_tech/config"
-	geometry "github.com/markel1974/godoom/mr_tech/geometry"
+	"github.com/markel1974/godoom/mr_tech/geometry"
 	"github.com/markel1974/godoom/mr_tech/model/compilers"
 	"github.com/markel1974/godoom/mr_tech/model/ithing"
 	"github.com/markel1974/godoom/mr_tech/model/lights"
-	materials2 "github.com/markel1974/godoom/mr_tech/model/materials"
+	"github.com/markel1974/godoom/mr_tech/model/materials"
 	"github.com/markel1974/godoom/mr_tech/model/things"
 	"github.com/markel1974/godoom/mr_tech/model/volumes"
 )
@@ -60,14 +60,14 @@ func (r *Compiler) Compile(cfg *config.Root) error {
 	r.lightmaps = cfg.Lightmaps
 	r.envMaps = cfg.EnvMaps
 
-	materials := materials2.NewMaterials(cfg.GetTextures())
-	if err := materials.Setup(); err != nil {
+	mat := materials.NewMaterials(cfg.GetTextures())
+	if err := mat.Setup(); err != nil {
 		return err
 	}
 
 	pipeline := []ICompiler{
-		compilers.NewCompiler2d(cfg, materials),
-		compilers.NewCompiler3d(cfg, materials),
+		compilers.NewCompiler2d(cfg, mat),
+		compilers.NewCompiler3d(cfg, mat),
 		compilers.NewCompilerLights(cfg.Lights),
 	}
 
@@ -100,7 +100,7 @@ func (r *Compiler) Compile(cfg *config.Root) error {
 	}
 	fmt.Printf("lights initialized in %s \n", time.Since(now))
 
-	r.things = NewThings(cfg.Calibration.MaxOverlaps, cfg.Calibration.SolverIterations, cfg.Things, r.volumes, materials)
+	r.things = NewThings(cfg.Calibration.MaxOverlaps, cfg.Calibration.SolverIterations, cfg.Things, r.volumes, mat)
 	if err := r.things.Setup(); err != nil {
 		return err
 	}

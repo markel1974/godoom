@@ -6,14 +6,17 @@ import (
 	"github.com/markel1974/godoom/mr_tech/geometry"
 )
 
+// DriveType identifies the drivetrain configuration used by a vehicle.
 type DriveType int
 
+// DriveType values identify a vehicle's drivetrain layout.
 const (
 	DriveRearWheel  DriveType = iota // RWD: classic 1930s-1950s Mafia cars
 	DriveFrontWheel                  // FWD: modern compact cars
 	DriveAllWheel                    // AWD / 4WD: trucks and military jeeps
 )
 
+// WheelSpec defines the physical and configuration parameters for a vehicle wheel.
 type WheelSpec struct {
 	Radius      float64 `json:"radius"`
 	RestLen     float64 `json:"restLen"`
@@ -31,6 +34,7 @@ type WheelSpec struct {
 	Axel        int     `json:"axel"`
 }
 
+// NewWheelSpec returns a WheelSpec initialized with default suspension, tire, braking, and role settings.
 func NewWheelSpec() *WheelSpec {
 	return &WheelSpec{
 		Radius:      2.5,   // Wheels (scaled for medikit size)
@@ -49,6 +53,7 @@ func NewWheelSpec() *WheelSpec {
 	}
 }
 
+// Setup configures the wheel's drive, steering, position, brake bias, and axle assignment.
 func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft bool, brakeBias float64, axel int) {
 	v.IsDrive = isDrive
 	v.IsSteerable = isSteerable
@@ -58,7 +63,7 @@ func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft bool, brakeBias 
 	v.Axel = axel
 }
 
-// VehicleSpec defines physical and control parameters for a raycast vehicle simulation.
+// VehicleSpec defines physical and handling parameters for a drivable vehicle, including wheel specifications.
 type VehicleSpec struct {
 	MaxEngineTorque      float64      `json:"maxEngineTorque"`
 	MaxBrakeTorque       float64      `json:"maxBrakeTorque"`
@@ -74,7 +79,7 @@ type VehicleSpec struct {
 	Wheels               []*WheelSpec `json:"wheels"`
 }
 
-// NewVehicleDefault creates a VehicleSpec with default wheel, suspension, steering, engine, and friction settings.
+// NewVehicleDefault creates a VehicleSpec with default vehicle tuning and four configured wheel specs.
 func NewVehicleDefault() *VehicleSpec {
 	v := &VehicleSpec{
 		FrictionSlip:         2.0,

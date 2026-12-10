@@ -17,30 +17,30 @@ func NewWheelsStore() *WheelsStore {
 }
 
 // AddWheel adds a wheel, assigns its index, updates the wheel count, and recalculates drive wheel count.
-func (d *WheelsStore) AddWheel(wheel *Wheel) {
-	wheel.SetIndex(len(d.wheels))
-	d.wheels = append(d.wheels, wheel)
+func (v *WheelsStore) AddWheel(wheel *Wheel) {
+	wheel.SetIndex(len(v.wheels))
+	v.wheels = append(v.wheels, wheel)
 }
 
 // Finalize refreshes the cached list of driven wheels and per-axle wheel/drive counters.
-func (d *WheelsStore) Finalize() {
-	d.wheelsDrive = d.wheelsDrive[:0]
-	d.frontWheelCount = 0
-	d.rearWheelCount = 0
-	d.frontDriveCount = 0
-	d.rearDriveCount = 0
-	for _, wheel := range d.wheels {
+func (v *WheelsStore) Finalize() {
+	v.wheelsDrive = v.wheelsDrive[:0]
+	v.frontWheelCount = 0
+	v.rearWheelCount = 0
+	v.frontDriveCount = 0
+	v.rearDriveCount = 0
+	for _, wheel := range v.wheels {
 		if wheel.IsFront() {
-			d.frontWheelCount++
+			v.frontWheelCount++
 		} else {
-			d.rearWheelCount++
+			v.rearWheelCount++
 		}
 		if wheel.IsDrive() {
-			d.wheelsDrive = append(d.wheelsDrive, wheel)
+			v.wheelsDrive = append(v.wheelsDrive, wheel)
 			if wheel.IsFront() {
-				d.frontDriveCount++
+				v.frontDriveCount++
 			} else {
-				d.rearDriveCount++
+				v.rearDriveCount++
 			}
 		} else {
 			wheel.SetDriveTorque(0.0)
@@ -49,31 +49,47 @@ func (d *WheelsStore) Finalize() {
 }
 
 // GetWheelsLen returns the number of wheels attached to the differential.
-func (d *WheelsStore) GetWheelsLen() int {
-	return len(d.wheels)
+func (v *WheelsStore) GetWheelsLen() int {
+	return len(v.wheels)
 }
 
 // GetWheelAt returns the wheel at index i.
-func (d *WheelsStore) GetWheelAt(i int) *Wheel {
-	return d.wheels[i]
+func (v *WheelsStore) GetWheelAt(i int) *Wheel {
+	return v.wheels[i]
 }
 
 // GetWheelsDriveLen returns the number of wheels currently configured as driven.
-func (d *WheelsStore) GetWheelsDriveLen() int {
-	return len(d.wheelsDrive)
+func (v *WheelsStore) GetWheelsDriveLen() int {
+	return len(v.wheelsDrive)
 }
 
 // GetWheelDriveAt returns the driven wheel at idx.
-func (d *WheelsStore) GetWheelDriveAt(idx int) *Wheel {
-	return d.wheelsDrive[idx]
+func (v *WheelsStore) GetWheelDriveAt(idx int) *Wheel {
+	return v.wheelsDrive[idx]
 }
 
 // GetFrontDriveCount returns the cached number of driven front wheels.
-func (d *WheelsStore) GetFrontDriveCount() int {
-	return d.frontDriveCount
+func (v *WheelsStore) GetFrontDriveCount() int {
+	return v.frontDriveCount
 }
 
 // GetRearDriveCount returns the number of rear wheels configured as driven.
-func (d *WheelsStore) GetRearDriveCount() int {
-	return d.rearDriveCount
+func (v *WheelsStore) GetRearDriveCount() int {
+	return v.rearDriveCount
+}
+
+// SetABSEnabled enables or disables ABS slip modulation across all wheels.
+func (v *WheelsStore) SetABSEnabled(enabled bool) {
+	n := v.GetWheelsLen()
+	for i := range n {
+		v.GetWheelAt(i).brake.SetABSEnabled(enabled)
+	}
+}
+
+// SetEBDEnabled enables or disables EBD load-proportional brake distribution across all wheels.
+func (v *WheelsStore) SetEBDEnabled(enabled bool) {
+	n := v.GetWheelsLen()
+	for i := range n {
+		v.GetWheelAt(i).brake.SetEBDEnabled(enabled)
+	}
 }

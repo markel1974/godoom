@@ -86,9 +86,9 @@ func NewVehicleDefault() *VehicleSpec {
 		DownforceCoeff:       0.25,
 		Wheels:               make([]*WheelSpec, 4),
 		WheelHalfWidthScale:  0.4,
+		WheelDownDist:        2.0,
 		WheelFrontDistScale:  0.3,
 		WheelRearDistScale:   0.3,
-		WheelDownDist:        2.0,
 	}
 	for i := range v.Wheels {
 		v.Wheels[i] = NewWheelSpec()

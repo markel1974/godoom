@@ -119,9 +119,11 @@ func (v *Vehicle) AddWheel(radius, restLength, maxTravel, stiffness, dampingComp
 	if !isLeft {
 		latY = -v.halfWidth
 	}
-	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, brakeBias, isFront, isSteerable, isDrive)
-	wheel.brake.SetABSEnabled(v.absEnabled)
-	wheel.brake.SetEBDEnabled(v.ebdEnabled)
+	suspension := NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb)
+	brake := NewBrake(isFront, brakeBias)
+	brake.SetABSEnabled(v.absEnabled)
+	brake.SetEBDEnabled(v.ebdEnabled)
+	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, suspension, brake, radius, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
 	v.wheels.AddWheel(wheel)
 	return wheel
 }
@@ -168,7 +170,7 @@ func (v *Vehicle) Finalize() {
 	}
 
 	// Force chassis to be horizontal (no pitch/roll) to ensure stable suspension.
-	// This prevents the vehicle from being tilted due to BSP geometry or model misalignment.
+	// This prevents the vehicle from being tilted due model misalignment.
 	v.entity.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
 }
 
@@ -181,27 +183,21 @@ func (v *Vehicle) GetDifferential() *Differential {
 	return v.differential
 }
 
-// SetABSEnabled enables or disables ABS slip modulation across all wheels.
-func (v *Vehicle) SetABSEnabled(enabled bool) {
-	v.absEnabled = enabled
-	n := v.wheels.GetWheelsLen()
-	for i := range n {
-		v.wheels.GetWheelAt(i).brake.SetABSEnabled(enabled)
-	}
-}
-
 // IsABSEnabled reports whether ABS is enabled on the vehicle.
 func (v *Vehicle) IsABSEnabled() bool {
 	return v.absEnabled
 }
 
+// SetABSEnabled enables or disables ABS slip modulation across all wheels.
+func (v *Vehicle) SetABSEnabled(enabled bool) {
+	v.absEnabled = enabled
+	v.wheels.SetABSEnabled(v.absEnabled)
+}
+
 // SetEBDEnabled enables or disables EBD load-proportional brake distribution across all wheels.
 func (v *Vehicle) SetEBDEnabled(enabled bool) {
 	v.ebdEnabled = enabled
-	n := v.wheels.GetWheelsLen()
-	for i := range n {
-		v.wheels.GetWheelAt(i).brake.SetEBDEnabled(enabled)
-	}
+	v.SetEBDEnabled(v.ebdEnabled)
 }
 
 // IsEBDEnabled reports whether EBD is enabled on the vehicle.

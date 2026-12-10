@@ -45,12 +45,12 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	tSpec := sc.Transmission
 	dSpec := sc.Differential
 	wheels := vehicle.NewWheelsStore()
-	engine := vehicle.NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia)
-	transmission := vehicle.NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive)
-	transmission.SetPeakEngineTorque(eSpec.MaxTorque)
+	engine := vehicle.NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia, eSpec.MaxTorque)
+	transmission := vehicle.NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive, sc.ReverseEngageSpeed, sc.ReverseTorqueRatio)
 	differential := vehicle.NewDifferential(wheels, dSpec.FrontBias, dSpec.FrontLock, dSpec.RearLock)
 	antiRollBar := vehicle.NewAntiRollBar(wheels, sc.AntiRollBarStiffness)
-	veh.physics = vehicle.NewVehicle(solver.GetEntity(), veh.raycastFn, wheels, engine, transmission, differential, antiRollBar, sc.MaxSteerAngle, sc.DownforceCoeff)
+	steer := vehicle.NewSteer(sc.MaxSteerAngle, sc.SteerSlewRate)
+	veh.physics = vehicle.NewVehicle(solver.GetEntity(), veh.raycastFn, wheels, engine, transmission, differential, antiRollBar, steer, sc.DownforceCoeff, sc.DriveSlewRate)
 	veh.physics.SetMaxSpeed(sc.MaxSpeed)
 
 	// Configure solver for vehicle physics.

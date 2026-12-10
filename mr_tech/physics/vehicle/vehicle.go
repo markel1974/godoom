@@ -13,32 +13,27 @@ type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dis
 
 // Vehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
 type Vehicle struct {
-	entity *rigid_body.Entity
-
-	raycastFn RaycastFn
-
-	// Drivetrain configuration
+	entity         *rigid_body.Entity
+	raycastFn      RaycastFn
 	maxSpeed       float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
-	maxSteerAngle  float64 // Maximum steering lock (radians)
 	downforceCoeff float64 // Aerodynamic downforce coefficient
-
 	// Driver controls & simulated drivetrain telemetry
-	throttleInput  float64 // [-1..1]
-	brakeInput     float64 // [0..1]
-	steerInput     float64 // [-1..+1] target steer
-	currentSteer   float64 // [-1..+1] smoothed steer state
-	currentDrive   float64 // [-1..+1] smoothed drive input to prevent 1-frame torque spikes
-	handbrakeInput bool
-
-	halfWidth    float64
-	frontDist    float64
-	rearDist     float64
-	downDist     float64
-	wheels       *WheelsStore
-	transmission *Transmission
-	engine       *Engine
-	differential *Differential
-	antiRollBar  *AntiRollBar
+	throttleInput     float64 // [-1..1]
+	brakeInput        float64 // [0..1]
+	steerInput        float64 // [-1..+1] target steer
+	handbrakeInput    bool
+	currentDriveInput float64 // [-1..+1] smoothed drive input to prevent 1-frame torque spikes
+	halfWidth         float64
+	frontDist         float64
+	rearDist          float64
+	downDist          float64
+	driveSlewRate     float64
+	wheels            *WheelsStore
+	transmission      *Transmission
+	engine            *Engine
+	differential      *Differential
+	antiRollBar       *AntiRollBar
+	steer             *Steer
 
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
@@ -53,19 +48,20 @@ const (
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
 // It applies vehicle angular limits and initializes raycasting, wheel storage, and drivetrain settings.
-func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsStore, engine *Engine, transmission *Transmission, differential *Differential, antiRollBar *AntiRollBar, maxSteerAngle, downforceCoeff float64) *Vehicle {
+func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsStore, engine *Engine, transmission *Transmission, differential *Differential, antiRollBar *AntiRollBar, steer *Steer, downforceCoeff, driveSlewRate float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	rv := &Vehicle{
 		entity:          entity,
 		raycastFn:       raycastFn,
-		maxSteerAngle:   maxSteerAngle,
 		downforceCoeff:  downforceCoeff,
+		driveSlewRate:   driveSlewRate,
 		qChassisScratch: aabb.NewQuaternionIdentity(),
 		wheels:          wheels,
 		transmission:    transmission,
 		engine:          engine,
 		differential:    differential,
 		antiRollBar:     antiRollBar,
+		steer:           steer,
 	}
 	return rv
 }
@@ -227,7 +223,7 @@ func (v *Vehicle) SetHandbrake(engaged bool) {
 
 // SetMaxEngineTorque sets the vehicle's peak engine torque in newton-meters.
 func (v *Vehicle) SetMaxEngineTorque(torque float64) {
-	v.transmission.SetPeakEngineTorque(torque)
+	v.engine.SetMaxTorque(torque)
 }
 
 // SetMaxSpeed configures the maximum forward longitudinal speed (<= 0 disables the cap).
@@ -247,7 +243,7 @@ func (v *Vehicle) GetRPM() float64 {
 
 // SetMaxSteerAngle sets the maximum steering lock angle in radians.
 func (v *Vehicle) SetMaxSteerAngle(rad float64) {
-	v.maxSteerAngle = rad
+	v.steer.SetMaxSteerAngle(rad)
 }
 
 // SetAntiRollBarStiffness sets the anti-roll bar coupling stiffness in newtons per meter.
@@ -287,16 +283,14 @@ func (v *Vehicle) Update(dt float64) {
 	wx, wy, wz := v.entity.GetAngularVelocity()
 
 	// Distribute driver inputs across wheels (service brake transitions to reverse near zero forward speed).
-	const reverseEngageSpeed = 2.0
-	const reverseTorqueRatio = 0.65
 
 	forwardSpeed := vx*a0x + vy*a0y + vz*a0z
 	driveInput := v.throttleInput
 	brakeInput := v.brakeInput
 
 	if brakeInput > 0.0 && driveInput <= 0.001 {
-		if forwardSpeed <= reverseEngageSpeed {
-			driveInput = -brakeInput * reverseTorqueRatio
+		if forwardSpeed <= v.transmission.GetReverseEngageSpeed() {
+			driveInput = -brakeInput * v.transmission.GetReverseTorqueRatio()
 			brakeInput = 0.0
 		}
 	} else if driveInput > 0.0 && forwardSpeed < -8.0 {
@@ -308,22 +302,22 @@ func (v *Vehicle) Update(dt float64) {
 
 	// Smooth drive input slew when ramping throttle; immediately zero out when releasing,
 	// braking, or reversing direction so the previous direction never stays accelerated.
-	const driveSlewRate = 5.0
-	if driveInput == 0.0 || brakeInput > 0.0 || driveInput*v.currentDrive < 0.0 {
-		v.currentDrive = 0.0
+	//const driveSlewRate = 5.0
+	if driveInput == 0.0 || brakeInput > 0.0 || driveInput*v.currentDriveInput < 0.0 {
+		v.currentDriveInput = 0.0
 	}
-	maxDriveStep := driveSlewRate * dt
-	driveDelta := driveInput - v.currentDrive
+	maxDriveStep := v.driveSlewRate * dt
+	driveDelta := driveInput - v.currentDriveInput
 	if driveDelta > maxDriveStep {
 		driveDelta = maxDriveStep
 	} else if driveDelta < -maxDriveStep {
 		driveDelta = -maxDriveStep
 	}
-	v.currentDrive += driveDelta
-	effectiveDrive := v.currentDrive
+	v.currentDriveInput += driveDelta
+	effectiveDriveInput := v.currentDriveInput
 	if driveInput == 0.0 || brakeInput > 0.0 {
-		effectiveDrive = 0.0
-		v.currentDrive = 0.0
+		effectiveDriveInput = 0.0
+		v.currentDriveInput = 0.0
 	}
 
 	var avgDriveOmega float64
@@ -336,20 +330,10 @@ func (v *Vehicle) Update(dt float64) {
 		}
 		avgDriveOmega /= float64(driveWheelCount)
 	}
-	axleTorque := v.transmission.ComputeAxleTorque(dt, effectiveDrive, forwardSpeed, avgDriveOmega, v.maxSpeed)
+	axleTorque := v.transmission.ComputeAxleTorque(dt, effectiveDriveInput, forwardSpeed, avgDriveOmega, v.maxSpeed)
 
-	// Smooth steering slew toward target steerInput to avoid abrupt 1-frame snap oscillations
-	const steerSlewRate = 10.0
-	maxSteerStep := steerSlewRate * dt
-	steerDelta := v.steerInput - v.currentSteer
-	if steerDelta > maxSteerStep {
-		steerDelta = maxSteerStep
-	} else if steerDelta < -maxSteerStep {
-		steerDelta = -maxSteerStep
-	}
-	v.currentSteer += steerDelta
+	steeringAngle := v.steer.Compute(dt, v.steerInput)
 
-	steeringAngle := v.currentSteer * v.maxSteerAngle
 	wheelbase := v.frontDist + v.rearDist
 	wheelsLen := v.wheels.GetWheelsLen()
 

@@ -19,10 +19,11 @@ type Engine struct {
 	revLimitRPM float64
 	clutch      float64 // [0..1] clutch engagement
 	brakeCoeff  float64 // internal pumping/friction drag (N*m/(rad/s))
+	maxTorque   float64
 }
 
 // NewEngine creates a new Engine with default idle/redline bounds (800..7000 RPM) and rotational inertia.
-func NewEngine(idleRPM, redlineRPM, revLimitRPM, brakeCoeff, inertia float64) *Engine {
+func NewEngine(idleRPM, redlineRPM, revLimitRPM, brakeCoeff, inertia, maxTorque float64) *Engine {
 	return &Engine{
 		omega:       idleRPM * rpmToRadPerSec,
 		idleRPM:     idleRPM,
@@ -30,6 +31,7 @@ func NewEngine(idleRPM, redlineRPM, revLimitRPM, brakeCoeff, inertia float64) *E
 		redlineRPM:  redlineRPM,
 		revLimitRPM: revLimitRPM,
 		brakeCoeff:  brakeCoeff,
+		maxTorque:   maxTorque,
 		rpm:         rpmMin,
 		clutch:      1.0,
 	}
@@ -38,6 +40,16 @@ func NewEngine(idleRPM, redlineRPM, revLimitRPM, brakeCoeff, inertia float64) *E
 // GetRPM returns the normalized engine RPM in the range [0.2..1.0].
 func (e *Engine) GetRPM() float64 {
 	return e.rpm
+}
+
+// GetMaxTorque returns the engine's configured maximum crankshaft torque in N*m.
+func (e *Engine) GetMaxTorque() float64 {
+	return e.maxTorque
+}
+
+// SetMaxTorque sets the engine's configured maximum crankshaft torque in N*m.
+func (e *Engine) SetMaxTorque(t float64) {
+	e.maxTorque = t
 }
 
 // GetPhysicalRPM returns the engine rotational speed in RPM.

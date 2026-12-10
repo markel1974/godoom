@@ -7,26 +7,28 @@ import (
 )
 
 // reverseEngageSpeed is the backward speed threshold that keeps automatic shifting in reverse.
-const reverseEngageSpeed = 2.0
+//const reverseEngageSpeed = 2.0
+//const reverseTorqueRatio = 0.65
 
 // Transmission manages vehicle gearing, final drive ratio, and engine crankshaft synchronization.
 type Transmission struct {
-	engine           *Engine
-	currentGear      int // -1 = reverse, 0 = neutral, 1..X = forward gears
-	auto             bool
-	gearTopFractions []float64
-	gearTorqueMults  []float64
-	gearRatios       []float64 // Kinematic gear ratios (index 0..N-1 for forward gears)
-	reverseRatio     float64
-	finalDrive       float64
-	shiftCooldown    float64 // Minimum hysteresis time (s) between automatic gear shifts
-	shiftTimer       float64 // Remaining clutch-cut duration (s) during an active gear shift
-	dt               float64 // Configured integration step (s); falls back to 1/GetFps()
-	peakEngineTorque float64 // Configured peak crankshaft torque (N*m)
+	engine             *Engine
+	currentGear        int // -1 = reverse, 0 = neutral, 1..X = forward gears
+	auto               bool
+	gearTopFractions   []float64
+	gearTorqueMults    []float64
+	gearRatios         []float64 // Kinematic gear ratios (index 0..N-1 for forward gears)
+	reverseRatio       float64
+	finalDrive         float64
+	shiftCooldown      float64 // Minimum hysteresis time (s) between automatic gear shifts
+	shiftTimer         float64 // Remaining clutch-cut duration (s) during an active gear shift
+	dt                 float64 // Configured integration step (s); falls back to 1/GetFps()
+	reverseEngageSpeed float64
+	reverseTorqueRatio float64
 }
 
 // NewTransmission creates a transmission linked to engine, initialized in neutral automatic mode.
-func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults []float64, gearRatios []float64, reverseRatio, finalDrive float64) *Transmission {
+func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults []float64, gearRatios []float64, reverseRatio, finalDrive, reverseEngageSpeed, reverseTorqueRatio float64) *Transmission {
 	if len(gearTopFractions) == 0 {
 		panic("gearTopFractions must not be empty")
 	}
@@ -34,14 +36,16 @@ func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults
 		panic("gearTopFractions, gearTorqueMults gearRatios and must have the same length")
 	}
 	return &Transmission{
-		gearTopFractions: gearTopFractions,
-		gearTorqueMults:  gearTorqueMults,
-		gearRatios:       gearRatios,
-		reverseRatio:     reverseRatio,
-		finalDrive:       finalDrive,
-		engine:           engine,
-		currentGear:      0,
-		auto:             true,
+		gearTopFractions:   gearTopFractions,
+		gearTorqueMults:    gearTorqueMults,
+		gearRatios:         gearRatios,
+		reverseRatio:       reverseRatio,
+		reverseEngageSpeed: reverseEngageSpeed,
+		reverseTorqueRatio: reverseTorqueRatio,
+		finalDrive:         finalDrive,
+		engine:             engine,
+		currentGear:        0,
+		auto:               true,
 	}
 }
 
@@ -70,6 +74,16 @@ func (t *Transmission) GetGear() int {
 	return t.currentGear
 }
 
+// GetReverseEngageSpeed returns the speed threshold below which reverse gear may engage.
+func (t *Transmission) GetReverseEngageSpeed() float64 {
+	return t.reverseEngageSpeed
+}
+
+// GetReverseTorqueRatio returns the torque multiplier applied when reverse gear is engaged.
+func (t *Transmission) GetReverseTorqueRatio() float64 {
+	return t.reverseTorqueRatio
+}
+
 // SetGear sets the transmission's current gear, clamped to [-1, len(gearTopFractions)].
 func (t *Transmission) SetGear(gear int) {
 	if gear < -1 {
@@ -85,7 +99,7 @@ func (t *Transmission) autoMode(dt, driveInput, peakEngineTorque, forwardSpeed, 
 	absFwd := math.Abs(forwardSpeed)
 	fwdNorm := math.Min(1.0, math.Max(0.0, forwardSpeed)/refMaxSpeed)
 
-	if driveInput < 0.0 || (driveInput == 0.0 && forwardSpeed < -reverseEngageSpeed) {
+	if driveInput < 0.0 || (driveInput == 0.0 && forwardSpeed < -t.reverseEngageSpeed) {
 		t.currentGear = -1
 		revMax := refMaxSpeed * 0.45
 		revRatio := math.Min(1.0, math.Max(0.0, -forwardSpeed)/revMax)
@@ -214,13 +228,6 @@ func (t *Transmission) SetDt(dt float64) {
 	}
 }
 
-// SetPeakEngineTorque configures the peak crankshaft torque (N*m) used by Compute.
-func (t *Transmission) SetPeakEngineTorque(torque float64) {
-	if torque > 0.0 {
-		t.peakEngineTorque = torque
-	}
-}
-
 // Compute returns the drive axle torque using the configured dt (or rigid_body.GetFps()) and peakEngineTorque.
 func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float64 {
 	dt := t.dt
@@ -231,10 +238,6 @@ func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float
 			dt = 1.0 / 60.0
 		}
 	}
-	peakTorque := t.peakEngineTorque
-	if peakTorque <= 0.0 {
-		peakTorque = 1.0
-	}
 	return t.ComputeAxleTorque(dt, driveInput, forwardSpeed, 0.0, maxSpeed)
 }
 
@@ -244,7 +247,7 @@ func (t *Transmission) ComputeAxleTorque(dt, driveInput, forwardSpeed, wheelOmeg
 	if dt > 0.0 {
 		t.dt = dt
 	}
-	peakEngineTorque := t.peakEngineTorque
+	peakEngineTorque := t.engine.GetMaxTorque()
 	refMaxSpeed := maxSpeed
 	if refMaxSpeed <= 0.0 {
 		refMaxSpeed = 500.0

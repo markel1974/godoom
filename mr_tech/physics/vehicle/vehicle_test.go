@@ -1264,8 +1264,8 @@ func TestVehicleSmoothForwardReverseTransition(t *testing.T) {
 	}
 	veh.SetThrottle(-1.0)
 	veh.Update(dt)
-	if veh.currentDrive > 0.0 {
-		t.Fatalf("expected currentDrive to snap <= 0 immediately on direction reversal, got %.4f", veh.currentDrive)
+	if veh.currentDriveInput > 0.0 {
+		t.Fatalf("expected currentDrive to snap <= 0 immediately on direction reversal, got %.4f", veh.currentDriveInput)
 	}
 }
 

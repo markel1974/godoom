@@ -65,13 +65,10 @@ type Wheel struct {
 }
 
 // NewWheel creates a wheel with the given raycast callback, hardpoint, tire, suspension, and role settings.
-func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, suspension *Suspension, brake *Brake, radius, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
+func NewWheel(raycastFn RaycastFn, suspension *Suspension, brake *Brake, radius, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
 	w := &Wheel{
 		idx:                -1,
 		raycastFn:          raycastFn,
-		hardpointX:         hx,
-		hardpointY:         hy,
-		hardpointZ:         hz,
 		radius:             radius,
 		width:              radius * 0.5,
 		frictionSlip:       frictionSlip,
@@ -93,6 +90,10 @@ func NewWheel(raycastFn RaycastFn, hx, hy, hz float64, suspension *Suspension, b
 		brake:              brake,
 	}
 	return w
+}
+
+func (w *Wheel) SetHardPoint(hx, hy, hz float64) {
+	w.hardpointX, w.hardpointY, w.hardpointZ = hx, hy, hz
 }
 
 // SetIndex sets the wheel index used to identify its position in a wheel collection.

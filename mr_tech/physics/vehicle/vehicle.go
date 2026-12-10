@@ -197,7 +197,7 @@ func (v *Vehicle) SetABSEnabled(enabled bool) {
 // SetEBDEnabled enables or disables EBD load-proportional brake distribution across all wheels.
 func (v *Vehicle) SetEBDEnabled(enabled bool) {
 	v.ebdEnabled = enabled
-	v.SetEBDEnabled(v.ebdEnabled)
+	v.wheels.SetEBDEnabled(v.ebdEnabled)
 }
 
 // IsEBDEnabled reports whether EBD is enabled on the vehicle.

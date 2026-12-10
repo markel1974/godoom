@@ -13,10 +13,10 @@ import (
 // Vehicle represents a drivable vehicle entity that wraps a RaycastVehicle.
 type Vehicle struct {
 	*Base
-	raycastVehicle *vehicle.Vehicle
-	driver         ithing.IThing
-	things         IThingHandler
-	vehicleSpec    *config.VehicleSpec
+	physics     *vehicle.Vehicle
+	driver      ithing.IThing
+	things      IThingHandler
+	vehicleSpec *config.VehicleSpec
 }
 
 // NewVehicle creates and initializes a vehicle thing from configuration.
@@ -37,8 +37,8 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 	sc := veh.vehicleSpec
 
-	veh.raycastVehicle = vehicle.NewVehicle(solver.GetEntity(), veh.raycastFn, sc.MaxEngineTorque, sc.MaxBrakeTorque, sc.MaxSteerAngle, sc.AntiRollBarStiffness, sc.DownforceCoeff)
-	veh.raycastVehicle.SetMaxSpeed(sc.MaxSpeed)
+	veh.physics = vehicle.NewVehicle(solver.GetEntity(), veh.raycastFn, sc.MaxEngineTorque, sc.MaxBrakeTorque, sc.MaxSteerAngle, sc.AntiRollBarStiffness, sc.DownforceCoeff)
+	veh.physics.SetMaxSpeed(sc.MaxSpeed)
 
 	// Configure solver for vehicle physics.
 	solver.SetIgnoreStatic(false)
@@ -53,11 +53,11 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 
 // Ready initializes the vehicle after addThing has positioned it.
 func (v *Vehicle) Ready() {
-	v.raycastVehicle.Setup(v.vehicleSpec.WheelHalfWidthScale, v.vehicleSpec.WheelFrontDistScale, v.vehicleSpec.WheelRearDistScale, v.vehicleSpec.WheelDownDist)
+	v.physics.Setup(v.vehicleSpec.WheelHalfWidthScale, v.vehicleSpec.WheelFrontDistScale, v.vehicleSpec.WheelRearDistScale, v.vehicleSpec.WheelDownDist)
 	for _, ws := range v.vehicleSpec.Wheels {
-		v.raycastVehicle.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.BrakeBias, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
+		v.physics.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.BrakeBias, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
 	}
-	v.raycastVehicle.Finalize()
+	v.physics.Finalize()
 	v.Compile(0)
 }
 
@@ -71,7 +71,7 @@ func (v *Vehicle) IsEqual(other ithing.IThing) bool {
 
 // GetRaycastVehicle returns the underlying RaycastVehicle.
 func (v *Vehicle) GetRaycastVehicle() *vehicle.Vehicle {
-	return v.raycastVehicle
+	return v.physics
 }
 
 // IsOccupied returns whether the vehicle is currently occupied by a driver.
@@ -121,22 +121,22 @@ func (v *Vehicle) raycastFn(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float
 
 // SetThrottle sets the accelerator pedal input in range [-1..1] (negative = reverse).
 func (v *Vehicle) SetThrottle(throttle float64) {
-	v.raycastVehicle.SetThrottle(throttle)
+	v.physics.SetThrottle(throttle)
 }
 
 // SetBrake sets the service brake pedal input in range [0..1].
 func (v *Vehicle) SetBrake(brake float64) {
-	v.raycastVehicle.SetBrake(brake)
+	v.physics.SetBrake(brake)
 }
 
 // SetSteer sets the steering wheel input in range [-1..+1] (negative = right, positive = left).
 func (v *Vehicle) SetSteer(steer float64) {
-	v.raycastVehicle.SetSteer(steer)
+	v.physics.SetSteer(steer)
 }
 
 // SetHandbrake engages or releases the emergency handbrake on rear wheels.
 func (v *Vehicle) SetHandbrake(engaged bool) {
-	v.raycastVehicle.SetHandbrake(engaged)
+	v.physics.SetHandbrake(engaged)
 }
 
 // GetSpeed returns the vehicle's current speed in world units per second.
@@ -241,7 +241,7 @@ func (v *Vehicle) StageThinking(playerX float64, playerY float64, playerZ float6
 	if dt <= 0.0 {
 		dt = 1.0 / 60.0
 	}
-	v.raycastVehicle.Update(dt)
+	v.physics.Update(dt)
 }
 
 // StagePrepare prepares the Vehicle for simulation.
@@ -249,8 +249,8 @@ func (v *Vehicle) StagePrepare(session uint64) {
 	v.GetSolver().StagePrepare(session)
 }
 
-// afterVehiclePrepare is called after solver prepares the vehicle.
-// The base beforePrepare handles velocity/position setup; this hook is reserved for vehicle-specific logic.
+// afterVehiclePrepare is called after solver prepares the physics.
+// The base beforePrepare handles velocity/position setup; this hook is reserved for physics-specific logic.
 func (v *Vehicle) afterVehiclePrepare() {
 	// Currently empty; vehicle forces are applied in StageThinking via RaycastVehicle.Update.
 }

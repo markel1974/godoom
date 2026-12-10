@@ -2,8 +2,6 @@ package vehicle
 
 import (
 	"math"
-
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
 // reverseEngageSpeed is the backward speed threshold that keeps automatic shifting in reverse.
@@ -228,6 +226,7 @@ func (t *Transmission) SetDt(dt float64) {
 	}
 }
 
+/*
 // Compute returns the drive axle torque using the configured dt (or rigid_body.GetFps()) and peakEngineTorque.
 func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float64 {
 	dt := t.dt
@@ -238,12 +237,14 @@ func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float
 			dt = 1.0 / 60.0
 		}
 	}
-	return t.ComputeAxleTorque(dt, driveInput, forwardSpeed, 0.0, maxSpeed)
+	return t.Compute(dt, driveInput, forwardSpeed, 0.0, maxSpeed)
 }
 
-// ComputeAxleTorque integrates engine/drivetrain dynamics by dt using peakEngineTorque at the crankshaft
+*/
+
+// Compute integrates engine/drivetrain dynamics by dt using peakEngineTorque at the crankshaft
 // and returns the physical axle torque (N*m) multiplied by active gear ratio * final drive.
-func (t *Transmission) ComputeAxleTorque(dt, driveInput, forwardSpeed, wheelOmega, maxSpeed float64) float64 {
+func (t *Transmission) Compute(dt, driveInput, forwardSpeed, avgWheelOmega, avgWheelSpeed, maxSpeed float64) float64 {
 	if dt > 0.0 {
 		t.dt = dt
 	}
@@ -275,9 +276,15 @@ func (t *Transmission) ComputeAxleTorque(dt, driveInput, forwardSpeed, wheelOmeg
 
 	var crankTorque, totalRatio float64
 	if t.auto {
-		crankTorque, totalRatio = t.autoMode(dt, limitedInput, peakEngineTorque, forwardSpeed, wheelOmega, refMaxSpeed)
+		crankTorque, totalRatio = t.autoMode(dt, limitedInput, peakEngineTorque, forwardSpeed, avgWheelOmega, refMaxSpeed)
 	} else {
-		crankTorque, totalRatio = t.manualMode(dt, limitedInput, peakEngineTorque, forwardSpeed, wheelOmega, maxSpeed, refMaxSpeed)
+		crankTorque, totalRatio = t.manualMode(dt, limitedInput, peakEngineTorque, forwardSpeed, avgWheelOmega, maxSpeed, refMaxSpeed)
 	}
-	return crankTorque * totalRatio
+	axleTorque := crankTorque * totalRatio
+	if maxSpeed > 0.0 && axleTorque > 0.0 {
+		if avgWheelSpeed >= maxSpeed*0.95 {
+			axleTorque = 0.0
+		}
+	}
+	return axleTorque
 }

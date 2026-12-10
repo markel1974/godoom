@@ -80,16 +80,31 @@ func (v *WheelsStore) GetRearDriveCount() int {
 
 // SetABSEnabled enables or disables ABS slip modulation across all wheels.
 func (v *WheelsStore) SetABSEnabled(enabled bool) {
-	n := v.GetWheelsLen()
-	for i := range n {
-		v.GetWheelAt(i).brake.SetABSEnabled(enabled)
+	for _, wheel := range v.wheels {
+		wheel.brake.SetABSEnabled(enabled)
 	}
 }
 
 // SetEBDEnabled enables or disables EBD load-proportional brake distribution across all wheels.
 func (v *WheelsStore) SetEBDEnabled(enabled bool) {
-	n := v.GetWheelsLen()
-	for i := range n {
-		v.GetWheelAt(i).brake.SetEBDEnabled(enabled)
+	for _, wheel := range v.wheels {
+		wheel.brake.SetEBDEnabled(enabled)
 	}
+}
+
+// GetAverages returns the average driven-wheel angular velocity and wheel speed.
+// It returns zero values when no driven wheels are configured.
+func (v *WheelsStore) GetAverages() (float64, float64) {
+	avgDriveOmega := float64(0)
+	avgWheelSpeed := float64(0)
+	if driveWheelCount := len(v.wheelsDrive); driveWheelCount > 0 {
+		for _, wheel := range v.wheelsDrive {
+			angularVelocity := wheel.GetAngularVelocity()
+			avgDriveOmega += angularVelocity
+			avgWheelSpeed += angularVelocity * wheel.GetRadius()
+		}
+		avgDriveOmega /= float64(driveWheelCount)
+		avgWheelSpeed /= float64(driveWheelCount)
+	}
+	return avgDriveOmega, avgWheelSpeed
 }

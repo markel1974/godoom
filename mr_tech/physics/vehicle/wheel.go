@@ -10,6 +10,12 @@ const maxDropDist = 500.0
 // minCompression is the minimum suspension compression maintained when computing the target wheel hit distance.
 const minCompression = 0.2
 
+// PacejkaMagicFormula evaluates the normalized Pacejka magic formula for x using shape parameters b, c, and e.
+func PacejkaMagicFormula(x, b, c, e float64) float64 {
+	bx := b * x
+	return math.Sin(c * math.Atan(bx-e*(bx-math.Atan(bx))))
+}
+
 // Wheel models a vehicle wheel that combines tire contact, suspension response, and drive or brake dynamics.
 type Wheel struct {
 	idx       int
@@ -18,7 +24,6 @@ type Wheel struct {
 	hardpointX, hardpointY, hardpointZ float64
 
 	// Suspension parameters
-
 	radius float64 // Outer tire radius
 	width  float64 // Tire tread width
 
@@ -225,9 +230,9 @@ func (w *Wheel) SetBrake(brakeInput float64, handbrakeInput bool) {
 }
 
 // SetSteeringAngle sets the wheel steering angle, or resets it to zero if the wheel is not steerable.
-func (w *Wheel) SetSteeringAngle(angle float64) {
+func (w *Wheel) SetSteeringAngle(steeringAngle, wheelbase, halfWidth float64) {
 	if w.isSteerable {
-		w.steeringAngle = angle
+		w.steeringAngle = w.computeAckermannAngle(steeringAngle, wheelbase, halfWidth)
 	} else {
 		w.steeringAngle = 0.0
 	}
@@ -316,12 +321,6 @@ func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z,
 	my := cy + w.hardpointX*a0y + w.hardpointY*a1y + w.hardpointZ*a2y
 	mz := cz + w.hardpointX*a0z + w.hardpointY*a1z + w.hardpointZ*a2z
 	return fx, fy, fz, mx, my, mz, true
-}
-
-// pacejkaMagicFormula evaluates the normalized Pacejka magic formula for x using shape parameters b, c, and e.
-func pacejkaMagicFormula(x, b, c, e float64) float64 {
-	bx := b * x
-	return math.Sin(c * math.Atan(bx-e*(bx-math.Atan(bx))))
 }
 
 // ComputeTireFriction computes tire contact friction from chassis motion, wheel state, and suspension load.
@@ -447,7 +446,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				kappa = -3.0
 			}
 
-			fLong := maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong)
+			fLong := maxFrictionForce * PacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong)
 
 			if subDt > 0.0 && w.inertia > 0.0 {
 				curOmega := omegaZero + slipOmega
@@ -493,7 +492,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 				} else if kappa < -3.0 {
 					kappa = -3.0
 				}
-				fLong = maxFrictionForce * pacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong)
+				fLong = maxFrictionForce * PacejkaMagicFormula(kappa, w.bLong, w.cLong, w.eLong)
 			}
 
 			lastKappa = kappa
@@ -534,7 +533,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	if latCapacity > 1e-6 && w.cLat > 1e-6 {
 		bLat = cAlpha / (w.cLat * latCapacity)
 	}
-	targetLatForce := -latCapacity * pacejkaMagicFormula(w.slipAngle, bLat, w.cLat, w.eLat)
+	targetLatForce := -latCapacity * PacejkaMagicFormula(w.slipAngle, bLat, w.cLat, w.eLat)
 	targetLatForce = stabilizeLateralForce(dt, w.vLong, w.vLat, targetLatForce)
 	relaxAlpha := 1.0
 	if dt > 0.0 && w.relaxationLength > 1e-4 {
@@ -614,4 +613,23 @@ func (w *Wheel) GetRollCenterForce(cz float64) float64 {
 	}
 	dz := cz - w.hitPoint[2]
 	return -rcRatio * w.latForce * dz / w.hardpointY
+}
+
+// computeAckermannAngle calculates inner/outer wheel steering angles from wheelbase and half-track width.
+func (w *Wheel) computeAckermannAngle(baseAngle, wheelbase, halfWidth float64) float64 {
+	absAngle := math.Abs(baseAngle)
+	if absAngle <= 1e-5 || wheelbase <= 1e-4 || halfWidth <= 1e-4 {
+		return baseAngle
+	}
+	hardpointY := w.hardpointY
+	turnRadius := wheelbase / math.Tan(absAngle)
+	isInner := (baseAngle > 0.0 && hardpointY > 0.0) || (baseAngle < 0.0 && hardpointY < 0.0)
+	var wheelAngle float64
+	if isInner {
+		denom := math.Max(turnRadius-halfWidth, 0.25)
+		wheelAngle = math.Atan2(wheelbase, denom)
+	} else {
+		wheelAngle = math.Atan2(wheelbase, turnRadius+halfWidth)
+	}
+	return math.Copysign(wheelAngle, baseAngle)
 }

@@ -28,6 +28,7 @@ type Vehicle struct {
 	rearDist          float64
 	downDist          float64
 	driveSlewRate     float64
+	wheelbase         float64
 	wheels            *WheelsStore
 	transmission      *Transmission
 	engine            *Engine
@@ -74,6 +75,7 @@ func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistS
 	v.frontDist = width * wheelFrontDistScale
 	v.rearDist = width * wheelRearDistScale
 	v.downDist = -wheelDownDist // Wheels hang below chassis
+	v.wheelbase = v.frontDist + v.rearDist
 }
 
 // AddWheel creates and registers a wheel at the configured front or rear and left or right chassis offset.
@@ -302,7 +304,6 @@ func (v *Vehicle) Update(dt float64) {
 
 	// Smooth drive input slew when ramping throttle; immediately zero out when releasing,
 	// braking, or reversing direction so the previous direction never stays accelerated.
-	//const driveSlewRate = 5.0
 	if driveInput == 0.0 || brakeInput > 0.0 || driveInput*v.currentDriveInput < 0.0 {
 		v.currentDriveInput = 0.0
 	}
@@ -314,56 +315,27 @@ func (v *Vehicle) Update(dt float64) {
 		driveDelta = -maxDriveStep
 	}
 	v.currentDriveInput += driveDelta
-	effectiveDriveInput := v.currentDriveInput
 	if driveInput == 0.0 || brakeInput > 0.0 {
-		effectiveDriveInput = 0.0
 		v.currentDriveInput = 0.0
 	}
 
-	var avgDriveOmega float64
-	driveWheelCount := v.wheels.GetWheelsDriveLen()
-
-	if driveWheelCount > 0 {
-		for i := range driveWheelCount {
-			wheel := v.wheels.GetWheelDriveAt(i)
-			avgDriveOmega += wheel.GetAngularVelocity()
-		}
-		avgDriveOmega /= float64(driveWheelCount)
-	}
-	axleTorque := v.transmission.ComputeAxleTorque(dt, effectiveDriveInput, forwardSpeed, avgDriveOmega, v.maxSpeed)
+	avgDriveOmega, avgWheelSpeed := v.wheels.GetAverages()
+	axleTorque := v.transmission.Compute(dt, v.currentDriveInput, forwardSpeed, avgDriveOmega, avgWheelSpeed, v.maxSpeed)
 
 	steeringAngle := v.steer.Compute(dt, v.steerInput)
 
-	wheelbase := v.frontDist + v.rearDist
 	wheelsLen := v.wheels.GetWheelsLen()
-
-	for i := range wheelsLen {
-		wheel := v.wheels.GetWheelAt(i)
-		wheel.SetSteeringAngle(computeAckermannAngle(steeringAngle, wheelbase, v.halfWidth, wheel.hardpointY))
-		wheel.SetBrake(brakeInput, v.handbrakeInput)
-	}
-
 	// Perform suspension raycasts and compute spring compression
 	for i := range wheelsLen {
 		wheel := v.wheels.GetWheelAt(i)
+		wheel.SetSteeringAngle(steeringAngle, v.wheelbase, v.halfWidth)
+		wheel.SetBrake(brakeInput, v.handbrakeInput)
 		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 
 	// Apply Anti-Roll Bar coupling directly at chassis hardpoints
 	v.antiRollBar.Compute(v.entity, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
-
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
-	if v.maxSpeed > 0.0 && driveWheelCount > 0 && axleTorque > 0.0 {
-		var avgWheelSpeed float64
-		for i := range driveWheelCount {
-			wheel := v.wheels.GetWheelDriveAt(i)
-			avgWheelSpeed += wheel.GetAngularVelocity() * wheel.GetRadius()
-		}
-		avgWheelSpeed /= float64(driveWheelCount)
-		if avgWheelSpeed >= v.maxSpeed*0.95 {
-			axleTorque = 0.0
-		}
-	}
 	v.differential.Distribute(axleTorque)
 
 	// Apply suspension normal forces to chassis
@@ -405,22 +377,4 @@ func (v *Vehicle) Update(dt float64) {
 		downforce := v.downforceCoeff * speedSq
 		v.entity.AddForce(-a2x*downforce, -a2y*downforce, -a2z*downforce)
 	}
-}
-
-// computeAckermannAngle calculates inner/outer wheel steering angles from wheelbase and half-track width.
-func computeAckermannAngle(baseAngle, wheelbase, halfWidth, hardpointY float64) float64 {
-	absAngle := math.Abs(baseAngle)
-	if absAngle <= 1e-5 || wheelbase <= 1e-4 || halfWidth <= 1e-4 {
-		return baseAngle
-	}
-	turnRadius := wheelbase / math.Tan(absAngle)
-	isInner := (baseAngle > 0.0 && hardpointY > 0.0) || (baseAngle < 0.0 && hardpointY < 0.0)
-	var wheelAngle float64
-	if isInner {
-		denom := math.Max(turnRadius-halfWidth, 0.25)
-		wheelAngle = math.Atan2(wheelbase, denom)
-	} else {
-		wheelAngle = math.Atan2(wheelbase, turnRadius+halfWidth)
-	}
-	return math.Copysign(wheelAngle, baseAngle)
 }

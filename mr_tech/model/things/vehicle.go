@@ -17,6 +17,8 @@ type Vehicle struct {
 	driver      ithing.IThing
 	things      IThingHandler
 	vehicleSpec *config.VehicleSpec
+	absEnabled  bool
+	ebdEnabled  bool
 }
 
 // NewVehicle creates and initializes a vehicle thing from configuration.
@@ -26,6 +28,8 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 		things:      things,
 		driver:      nil,
 		vehicleSpec: cfg.Vehicle,
+		absEnabled:  true,
+		ebdEnabled:  true,
 	}
 
 	if err := veh.Prepare(veh, volume); err != nil {
@@ -55,7 +59,11 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 func (v *Vehicle) Ready() {
 	v.physics.Setup(v.vehicleSpec.WheelHalfWidthScale, v.vehicleSpec.WheelFrontDistScale, v.vehicleSpec.WheelRearDistScale, v.vehicleSpec.WheelDownDist)
 	for _, ws := range v.vehicleSpec.Wheels {
-		v.physics.AddWheel(ws.Radius, ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb, ws.Grip, ws.CornerStiff, ws.BrakeBias, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
+		suspension := vehicle.NewSuspension(ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb)
+		brake := vehicle.NewBrake(ws.HasHandbrake, ws.BrakeBias)
+		brake.SetABSEnabled(v.absEnabled)
+		brake.SetEBDEnabled(v.ebdEnabled)
+		v.physics.AddWheel(suspension, brake, ws.Radius, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsLeft, ws.IsSteerable, ws.IsDrive)
 	}
 	v.physics.Finalize()
 	v.Compile(0)
@@ -69,8 +77,8 @@ func (v *Vehicle) IsEqual(other ithing.IThing) bool {
 	return false
 }
 
-// GetRaycastVehicle returns the underlying RaycastVehicle.
-func (v *Vehicle) GetRaycastVehicle() *vehicle.Vehicle {
+// GetVehicle returns the underlying physics vehicle model.
+func (v *Vehicle) GetVehicle() *vehicle.Vehicle {
 	return v.physics
 }
 

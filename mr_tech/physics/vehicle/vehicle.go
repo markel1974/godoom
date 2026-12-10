@@ -54,9 +54,6 @@ type Vehicle struct {
 	differential *Differential
 	antiRollBar  *AntiRollBar
 
-	absEnabled bool
-	ebdEnabled bool
-
 	// Scratch structures to guarantee zero heap allocations in Update
 	qChassisScratch *aabb.Quaternion
 }
@@ -92,8 +89,6 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, maxEngineTorque,
 		engine:          engine,
 		differential:    differential,
 		antiRollBar:     antiRollBar,
-		absEnabled:      true,
-		ebdEnabled:      true,
 	}
 	return rv
 }
@@ -110,7 +105,7 @@ func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistS
 
 // AddWheel creates and registers a wheel at the configured front or rear and left or right chassis offset.
 // It updates the wheel count, recalculates drive wheel count, and returns the new wheel.
-func (v *Vehicle) AddWheel(radius, restLength, maxTravel, stiffness, dampingComp, dampingReb, frictionSlip, corneringStiffness, brakeBias float64, isFront, isLeft, isSteerable, isDrive bool) *Wheel {
+func (v *Vehicle) AddWheel(sus *Suspension, brake *Brake, radius, frictionSlip, corneringStiffness float64, isFront, isLeft, isSteerable, isDrive bool) *Wheel {
 	longX := v.frontDist
 	latY := v.halfWidth
 	if !isFront {
@@ -119,11 +114,8 @@ func (v *Vehicle) AddWheel(radius, restLength, maxTravel, stiffness, dampingComp
 	if !isLeft {
 		latY = -v.halfWidth
 	}
-	suspension := NewSuspension(restLength, maxTravel, stiffness, dampingComp, dampingReb)
-	brake := NewBrake(isFront, brakeBias)
-	brake.SetABSEnabled(v.absEnabled)
-	brake.SetEBDEnabled(v.ebdEnabled)
-	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, suspension, brake, radius, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
+
+	wheel := NewWheel(v.raycastFn, longX, latY, v.downDist, sus, brake, radius, frictionSlip, corneringStiffness, isFront, isSteerable, isDrive)
 	v.wheels.AddWheel(wheel)
 	return wheel
 }
@@ -179,30 +171,19 @@ func (v *Vehicle) GetWheels() *WheelsStore {
 	return v.wheels
 }
 
+// GetDifferential returns the drivetrain differential used to distribute torque between axles.
 func (v *Vehicle) GetDifferential() *Differential {
 	return v.differential
 }
 
-// IsABSEnabled reports whether ABS is enabled on the vehicle.
-func (v *Vehicle) IsABSEnabled() bool {
-	return v.absEnabled
-}
-
-// SetABSEnabled enables or disables ABS slip modulation across all wheels.
+// SetABSEnabled enables or disables anti-lock braking across all wheels.
 func (v *Vehicle) SetABSEnabled(enabled bool) {
-	v.absEnabled = enabled
-	v.wheels.SetABSEnabled(v.absEnabled)
+	v.wheels.SetABSEnabled(enabled)
 }
 
 // SetEBDEnabled enables or disables EBD load-proportional brake distribution across all wheels.
 func (v *Vehicle) SetEBDEnabled(enabled bool) {
-	v.ebdEnabled = enabled
-	v.wheels.SetEBDEnabled(v.ebdEnabled)
-}
-
-// IsEBDEnabled reports whether EBD is enabled on the vehicle.
-func (v *Vehicle) IsEBDEnabled() bool {
-	return v.ebdEnabled
+	v.wheels.SetEBDEnabled(enabled)
 }
 
 // SetDifferential configures AWD front torque bias and front/rear axle lock ratios [0..1].

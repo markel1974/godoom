@@ -5,7 +5,7 @@ import "math"
 // Brake models axle-specific braking behavior, including torque distribution,
 // rear-only handbrake locking, and toggleable ABS/EBD modulation.
 type Brake struct {
-	isFront         bool
+	hasHandbrake    bool
 	brakeTorque     float64 // Requested braking torque in N*m
 	effectiveTorque float64 // Modulated braking torque after ABS/EBD in N*m
 	handbrake       bool    // handbrake lock
@@ -17,17 +17,13 @@ type Brake struct {
 }
 
 // NewBrake creates a brake configured for a front or rear wheel with ABS/EBD enabled by default.
-func NewBrake(isFront bool, brakeBias float64) *Brake {
-	//brakeBias := 0.60
-	//if !isFront {
-	//	brakeBias = 0.40
-	//}
+func NewBrake(hasHandbrake bool, brakeBias float64) *Brake {
 	return &Brake{
-		isFront:    isFront,
-		absEnabled: true,
-		ebdEnabled: true,
-		targetSlip: 0.15,
-		brakeBias:  brakeBias,
+		hasHandbrake: hasHandbrake,
+		absEnabled:   true,
+		ebdEnabled:   true,
+		targetSlip:   0.15,
+		brakeBias:    brakeBias,
 	}
 }
 
@@ -79,7 +75,7 @@ func (w *Brake) HasHandbrake() bool {
 func (w *Brake) Compute(brakeInput, maxBrakeTorque float64, handbrakeInput bool) {
 	brakeBias := w.GetBrakeBias()
 	w.brakeTorque = brakeInput * maxBrakeTorque * brakeBias
-	w.handbrake = handbrakeInput && !w.isFront
+	w.handbrake = handbrakeInput && !w.hasHandbrake
 	if w.brakeTorque <= 0.0 || w.handbrake {
 		w.effectiveTorque = w.brakeTorque
 		w.absActive = false

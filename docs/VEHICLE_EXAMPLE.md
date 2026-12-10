@@ -28,10 +28,17 @@ vehCfg := config.NewConfigVehicle("my_vehicle", pos, 0.0, 1500.0)
 
 ```go
 // Override defaults if needed
-vehCfg.Vehicle.WheelRadius = 0.4        // Larger wheels
-vehCfg.Vehicle.MaxEngineForce = 5000.0  // More power
-vehCfg.Vehicle.MaxSteerAngle = 0.8      // Sharper steering
-vehCfg.Vehicle.FrictionSlip = 3.0       // Better grip
+vehCfg.Vehicle.MaxEngineTorque = 5000.0  // More power
+vehCfg.Vehicle.MaxBrakeTorque = 8000.0   // Stronger brakes
+vehCfg.Vehicle.MaxSteerAngle = 0.8       // Sharper steering
+vehCfg.Vehicle.FrictionSlip = 3.0        // Better grip
+
+// Per-wheel settings (index order: FL, FR, RL, RR)
+for _, w := range vehCfg.Vehicle.Wheels {
+    w.Radius = 0.4    // Larger wheels
+    w.Grip = 120.0    // More tire friction
+    w.Stiffness = 400 // Firmer suspension
+}
 ```
 
 ### 3. Create the Vehicle Thing
@@ -99,17 +106,35 @@ func setupLevel() {
 
 ## Vehicle Specifications
 
-The `VehicleSpec` struct contains:
+The `VehicleSpec` struct (see `mr_tech/config/config_vehichle.go`) contains the
+chassis-level handling parameters:
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `WheelRadius` | 0.35 | Radius of each wheel |
-| `WheelWidth` | 0.2 | Width of each wheel |
-| `SuspensionRest` | 0.3 | Rest length of suspension |
-| `SuspensionStiff` | 15000.0 | Suspension spring stiffness |
-| `MaxEngineForce` | 3000.0 | Maximum engine force |
-| `MaxSteerAngle` | 0.6 | Maximum steering angle (radians) |
+| `MaxEngineTorque` | 120000.0 | Peak engine torque (N·m) |
+| `MaxBrakeTorque` | 350000.0 | Peak braking torque (N·m) |
+| `MaxSpeed` | 5000.0 | Speed cap |
+| `MaxSteerAngle` | ~0.57 | Maximum steering angle (radians) |
 | `FrictionSlip` | 2.0 | Tire friction coefficient |
+| `AntiRollBarStiffness` | 8000.0 | Anti-roll bar stiffness |
+| `DownforceCoeff` | 0.25 | Aerodynamic downforce coefficient |
+
+Each wheel is configured through a `WheelSpec` in `VehicleSpec.Wheels`
+(index order: front-left, front-right, rear-left, rear-right):
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `Radius` | 2.5 | Wheel radius |
+| `RestLen` | 4.5 | Suspension rest length |
+| `MaxTravel` | 5.0 | Suspension travel |
+| `Stiffness` | 32000 | Suspension spring stiffness |
+| `DampComp` | 2800 | Compression damping |
+| `DampReb` | 4200 | Rebound damping |
+| `Grip` | 100.0 | Tire friction |
+| `CornerStiff` | 500.0 | Cornering stiffness |
+| `BrakeBias` | 0.5 | Front/rear brake distribution |
+| `IsSteerable` | varies | Whether the wheel steers |
+| `IsDrive` | varies | Whether the wheel is driven |
 
 ## Driving Controls
 

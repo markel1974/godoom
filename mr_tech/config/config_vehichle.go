@@ -225,11 +225,11 @@ func NewVehicleDefault() *VehicleSpec {
 		v.Wheels[i] = NewWheelSpec()
 	}
 	//FRONT
-	v.Wheels[0].Setup(false, true, true, true, true, 0.6, 0)
-	v.Wheels[1].Setup(false, true, true, false, true, 0.6, 0)
+	v.Wheels[0].Setup(false, true, true, true, false, 0.6, 0)
+	v.Wheels[1].Setup(false, true, true, false, false, 0.6, 0)
 	//REAR
-	v.Wheels[2].Setup(true, false, false, true, false, 0.4, 1)
-	v.Wheels[3].Setup(true, false, false, false, false, 0.4, 1)
+	v.Wheels[2].Setup(true, false, false, true, true, 0.4, 1)
+	v.Wheels[3].Setup(true, false, false, false, true, 0.4, 1)
 	return v
 }
 

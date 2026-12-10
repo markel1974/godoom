@@ -5,16 +5,16 @@ import "math"
 // Brake models axle-specific braking behavior, including torque distribution,
 // rear-only handbrake locking, and toggleable ABS/EBD modulation.
 type Brake struct {
-	hasHandbrake    bool
-	brakeTorque     float64 // Requested braking torque in N*m
-	effectiveTorque float64 // Modulated braking torque after ABS/EBD in N*m
-	handbrake       bool    // handbrake lock
-	absEnabled      bool    // Anti-lock Braking System switch
-	ebdEnabled      bool    // Electronic Brakeforce Distribution switch
-	absActive       bool    // True when ABS is actively reducing brake pressure
-	targetSlip      float64 // Peak longitudinal braking slip threshold
-	brakeBias       float64
-	maxBrakeTorque  float64
+	hasHandbrake     bool
+	brakeTorque      float64 // Requested braking torque in N*m
+	effectiveTorque  float64 // Modulated braking torque after ABS/EBD in N*m
+	handbrakeEngaged bool    // handbrakeEngaged lock
+	absEnabled       bool    // Anti-lock Braking System switch
+	ebdEnabled       bool    // Electronic Brakeforce Distribution switch
+	absActive        bool    // True when ABS is actively reducing brake pressure
+	targetSlip       float64 // Peak longitudinal braking slip threshold
+	brakeBias        float64
+	maxBrakeTorque   float64
 }
 
 // NewBrake creates a brake configured for a front or rear wheel with ABS/EBD enabled by default.
@@ -67,9 +67,9 @@ func (w *Brake) GetEffectiveBrakeTorque() float64 {
 	return w.effectiveTorque
 }
 
-// HasHandbrake reports whether the handbrake is engaged for this brake.
-func (w *Brake) HasHandbrake() bool {
-	return w.handbrake
+// IsHandbrakeEngaged reports whether the handbrake is engaged for this brake.
+func (w *Brake) IsHandbrakeEngaged() bool {
+	return w.handbrakeEngaged
 }
 
 // Compute applies brake input scaled by maximum torque and brake bias.
@@ -77,8 +77,8 @@ func (w *Brake) HasHandbrake() bool {
 func (w *Brake) Compute(brakeInput float64, handbrakeInput bool) {
 	brakeBias := w.GetBrakeBias()
 	w.brakeTorque = brakeInput * w.maxBrakeTorque * brakeBias
-	w.handbrake = handbrakeInput && !w.hasHandbrake
-	if w.brakeTorque <= 0.0 || w.handbrake {
+	w.handbrakeEngaged = handbrakeInput && w.hasHandbrake
+	if w.brakeTorque <= 0.0 || w.handbrakeEngaged {
 		w.effectiveTorque = w.brakeTorque
 		w.absActive = false
 	}
@@ -87,7 +87,7 @@ func (w *Brake) Compute(brakeInput float64, handbrakeInput bool) {
 // Modulate computes the effective wheel brake torque based on longitudinal slip and normal load.
 // Handbrake bypasses ABS/EBD so intentional rear lockups remain possible.
 func (w *Brake) Modulate(longSlip, vLong, normalLoad, referenceLoad float64) float64 {
-	if w.brakeTorque <= 0.0 || w.handbrake {
+	if w.brakeTorque <= 0.0 || w.handbrakeEngaged {
 		w.absActive = false
 		w.effectiveTorque = w.brakeTorque
 		return w.effectiveTorque

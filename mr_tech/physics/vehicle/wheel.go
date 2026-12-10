@@ -330,7 +330,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	suspensionForce := w.suspension.GetForce()
 	if !w.inContact || suspensionForce <= 0.0 {
 		// Airborne wheel spin integration under engine/brake torque
-		if w.brake.HasHandbrake() {
+		if w.brake.IsHandbrakeEngaged() {
 			w.angularVelocity = 0.0
 		} else if dt > 0.0 && w.inertia > 0.0 {
 			netT := w.driveTorque
@@ -407,7 +407,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	// Rotational wheel inertia sub-stepping + longitudinal slip ratio kappa
 	w.longForce = 0.0
 	w.longSlip = 0.0
-	if w.brake.HasHandbrake() {
+	if w.brake.IsHandbrakeEngaged() {
 		w.angularVelocity = 0.0
 		w.longForce = -math.Copysign(math.Min(maxFrictionForce, math.Abs(w.vLong)*1200.0), w.vLong)
 		w.longSlip = -math.Copysign(1.0, w.vLong)
@@ -527,7 +527,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	cAlpha := w.corneringStiffness * 450.0 * math.Max(loadNorm, 0.25) * math.Sqrt(math.Max(w.frictionSlip, 1.0))
 	longUsage := math.Min(0.65, math.Abs(w.longSlip)*0.45)
 	latCapacity := maxFrictionForce * camberGrip * math.Sqrt(math.Max(0.25, 1.0-longUsage*longUsage))
-	if w.brake.HasHandbrake() {
+	if w.brake.IsHandbrakeEngaged() {
 		latCapacity *= 0.25 // Locked wheel loses lateral cornering grip
 	}
 	bLat := w.bLat
@@ -544,7 +544,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	w.latForceState += relaxAlpha * (targetLatForce - w.latForceState)
 	w.latForce = w.latForceState
 
-	if !w.brake.HasHandbrake() {
+	if !w.brake.IsHandbrakeEngaged() {
 		latSkid := math.Min(1.0, math.Abs(w.vLat)/(math.Abs(w.vLong)+2.0))
 		longSkid := math.Min(1.0, math.Abs(w.longSlip)/0.35)
 		w.skidFactor = math.Max(latSkid, longSkid)
@@ -570,7 +570,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 // ComputeRollingVisualRotationAngle updates the wheel's visual rotation angle over dt.
 // It stops angular velocity first when the handbrake is engaged.
 func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
-	if w.brake.HasHandbrake() {
+	if w.brake.IsHandbrakeEngaged() {
 		w.angularVelocity = 0.0
 	}
 	w.rotationAngle += w.angularVelocity * dt

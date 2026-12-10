@@ -62,17 +62,18 @@ func (e *Engine) GetLights() *model.Lights {
 // Setup initializes the Engine using the provided configuration, creating volumes, player, things, things, and the portal.
 func (e *Engine) Setup(cfg *config.Root) error {
 	compiler := model.NewCompiler()
-	if err := compiler.Compile(cfg); err != nil {
+	world, err := compiler.Compile(cfg)
+	if err != nil {
 		return err
 	}
-	e.player = compiler.GetPlayer()
-	e.things = compiler.GetThings()
+	e.player = world.GetPlayer()
+	e.things = world.GetThings()
 	e.things.ClearConfig()
-	e.lights = compiler.GetLights()
-	e.calibration = compiler.GetCalibration()
-	e.volumes = compiler.GetVolumes()
-	e.lightmaps = compiler.GetLightmaps()
-	e.envMaps = compiler.GetEnvMaps()
+	e.lights = world.GetLights()
+	e.calibration = world.GetCalibration()
+	e.volumes = world.GetVolumes()
+	e.lightmaps = world.GetLightmaps()
+	e.envMaps = world.GetEnvMaps()
 	e.vi = NewViewMatrix()
 	if err := e.vi.Setup(e.volumes); err != nil {
 		return err

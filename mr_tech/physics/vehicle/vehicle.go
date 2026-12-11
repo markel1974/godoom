@@ -188,6 +188,11 @@ func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
 	v.differentials.SetDifferential(frontBias, frontLock, rearLock)
 }
 
+// SetAxleDifferential configures the torque bias weight and lock ratio [0..1] for a specific axle index.
+func (v *Vehicle) SetAxleDifferential(axle int, bias, lock float64) {
+	v.differentials.SetAxle(axle, bias, lock)
+}
+
 // SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
 func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
 	v.wheels.SetSuspensionGeometry(isFront, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)

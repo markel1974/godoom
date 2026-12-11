@@ -36,12 +36,14 @@ func newTestVehicleFromSpec(chassis *rigid_body.Entity, raycastFn RaycastFn, sc 
 	wheels := NewWheelsStore()
 	engine := NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia, eSpec.MaxTorque)
 	transmission := NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive, sc.ReverseEngageSpeed, sc.ReverseTorqueRatio, sc.MaxSpeed)
-	differential := NewDifferential(wheels, dSpec.FrontBias, dSpec.FrontLock, dSpec.RearLock)
+	frontDiff := NewDifferential(dSpec.FrontBias, dSpec.FrontLock)
+	rearDiff := NewDifferential(1.0-dSpec.FrontBias, dSpec.RearLock)
+	differentials := []*Differential{frontDiff, rearDiff}
 	frontAntiRollBar := NewAntiRollBar(sc.AntiRollBarStiffness)
 	rearAntiRollBar := NewAntiRollBar(sc.AntiRollBarStiffness)
 	axles := []*AntiRollBar{frontAntiRollBar, rearAntiRollBar}
 	steer := NewSteer(sc.MaxSteerAngle, sc.SteerSlewRate)
-	veh := NewVehicle(chassis, raycastFn, wheels, engine, transmission, differential, axles, steer, sc.DownforceCoeff, sc.DriveSlewRate)
+	veh := NewVehicle(chassis, raycastFn, wheels, engine, transmission, differentials, axles, steer, sc.DownforceCoeff, sc.DriveSlewRate)
 	veh.Setup(sc.WheelHalfWidthScale, sc.WheelFrontDistScale, sc.WheelRearDistScale, sc.WheelDownDist)
 	for _, ws := range sc.Wheels {
 		suspension := NewSuspension(ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb)
@@ -325,11 +327,9 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 
 	wheels := veh.GetWheels()
 	wheels.Finalize()
-	diff := veh.GetDifferential()
-	diff.SetFrontBias(0.30)
-	diff.SetLock(0.0, 1.0)
-	diff.SetCenterLock(0.0)
-	diff.Compute(1000.0)
+	veh.SetDifferential(0.30, 0.0, 1.0)
+	veh.SetCenterLock(0.0)
+	ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), 1000.0)
 
 	// AWD 30/70 split on level ground: front 150+150, rear 350+350
 	if math.Abs(veh.GetWheelAt(0).driveTorque-150.0) > 1e-6 || math.Abs(veh.GetWheelAt(1).driveTorque-150.0) > 1e-6 {
@@ -342,7 +342,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	// Unload left wheels (front-left & rear-left off the ground)
 	veh.GetWheelAt(0).inContact = false
 	veh.GetWheelAt(2).inContact = false
-	diff.Compute(1000.0)
+	ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), 1000.0)
 
 	// Open front diff loses torque to the grounded wheel; locked rear diff transfers 100% of rear torque to rear-right
 	if math.Abs(veh.GetWheelAt(1).driveTorque) > 1e-6 {
@@ -354,8 +354,8 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 
 	// Center diff lock shifts torque from an unloaded front axle to a loaded rear axle
 	veh.GetWheelAt(1).inContact = false
-	diff.SetCenterLock(1.0)
-	diff.Compute(1000.0)
+	veh.SetCenterLock(1.0)
+	ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), 1000.0)
 	if math.Abs(veh.GetWheelAt(3).driveTorque-1000.0) > 1e-6 {
 		t.Fatalf("expected center diff lock to transfer 1000 torque to loaded rear axle, got %.2f", veh.GetWheelAt(3).driveTorque)
 	}
@@ -366,8 +366,8 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 		w.inContact = true
 		w.suspension.suspensionForce = 4000.0
 	}
-	diff.SetFrontBias(0.35)
-	diff.SetCenterLock(0.0)
+	veh.SetDifferential(0.35, 0.0, 1.0)
+	veh.SetCenterLock(0.0)
 
 	// FWD: front wheels driven, rear wheels undriven
 	veh.GetWheelAt(0).isDrive = true
@@ -375,7 +375,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	veh.GetWheelAt(2).isDrive = false
 	veh.GetWheelAt(3).isDrive = false
 	wheels.Finalize()
-	diff.Compute(1000.0)
+	ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), 1000.0)
 	if math.Abs(veh.GetWheelAt(0).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(1).driveTorque-500.0) > 1e-6 ||
 		veh.GetWheelAt(2).driveTorque != 0.0 || veh.GetWheelAt(3).driveTorque != 0.0 {
 		t.Fatalf("expected FWD 500/500/0/0, got %.1f/%.1f/%.1f/%.1f",
@@ -388,7 +388,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	veh.GetWheelAt(2).isDrive = true
 	veh.GetWheelAt(3).isDrive = true
 	wheels.Finalize()
-	diff.Compute(1000.0)
+	ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), 1000.0)
 	if veh.GetWheelAt(0).driveTorque != 0.0 || veh.GetWheelAt(1).driveTorque != 0.0 ||
 		math.Abs(veh.GetWheelAt(2).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(3).driveTorque-500.0) > 1e-6 {
 		t.Fatalf("expected RWD 0/0/500/500, got %.1f/%.1f/%.1f/%.1f",
@@ -552,13 +552,13 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 		veh.GetWheelAt(1).inContact = false
 
 		veh.GetWheels().Finalize()
-		veh.GetDifferential().SetFrontBias(0.40)
-		veh.GetDifferential().SetCenterLock(0.0)
-		veh.GetDifferential().Compute(1000.0)
+		veh.SetDifferential(0.40, 0.0, 0.0)
+		veh.SetCenterLock(0.0)
+		ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), 1000.0)
 		rearOpen := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 
-		veh.GetDifferential().SetCenterLock(1.0)
-		veh.GetDifferential().Compute(1000.0)
+		veh.SetCenterLock(1.0)
+		ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), 1000.0)
 		rearLocked := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 
 		if rearLocked <= rearOpen || math.Abs(rearLocked-1000.0) > 1e-6 {
@@ -1112,13 +1112,13 @@ func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
 	}
 	veh.GetWheels().Finalize()
 	veh.SetDifferential(0.5, 0.0, 0.0)
-	veh.GetDifferential().SetCenterLock(1.0)
+	veh.SetCenterLock(1.0)
 	// Reversing: rear wheels spinning faster backward (-20) than front (-10)
 	veh.GetWheelAt(0).angularVelocity = -10.0
 	veh.GetWheelAt(1).angularVelocity = -10.0
 	veh.GetWheelAt(2).angularVelocity = -20.0
 	veh.GetWheelAt(3).angularVelocity = -20.0
-	veh.GetDifferential().Compute(-1000.0)
+	ComputeDifferentials(veh.GetDifferentials(), veh.GetCenterLock(), -1000.0)
 	frontT := veh.GetWheelAt(0).driveTorque + veh.GetWheelAt(1).driveTorque
 	rearT := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 	if !(frontT < rearT && frontT < -500.0) {

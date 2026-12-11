@@ -2,8 +2,6 @@ package vehicle
 
 import (
 	"math"
-
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
 // Differential models drivetrain torque distribution across driven wheels with configurable axle bias and lock ratios.
@@ -25,8 +23,8 @@ func NewDifferential(wheels *WheelsStore, frontBias, frontLock, rearLock float64
 	return d
 }
 
-// Mount associates the differential with the given rigid body entity.
-func (d *Differential) Mount(_ *rigid_body.Entity) {
+// Mount associates the differential with the given context.
+func (d *Differential) Mount(_ *Context) {
 }
 
 // SetCenterLock sets the center axle-to-axle lock ratio, clamped to the range [0, 1].

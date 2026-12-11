@@ -2,8 +2,6 @@ package vehicle
 
 import (
 	"math"
-
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
 // reverseEngageSpeed is the backward speed threshold that keeps automatic shifting in reverse.
@@ -64,8 +62,8 @@ func (t *Transmission) GetTotalGearRatio() float64 {
 	return t.gearRatios[idx] * t.finalDrive
 }
 
-// Mount associates the transmission with the given rigid body entity.
-func (t *Transmission) Mount(_ *rigid_body.Entity) {
+// Mount associates the transmission with the given context.
+func (t *Transmission) Mount(_ *Context) {
 }
 
 // SetAuto enables or disables automatic gear selection.

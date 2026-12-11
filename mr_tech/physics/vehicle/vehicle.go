@@ -3,8 +3,14 @@ package vehicle
 import (
 	"math"
 
-	"github.com/markel1974/godoom/mr_tech/physics/aabb"
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
+)
+
+// vehicleMaxTiltVel and vehicleMaxYawVel cap vehicle angular velocity during extreme maneuvers.
+const (
+	// High-speed maneuvers, ramp launches, and rollovers need higher angular caps than props/ragdolls.
+	vehicleMaxTiltVel = 8.0
+	vehicleMaxYawVel  = 10.0
 )
 
 // RaycastFn casts a ray from a world point along a direction up to a maximum distance.
@@ -13,7 +19,6 @@ type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dis
 
 // Vehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
 type Vehicle struct {
-	entity         *rigid_body.Entity
 	raycastFn      RaycastFn
 	maxSpeed       float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
 	downforceCoeff float64 // Aerodynamic downforce coefficient
@@ -29,55 +34,46 @@ type Vehicle struct {
 	downDist          float64
 	driveSlewRate     float64
 	wheelbase         float64
+	ctx               *Context
 	wheels            *WheelsStore
 	transmission      *Transmission
 	engine            *Engine
 	differential      *Differential
 	antiRollBar       *AntiRollBar
 	steer             *Steer
-
-	// Scratch structures to guarantee zero heap allocations in Update
-	qChassisScratch *aabb.Quaternion
 }
-
-// vehicleMaxTiltVel and vehicleMaxYawVel cap vehicle angular velocity during extreme maneuvers.
-const (
-	// High-speed maneuvers, ramp launches, and rollovers need higher angular caps than props/ragdolls.
-	vehicleMaxTiltVel = 8.0
-	vehicleMaxYawVel  = 10.0
-)
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
 // It applies vehicle angular limits and initializes raycasting, wheel storage, and drivetrain settings.
 func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsStore, engine *Engine, transmission *Transmission, differential *Differential, antiRollBar *AntiRollBar, steer *Steer, downforceCoeff, driveSlewRate float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
-
-	wheels.Mount(entity)
-	engine.Mount(entity)
-	transmission.Mount(entity)
-	differential.Mount(entity)
-	steer.Mount(entity)
-	antiRollBar.Mount(entity)
+	ctx := NewContext(entity)
+	wheels.Mount(ctx)
+	engine.Mount(ctx)
+	transmission.Mount(ctx)
+	differential.Mount(ctx)
+	steer.Mount(ctx)
+	antiRollBar.Mount(ctx)
 
 	rv := &Vehicle{
-		entity:          entity,
-		raycastFn:       raycastFn,
-		downforceCoeff:  downforceCoeff,
-		driveSlewRate:   driveSlewRate,
-		qChassisScratch: aabb.NewQuaternionIdentity(),
-		wheels:          wheels,
-		transmission:    transmission,
-		engine:          engine,
-		differential:    differential,
-		antiRollBar:     antiRollBar,
-		steer:           steer,
+		ctx:            ctx,
+		raycastFn:      raycastFn,
+		downforceCoeff: downforceCoeff,
+		driveSlewRate:  driveSlewRate,
+		wheels:         wheels,
+		transmission:   transmission,
+		engine:         engine,
+		differential:   differential,
+		antiRollBar:    antiRollBar,
+		steer:          steer,
 	}
 	return rv
 }
 
 // Setup derives wheel placement offsets from the chassis size and configured distance scales.
 func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistScale, wheelDownDist float64) {
-	width, height, _ := v.entity.GetSize()
+	ent := v.ctx.GetEntity()
+	width, height, _ := ent.GetSize()
 	// Vehicle placement derived from chassis size and config (X = forward length, Y = lateral width).
 	v.halfWidth = height * wheelHalfWidthScale
 	v.frontDist = width * wheelFrontDistScale
@@ -97,7 +93,7 @@ func (v *Vehicle) AddWheel(wheel *Wheel, isFront, isLeft bool) *Wheel {
 	if !isLeft {
 		latY = -v.halfWidth
 	}
-	wheel.SetHardPoint(longX, latY, v.downDist)
+	wheel.Mount(v.ctx, longX, latY, v.downDist)
 	v.wheels.AddWheel(wheel)
 	return wheel
 }
@@ -106,12 +102,12 @@ func (v *Vehicle) AddWheel(wheel *Wheel, isFront, isLeft bool) *Wheel {
 // Finalize also resets chassis rotation to keep the vehicle level for stable suspension.
 func (v *Vehicle) Finalize() {
 	v.wheels.Finalize()
-
-	cx, cy, cz := v.entity.GetCenter()
+	ent := v.ctx.GetEntity()
+	cx, cy, cz := ent.GetCenter()
 	maxRequiredDrop := 0.0
 	wheelsLen := v.wheels.GetWheelsLen()
 
-	staticWheelLoad := (v.entity.GetMass() * v.entity.GetGForce()) / float64(wheelsLen)
+	staticWheelLoad := (ent.GetMass() * ent.GetGForce()) / float64(wheelsLen)
 	for id := range wheelsLen {
 		wheel := v.wheels.GetWheelAt(id)
 		wheel.suspension.EnsureSupportForWeight(staticWheelLoad)
@@ -140,12 +136,12 @@ func (v *Vehicle) Finalize() {
 	// Drop chassis by the maximum required amount so all wheels are on the ground.
 	if maxRequiredDrop > 0 {
 		targetZ := cz - maxRequiredDrop
-		v.entity.BoundingBox.MoveCenterTo(cx, cy, targetZ)
+		ent.BoundingBox.MoveCenterTo(cx, cy, targetZ)
 	}
 
 	// Force chassis to be horizontal (no pitch/roll) to ensure stable suspension.
 	// This prevents the vehicle from being tilted due model misalignment.
-	v.entity.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
+	ent.SetRotationQuaternion(0, 0, 0, 1) // Identity quaternion: no rotation
 }
 
 // GetWheels returns the wheel collection attached to the vehicle.
@@ -176,29 +172,17 @@ func (v *Vehicle) SetDifferential(frontBias, frontLock, rearLock float64) {
 
 // SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
 func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
-	n := v.wheels.GetWheelsLen()
-	for i := range n {
-		w := v.wheels.GetWheelAt(i)
-		if w.isFront == isFront {
-			w.suspension.SetGeometry(motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
-		}
-	}
+	v.wheels.SetSuspensionGeometry(isFront, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
 }
 
 // SetSuspensionKinematics configures travel-dependent camber, motion ratio, and instant-center curves per axle.
 func (v *Vehicle) SetSuspensionKinematics(isFront bool, staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope float64) {
-	n := v.wheels.GetWheelsLen()
-	for i := range n {
-		w := v.wheels.GetWheelAt(i)
-		if w.isFront == isFront {
-			w.suspension.SetKinematics(staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope)
-		}
-	}
+	v.wheels.SetSuspensionKinematics(isFront, staticCamber, camberGain, motionRatioSlope, antiSquatSlope, rollCenterSlope)
 }
 
 // GetChassis returns the rigid body entity used as the vehicle chassis.
 func (v *Vehicle) GetChassis() *rigid_body.Entity {
-	return v.entity
+	return v.ctx.GetEntity()
 }
 
 // GetWheelAt returns the wheel at index i, or nil if i is out of range.
@@ -213,7 +197,7 @@ func (v *Vehicle) WheelsLen() int {
 
 // GetEntity returns the rigid body entity associated with the vehicle.
 func (v *Vehicle) GetEntity() *rigid_body.Entity {
-	return v.entity
+	return v.ctx.GetEntity()
 }
 
 // SetBrake sets the service brake input, clamping brake to the range [0, 1].
@@ -263,10 +247,7 @@ func (v *Vehicle) SetAntiRollBarStiffness(stiffness float64) {
 
 // SetOrientation sets the vehicle chassis rotation from yaw, pitch, and roll Euler angles in radians.
 func (v *Vehicle) SetOrientation(yaw, pitch, roll float64) {
-	// Convert Euler angles to quaternion and apply to the entity.
-	q := aabb.QuaternionFromEuler(yaw, pitch, roll)
-	qx, qy, qz, qw := q.Get()
-	v.entity.SetRotationQuaternion(qx, qy, qz, qw)
+	v.ctx.SetOrientation(yaw, pitch, roll)
 }
 
 // SetThrottle sets the vehicle throttle input, clamped to the range [-1, 1] (negative = reverse).
@@ -279,26 +260,17 @@ func (v *Vehicle) Update(dt float64) {
 	if dt <= 0.0 {
 		return
 	}
-	wheelsLen := v.wheels.GetWheelsLen()
-	if wheelsLen == 0 {
+	if v.wheels.GetWheelsLen() == 0 {
 		return
 	}
 
-	ent := v.entity
-	qChassis := ent.GetQRotation()
-	v.qChassisScratch.CopyFrom(qChassis)
+	v.ctx.Compute(dt)
 
-	// Chassis local axes transformed to world space:
-	// a0: forward longitudinal (+X)
-	// a1: lateral left (+Y)
-	// a2: vertical upward (+Z)
-	a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z := qChassis.ToAxes()
-	cx, cy, cz := ent.GetCenter()
-	vx, vy, vz := ent.GetVelocity()
-	wx, wy, wz := ent.GetAngularVelocity()
+	ent := v.ctx.GetEntity()
+	a0x, a0y, a0z := v.ctx.GetAxes0()
+	vx, vy, vz := v.ctx.GetVelocity()
 
 	// Distribute driver inputs across wheels (service brake transitions to reverse near zero forward speed).
-
 	forwardSpeed := vx*a0x + vy*a0y + vz*a0z
 	driveInput := v.throttleInput
 	brakeInput := v.brakeInput
@@ -314,12 +286,12 @@ func (v *Vehicle) Update(dt float64) {
 		brakeInput = math.Max(brakeInput, driveInput)
 		driveInput = 0.0
 	}
-
 	// Smooth drive input slew when ramping throttle; immediately zero out when releasing,
 	// braking, or reversing direction so the previous direction never stays accelerated.
 	if driveInput == 0.0 || brakeInput > 0.0 || driveInput*v.currentDriveInput < 0.0 {
 		v.currentDriveInput = 0.0
 	}
+
 	maxDriveStep := v.driveSlewRate * dt
 	driveDelta := driveInput - v.currentDriveInput
 	if driveDelta > maxDriveStep {
@@ -334,58 +306,22 @@ func (v *Vehicle) Update(dt float64) {
 
 	avgDriveOmega, avgWheelSpeed := v.wheels.GetAverages()
 	axleTorque := v.transmission.Compute(dt, v.currentDriveInput, forwardSpeed, avgDriveOmega, avgWheelSpeed, v.maxSpeed)
-
 	steeringAngle := v.steer.Compute(dt, v.steerInput)
 
 	// Perform suspension raycasts and compute spring compression
-	for i := range wheelsLen {
-		wheel := v.wheels.GetWheelAt(i)
-		wheel.SetSteeringAngle(steeringAngle, v.wheelbase, v.halfWidth)
-		wheel.SetBrake(brakeInput, v.handbrakeInput)
-		wheel.ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
-	}
-
+	v.wheels.Prepare(steeringAngle, v.wheelbase, v.halfWidth, brakeInput, v.handbrakeInput)
 	// Apply Anti-Roll Bar coupling directly at chassis hardpoints
-	v.antiRollBar.Compute(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+	v.antiRollBar.Compute()
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
 	v.differential.Compute(axleTorque)
-
-	// Apply suspension normal forces to chassis
-	for i := range wheelsLen {
-		wheel := v.wheels.GetWheelAt(i)
-		fx, fy, fz, mx, my, mz, ok := wheel.ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
-		if !ok {
-			continue
-		}
-		ent.AddForceAtPoint(fx, fy, fz, mx, my, mz)
-	}
-
-	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
-	for i := range wheelsLen {
-		wheel := v.wheels.GetWheelAt(i)
-		totalFx, totalFy, totalFz, hitPoint0, hitPoint1, ok := wheel.ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z)
-		if !ok {
-			continue
-		}
-		// Apply tire forces at the physical ground contact point
-		ent.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, wheel.GetHitPoint2())
-		// Apply geometric suspension-link anti-squat / anti-dive & roll-center reaction couples along +a2
-		hpX, hpY, _ := wheel.GetHardpoint()
-		if antiF := wheel.GetAntiPitchForce(cz); antiF != 0.0 {
-			ent.AddForceAtPoint(a2x*antiF, a2y*antiF, a2z*antiF, cx+hpX*a0x, cy+hpX*a0y, cz+hpX*a0z)
-			ent.AddForce(-a2x*antiF, -a2y*antiF, -a2z*antiF)
-		}
-		if rcF := wheel.GetRollCenterForce(cz); rcF != 0.0 {
-			ent.AddForceAtPoint(a2x*rcF, a2y*rcF, a2z*rcF, cx+hpY*a1x, cy+hpY*a1y, cz+hpY*a1z)
-			ent.AddForce(-a2x*rcF, -a2y*rcF, -a2z*rcF)
-		}
-		wheel.ComputeRollingVisualRotationAngle(dt)
-	}
+	// Applies suspension, tire, anti-pitch, and roll-center forces for all wheels
+	v.wheels.Compute()
 
 	// Aerodynamic Downforce applied as a chassis force along -a2 so it loads suspensions at speed.
 	curVx, curVy, curVz := ent.GetVelocity()
 	speedSq := curVx*curVx + curVy*curVy + curVz*curVz
 	if speedSq > 25.0 && v.downforceCoeff > 0.0 {
+		a2x, a2y, a2z := v.ctx.GetAxes2()
 		downforce := v.downforceCoeff * speedSq
 		ent.AddForce(-a2x*downforce, -a2y*downforce, -a2z*downforce)
 	}

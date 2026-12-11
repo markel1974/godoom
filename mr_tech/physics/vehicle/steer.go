@@ -1,7 +1,5 @@
 package vehicle
 
-import "github.com/markel1974/godoom/mr_tech/physics/rigid_body"
-
 // Steer smooths normalized steering input and converts it to a steering angle.
 type Steer struct {
 	maxSteerAngle float64 // Maximum steering lock (radians)
@@ -17,8 +15,8 @@ func NewSteer(maxSteerAngle, steerSlewRate float64) *Steer {
 	}
 }
 
-// Mount associates the steer with the given rigid body entity.
-func (v *Steer) Mount(_ *rigid_body.Entity) {
+// Mount associates the steer with the given context.
+func (v *Steer) Mount(_ *Context) {
 }
 
 // SetMaxSteerAngle sets the maximum steering lock angle in radians.

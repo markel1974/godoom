@@ -2,8 +2,6 @@ package vehicle
 
 import (
 	"math"
-
-	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 )
 
 const rpmToRadPerSec = (2.0 * math.Pi) / 60.0
@@ -41,8 +39,8 @@ func NewEngine(idleRPM, redlineRPM, revLimitRPM, brakeCoeff, inertia, maxTorque 
 	}
 }
 
-// Mount associates the engine with the given rigid body entity.
-func (e *Engine) Mount(_ *rigid_body.Entity) {
+// Mount associates the engine with the given context.
+func (e *Engine) Mount(_ *Context) {
 }
 
 // GetRPM returns the normalized engine RPM in the range [0.2..1.0].

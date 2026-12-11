@@ -85,6 +85,7 @@ type Wheel struct {
 	longForce     float64
 	antiRollLoad  float64 // Normal-load transfer (N) from anti-roll bar coupling
 
+	ctx        *Context
 	suspension *Suspension
 	brake      *Brake
 }
@@ -117,8 +118,9 @@ func NewWheel(raycastFn RaycastFn, suspension *Suspension, brake *Brake, radius,
 	return w
 }
 
-// SetHardPoint sets the wheel hard point coordinates.
-func (w *Wheel) SetHardPoint(hx, hy, hz float64) {
+// Mount attaches the wheel to the provided context.
+func (w *Wheel) Mount(ctx *Context, hx, hy, hz float64) {
+	w.ctx = ctx
 	w.hardpointX, w.hardpointY, w.hardpointZ = hx, hy, hz
 }
 
@@ -294,9 +296,11 @@ func (w *Wheel) SetAntiRollLoad(load float64) {
 }
 
 // ComputeSpringCompression raycasts from the wheel hardpoint and updates contact, suspension compression, and camber.
-func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
+func (w *Wheel) ComputeSpringCompression() {
 	w.antiRollLoad = 0.0
 	hpx, hpy, hpz := w.GetHardpoint()
+	a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z := w.ctx.GetAxes()
+	cx, cy, cz := w.ctx.GetCenter()
 	// Mount point in world space
 	mx := cx + hpx*a0x + hpy*a1x + hpz*a2x
 	my := cy + hpx*a0y + hpy*a1y + hpz*a2y
@@ -317,6 +321,7 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 		w.hitPoint[1] = my + rayDirY*hitDist
 		w.hitPoint[2] = mz + rayDirZ*hitDist
 
+		dt := w.ctx.GetDt()
 		// Compressed suspension length
 		suspLen := hitDist - w.radius
 
@@ -339,11 +344,13 @@ func (w *Wheel) ComputeSpringCompression(dt, cx, cy, cz, a0x, a0y, a0z, a1x, a1y
 }
 
 // ComputeSuspensionForce returns the suspension force and hardpoint position when the wheel is in contact.
-func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) (float64, float64, float64, float64, float64, float64, bool) {
+func (w *Wheel) ComputeSuspensionForce() (float64, float64, float64, float64, float64, float64, bool) {
 	suspensionForce := w.suspension.GetForce()
 	if !w.inContact || suspensionForce <= 0.0 {
 		return 0, 0, 0, 0, 0, 0, false
 	}
+	a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z := w.ctx.GetAxes()
+	cx, cy, cz := w.ctx.GetCenter()
 	// Project suspension force along the terrain contact normal when valid.
 	dirX, dirY, dirZ := a2x, a2y, a2z
 	scale := 1.0
@@ -366,8 +373,9 @@ func (w *Wheel) ComputeSuspensionForce(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z,
 
 // ComputeTireFriction computes tire contact friction from chassis motion, wheel state, and suspension load.
 // It updates wheel slip, angular velocity, and force state, returning no force when the wheel lacks valid contact.
-func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x, a0y, a0z, a1x, a1y, a1z float64) (float64, float64, float64, float64, float64, bool) {
+func (w *Wheel) ComputeTireFriction() (float64, float64, float64, float64, float64, bool) {
 	suspensionForce := w.suspension.GetForce()
+	dt := w.ctx.GetDt()
 	if !w.inContact || suspensionForce <= 0.0 {
 		// Airborne wheel spin integration under engine/brake torque
 		if w.brake.IsHandbrakeEngaged() {
@@ -390,6 +398,11 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 	// Wheel orientation considering steering angle around chassis Z (a2)
 	cosS := math.Cos(w.steeringAngle)
 	sinS := math.Sin(w.steeringAngle)
+
+	a0x, a0y, a0z, a1x, a1y, a1z, _, _, _ := w.ctx.GetAxes()
+	cx, cy, cz := w.ctx.GetCenter()
+	vx, vy, vz := w.ctx.GetVelocity()
+	wx, wy, wz := w.ctx.GetVeGetAngularVelocity()
 
 	// Forward wheel direction: rotate chassis forward a0 around chassis up a2
 	wfX := a0x*cosS + a1x*sinS

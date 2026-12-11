@@ -29,7 +29,6 @@ func (v *Steer) SetMaxSteerAngle(rad float64) {
 // Compute smooths the steering input over dt and returns the resulting steering angle in radians.
 func (v *Steer) Compute(steerInput float64) float64 {
 	// Smooth steering slew toward target steerInput to avoid abrupt 1-frame snap oscillations
-	//const steerSlewRate = 10.0
 	dt := v.ctx.GetDt()
 	maxSteerStep := v.steerSlewRate * dt
 	steerDelta := steerInput - v.currentSteer
@@ -39,7 +38,6 @@ func (v *Steer) Compute(steerInput float64) float64 {
 		steerDelta = -maxSteerStep
 	}
 	v.currentSteer += steerDelta
-
 	steeringAngle := v.currentSteer * v.maxSteerAngle
 	return steeringAngle
 }

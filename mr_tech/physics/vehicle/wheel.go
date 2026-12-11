@@ -16,6 +16,26 @@ func PacejkaMagicFormula(x, b, c, e float64) float64 {
 	return math.Sin(c * math.Atan(bx-e*(bx-math.Atan(bx))))
 }
 
+// StabilizeLateralForce applies a solver-level Nyquist cap at low longitudinal speed
+// to prevent single-frame vLat sign-reversal independently of the Pacejka tire curve.
+func StabilizeLateralForce(dt, vLong, vLat, targetLatForce float64) float64 {
+	if dt <= 0.0 {
+		return targetLatForce
+	}
+	maxNyquistLat := 12000.0 * math.Abs(vLat)
+	if math.Abs(vLong) < 4.0 {
+		blend := 0.0
+		if math.Abs(vLong) > 1.5 {
+			blend = (math.Abs(vLong) - 1.5) / 2.5
+		}
+		maxNyquistLat = (4500.0 + blend*7500.0) * math.Abs(vLat)
+	}
+	if math.Abs(targetLatForce) > maxNyquistLat {
+		return math.Copysign(maxNyquistLat, targetLatForce)
+	}
+	return targetLatForce
+}
+
 // Wheel models a vehicle wheel that combines tire contact, suspension response, and drive or brake dynamics.
 type Wheel struct {
 	idx       int
@@ -97,6 +117,7 @@ func NewWheel(raycastFn RaycastFn, suspension *Suspension, brake *Brake, radius,
 	return w
 }
 
+// SetHardPoint sets the wheel hard point coordinates.
 func (w *Wheel) SetHardPoint(hx, hy, hz float64) {
 	w.hardpointX, w.hardpointY, w.hardpointZ = hx, hy, hz
 }
@@ -203,24 +224,44 @@ func (w *Wheel) GetBrake() *Brake {
 	return w.brake
 }
 
-// stabilizeLateralForce applies a solver-level Nyquist cap at low longitudinal speed
-// to prevent single-frame vLat sign-reversal independently of the Pacejka tire curve.
-func stabilizeLateralForce(dt, vLong, vLat, targetLatForce float64) float64 {
-	if dt <= 0.0 {
-		return targetLatForce
+// GetAntiPitchForce returns the vertical (+a2) geometric suspension-link reaction force
+// that counteracts longitudinal tire pitch torque according to the suspension anti-squat/anti-dive factor.
+func (w *Wheel) GetAntiPitchForce(cz float64) float64 {
+	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointX) < 1e-4 {
+		return 0.0
 	}
-	maxNyquistLat := 12000.0 * math.Abs(vLat)
-	if math.Abs(vLong) < 4.0 {
-		blend := 0.0
-		if math.Abs(vLong) > 1.5 {
-			blend = (math.Abs(vLong) - 1.5) / 2.5
-		}
-		maxNyquistLat = (4500.0 + blend*7500.0) * math.Abs(vLat)
+	antiFactor := w.suspension.GetEffectiveAntiGeometry()
+	if antiFactor <= 0.0 {
+		return 0.0
 	}
-	if math.Abs(targetLatForce) > maxNyquistLat {
-		return math.Copysign(maxNyquistLat, targetLatForce)
+	dz := cz - w.hitPoint[2]
+	return -antiFactor * w.longForce * dz / w.hardpointX
+}
+
+// GetRollCenterForce returns the vertical (+a2) geometric suspension-link reaction force
+// at hardpointY that models the travel-dependent suspension roll center height ratio.
+func (w *Wheel) GetRollCenterForce(cz float64) float64 {
+	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointY) < 1e-4 {
+		return 0.0
 	}
-	return targetLatForce
+	rcRatio := w.suspension.GetEffectiveRollCenterRatio()
+	if rcRatio <= 0.0 {
+		return 0.0
+	}
+	dz := cz - w.hitPoint[2]
+	return -rcRatio * w.latForce * dz / w.hardpointY
+}
+
+// GetNormalLoad returns the non-negative effective normal load (suspension + anti-roll transfer) when in contact.
+func (w *Wheel) GetNormalLoad() float64 {
+	if !w.inContact {
+		return 0.0
+	}
+	f := w.suspension.GetForce() + w.antiRollLoad
+	if f < 0.0 {
+		return 0.0
+	}
+	return f
 }
 
 // SetBrake applies brake input scaled by maximum torque and wheel brake bias.
@@ -232,7 +273,7 @@ func (w *Wheel) SetBrake(brakeInput float64, handbrakeInput bool) {
 // SetSteeringAngle sets the wheel steering angle, or resets it to zero if the wheel is not steerable.
 func (w *Wheel) SetSteeringAngle(steeringAngle, wheelbase, halfWidth float64) {
 	if w.isSteerable {
-		w.steeringAngle = w.computeAckermannAngle(steeringAngle, wheelbase, halfWidth)
+		w.steeringAngle = w.ComputeAckermannAngle(steeringAngle, wheelbase, halfWidth)
 	} else {
 		w.steeringAngle = 0.0
 	}
@@ -534,7 +575,7 @@ func (w *Wheel) ComputeTireFriction(dt, cx, cy, cz, vx, vy, vz, wx, wy, wz, a0x,
 		bLat = cAlpha / (w.cLat * latCapacity)
 	}
 	targetLatForce := -latCapacity * PacejkaMagicFormula(w.slipAngle, bLat, w.cLat, w.eLat)
-	targetLatForce = stabilizeLateralForce(dt, w.vLong, w.vLat, targetLatForce)
+	targetLatForce = StabilizeLateralForce(dt, w.vLong, w.vLat, targetLatForce)
 	relaxAlpha := 1.0
 	if dt > 0.0 && w.relaxationLength > 1e-4 {
 		rollDist := math.Max(math.Abs(w.vLong), 1.0) * dt
@@ -575,48 +616,8 @@ func (w *Wheel) ComputeRollingVisualRotationAngle(dt float64) {
 	w.rotationAngle += w.angularVelocity * dt
 }
 
-// NormalLoad returns the non-negative effective normal load (suspension + anti-roll transfer) when in contact.
-func (w *Wheel) NormalLoad() float64 {
-	if !w.inContact {
-		return 0.0
-	}
-	f := w.suspension.GetForce() + w.antiRollLoad
-	if f < 0.0 {
-		return 0.0
-	}
-	return f
-}
-
-// GetAntiPitchForce returns the vertical (+a2) geometric suspension-link reaction force
-// that counteracts longitudinal tire pitch torque according to the suspension anti-squat/anti-dive factor.
-func (w *Wheel) GetAntiPitchForce(cz float64) float64 {
-	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointX) < 1e-4 {
-		return 0.0
-	}
-	antiFactor := w.suspension.GetEffectiveAntiGeometry()
-	if antiFactor <= 0.0 {
-		return 0.0
-	}
-	dz := cz - w.hitPoint[2]
-	return -antiFactor * w.longForce * dz / w.hardpointX
-}
-
-// GetRollCenterForce returns the vertical (+a2) geometric suspension-link reaction force
-// at hardpointY that models the travel-dependent suspension roll center height ratio.
-func (w *Wheel) GetRollCenterForce(cz float64) float64 {
-	if !w.inContact || w.suspension == nil || math.Abs(w.hardpointY) < 1e-4 {
-		return 0.0
-	}
-	rcRatio := w.suspension.GetEffectiveRollCenterRatio()
-	if rcRatio <= 0.0 {
-		return 0.0
-	}
-	dz := cz - w.hitPoint[2]
-	return -rcRatio * w.latForce * dz / w.hardpointY
-}
-
-// computeAckermannAngle calculates inner/outer wheel steering angles from wheelbase and half-track width.
-func (w *Wheel) computeAckermannAngle(baseAngle, wheelbase, halfWidth float64) float64 {
+// ComputeAckermannAngle calculates inner/outer wheel steering angles from wheelbase and half-track width.
+func (w *Wheel) ComputeAckermannAngle(baseAngle, wheelbase, halfWidth float64) float64 {
 	absAngle := math.Abs(baseAngle)
 	if absAngle <= 1e-5 || wheelbase <= 1e-4 || halfWidth <= 1e-4 {
 		return baseAngle

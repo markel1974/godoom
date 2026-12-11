@@ -1,5 +1,8 @@
 package vehicle
 
+import "github.com/markel1974/godoom/mr_tech/physics/rigid_body"
+
+// WheelsStore stores and categorizes wheels by position and drive role for a vehicle.
 type WheelsStore struct {
 	wheels          []*Wheel
 	wheelsDrive     []*Wheel
@@ -9,11 +12,16 @@ type WheelsStore struct {
 	rearDriveCount  int
 }
 
+// NewWheelsStore creates an empty wheels store with initialized wheel and driven-wheel collections.
 func NewWheelsStore() *WheelsStore {
 	return &WheelsStore{
 		wheels:      make([]*Wheel, 0, 8),
 		wheelsDrive: make([]*Wheel, 0, 8),
 	}
+}
+
+// Mount associates the wheel store with the given rigid body entity.
+func (v *WheelsStore) Mount(_ *rigid_body.Entity) {
 }
 
 // AddWheel adds a wheel, assigns its index, updates the wheel count, and recalculates drive wheel count.

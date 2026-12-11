@@ -1095,7 +1095,7 @@ func TestVehicleUphillSlope(t *testing.T) {
 }
 
 func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
-	// 1. Verify AntiRollBar transfers normal load to outer/inner wheels' NormalLoad()
+	// 1. Verify AntiRollBar transfers normal load to outer/inner wheels' GetNormalLoad()
 	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
 	veh := newTestVehicle(chassis)
 	wL := veh.GetWheelAt(0)
@@ -1108,9 +1108,9 @@ func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
 	wL.suspension.suspensionLength = wL.suspension.suspensionRestLength - 0.3
 	wR.suspension.suspensionLength = wR.suspension.suspensionRestLength - 0.1
 	veh.antiRollBar.Compute(chassis, 0, 0, 0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1)
-	if !(wL.NormalLoad() > 4000.0 && wR.NormalLoad() < 4000.0) {
-		t.Fatalf("expected anti-roll load transfer to NormalLoad (L>4000, R<4000), got L=%.1f R=%.1f",
-			wL.NormalLoad(), wR.NormalLoad())
+	if !(wL.GetNormalLoad() > 4000.0 && wR.GetNormalLoad() < 4000.0) {
+		t.Fatalf("expected anti-roll load transfer to GetNormalLoad (L>4000, R<4000), got L=%.1f R=%.1f",
+			wL.GetNormalLoad(), wR.GetNormalLoad())
 	}
 
 	// 2. Verify AWD center differential transfers reverse torque from faster-spinning rear axle to slower front axle

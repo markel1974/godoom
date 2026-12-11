@@ -1,6 +1,10 @@
 package vehicle
 
-import "math"
+import (
+	"math"
+
+	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
+)
 
 // Differential models drivetrain torque distribution across driven wheels with configurable axle bias and lock ratios.
 type Differential struct {
@@ -19,6 +23,10 @@ func NewDifferential(wheels *WheelsStore, frontBias, frontLock, rearLock float64
 	d.SetFrontBias(frontBias)
 	d.SetLock(frontLock, rearLock)
 	return d
+}
+
+// Mount associates the differential with the given rigid body entity.
+func (d *Differential) Mount(_ *rigid_body.Entity) {
 }
 
 // SetCenterLock sets the center axle-to-axle lock ratio, clamped to the range [0, 1].
@@ -57,8 +65,8 @@ func (d *Differential) GetRearLock() float64 {
 	return d.rearLock
 }
 
-// Distribute applies totalTorque across drive wheels using axle bias, lock settings, load, and wheel spin.
-func (d *Differential) Distribute(totalTorque float64) {
+// Compute applies totalTorque across drive wheels using axle bias, lock settings, load, and wheel spin.
+func (d *Differential) Compute(totalTorque float64) {
 	for idx := range d.wheels.GetWheelsDriveLen() {
 		wheel := d.wheels.GetWheelDriveAt(idx)
 		wheel.SetDriveTorque(0.0)
@@ -159,8 +167,8 @@ func (d *Differential) distributeAxleTorque(axleTorque, lock float64, isFront bo
 		return
 	}
 
-	load0 := w0.NormalLoad()
-	load1 := w1.NormalLoad()
+	load0 := w0.GetNormalLoad()
+	load1 := w1.GetNormalLoad()
 	totalLoad := load0 + load1
 	if totalLoad <= 1e-6 {
 		half := 0.5 * axleTorque
@@ -211,7 +219,7 @@ func (d *Differential) AxleStats(isFront bool, count int) (float64, float64) {
 	for idx := range d.wheels.GetWheelsDriveLen() {
 		wheel := d.wheels.GetWheelDriveAt(idx)
 		if wheel.IsFront() == isFront {
-			totalLoad += wheel.NormalLoad()
+			totalLoad += wheel.GetNormalLoad()
 			totalSpin += wheel.angularVelocity
 		}
 	}

@@ -4,6 +4,7 @@ import "github.com/markel1974/godoom/mr_tech/physics/rigid_body"
 
 // AntiRollBar applies axle-wise roll-resisting force pairs F = k * (xL - xR) directly at chassis hardpoints.
 type AntiRollBar struct {
+	entity         *rigid_body.Entity
 	wheels         *WheelsStore
 	frontStiffness float64 // Front axle anti-roll bar stiffness (N/m)
 	rearStiffness  float64 // Rear axle anti-roll bar stiffness (N/m)
@@ -16,6 +17,11 @@ func NewAntiRollBar(wheels *WheelsStore, stiffness float64) *AntiRollBar {
 		frontStiffness: stiffness,
 		rearStiffness:  stiffness,
 	}
+}
+
+// Mount attaches the anti-roll bar to the given rigid body entity.
+func (d *AntiRollBar) Mount(ent *rigid_body.Entity) {
+	d.entity = ent
 }
 
 // GetStiffness returns the front anti-roll bar coupling stiffness in N/m.
@@ -36,17 +42,17 @@ func (d *AntiRollBar) SetAxleStiffness(frontStiffness, rearStiffness float64) {
 }
 
 // Compute applies equal-and-opposite anti-roll bar forces directly to the chassis hardpoints on both axles.
-func (d *AntiRollBar) Compute(entity *rigid_body.Entity, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
+func (d *AntiRollBar) Compute(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
 	if d.frontStiffness > 0.0 {
-		d.applyAntiRollAxle(entity, true, d.frontStiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+		d.applyAntiRollAxle(true, d.frontStiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 	if d.rearStiffness > 0.0 {
-		d.applyAntiRollAxle(entity, false, d.rearStiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+		d.applyAntiRollAxle(false, d.rearStiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	}
 }
 
 // applyAntiRollAxle applies anti-roll coupling to the selected front or rear axle.
-func (d *AntiRollBar) applyAntiRollAxle(entity *rigid_body.Entity, isFront bool, stiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
+func (d *AntiRollBar) applyAntiRollAxle(isFront bool, stiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
 	var wL, wR *Wheel
 	wheelsLen := d.wheels.GetWheelsLen()
 	for i := range wheelsLen {
@@ -61,7 +67,7 @@ func (d *AntiRollBar) applyAntiRollAxle(entity *rigid_body.Entity, isFront bool,
 			wR = wheel
 		}
 		if wL != nil && wR != nil {
-			d.applyAntiRollPair(entity, wL, wR, stiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+			d.applyAntiRollPair(wL, wR, stiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 			return
 		}
 	}
@@ -69,7 +75,7 @@ func (d *AntiRollBar) applyAntiRollAxle(entity *rigid_body.Entity, isFront bool,
 
 // applyAntiRollPair applies F_ARB = k_ARB * (xL - xR) directly to both left and right chassis mount points,
 // preserving the pure roll reaction moment with zero net vertical force even when one wheel is airborne.
-func (d *AntiRollBar) applyAntiRollPair(entity *rigid_body.Entity, wL, wR *Wheel, stiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
+func (d *AntiRollBar) applyAntiRollPair(wL, wR *Wheel, stiffness, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64) {
 	if !wL.inContact && !wR.inContact {
 		return
 	}
@@ -102,10 +108,10 @@ func (d *AntiRollBar) applyAntiRollPair(entity *rigid_body.Entity, wL, wR *Wheel
 	lx := cx + wL.hardpointX*a0x + wL.hardpointY*a1x + wL.hardpointZ*a2x
 	ly := cy + wL.hardpointX*a0y + wL.hardpointY*a1y + wL.hardpointZ*a2y
 	lz := cz + wL.hardpointX*a0z + wL.hardpointY*a1z + wL.hardpointZ*a2z
-	entity.AddForceAtPoint(fx, fy, fz, lx, ly, lz)
+	d.entity.AddForceAtPoint(fx, fy, fz, lx, ly, lz)
 
 	rx := cx + wR.hardpointX*a0x + wR.hardpointY*a1x + wR.hardpointZ*a2x
 	ry := cy + wR.hardpointX*a0y + wR.hardpointY*a1y + wR.hardpointZ*a2y
 	rz := cz + wR.hardpointX*a0z + wR.hardpointY*a1z + wR.hardpointZ*a2z
-	entity.AddForceAtPoint(-fx, -fy, -fz, rx, ry, rz)
+	d.entity.AddForceAtPoint(-fx, -fy, -fz, rx, ry, rz)
 }

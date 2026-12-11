@@ -51,6 +51,14 @@ const (
 // It applies vehicle angular limits and initializes raycasting, wheel storage, and drivetrain settings.
 func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsStore, engine *Engine, transmission *Transmission, differential *Differential, antiRollBar *AntiRollBar, steer *Steer, downforceCoeff, driveSlewRate float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
+
+	wheels.Mount(entity)
+	engine.Mount(entity)
+	transmission.Mount(entity)
+	differential.Mount(entity)
+	steer.Mount(entity)
+	antiRollBar.Mount(entity)
+
 	rv := &Vehicle{
 		entity:          entity,
 		raycastFn:       raycastFn,
@@ -268,11 +276,16 @@ func (v *Vehicle) SetThrottle(throttle float64) {
 
 // Update advances the vehicle simulation by dt, applying inputs, suspension, tire forces, and downforce.
 func (v *Vehicle) Update(dt float64) {
-	if dt <= 0.0 || v.wheels.GetWheelsLen() == 0 {
+	if dt <= 0.0 {
+		return
+	}
+	wheelsLen := v.wheels.GetWheelsLen()
+	if wheelsLen == 0 {
 		return
 	}
 
-	qChassis := v.entity.GetQRotation()
+	ent := v.entity
+	qChassis := ent.GetQRotation()
 	v.qChassisScratch.CopyFrom(qChassis)
 
 	// Chassis local axes transformed to world space:
@@ -280,9 +293,9 @@ func (v *Vehicle) Update(dt float64) {
 	// a1: lateral left (+Y)
 	// a2: vertical upward (+Z)
 	a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z := qChassis.ToAxes()
-	cx, cy, cz := v.entity.GetCenter()
-	vx, vy, vz := v.entity.GetVelocity()
-	wx, wy, wz := v.entity.GetAngularVelocity()
+	cx, cy, cz := ent.GetCenter()
+	vx, vy, vz := ent.GetVelocity()
+	wx, wy, wz := ent.GetAngularVelocity()
 
 	// Distribute driver inputs across wheels (service brake transitions to reverse near zero forward speed).
 
@@ -324,7 +337,6 @@ func (v *Vehicle) Update(dt float64) {
 
 	steeringAngle := v.steer.Compute(dt, v.steerInput)
 
-	wheelsLen := v.wheels.GetWheelsLen()
 	// Perform suspension raycasts and compute spring compression
 	for i := range wheelsLen {
 		wheel := v.wheels.GetWheelAt(i)
@@ -334,9 +346,9 @@ func (v *Vehicle) Update(dt float64) {
 	}
 
 	// Apply Anti-Roll Bar coupling directly at chassis hardpoints
-	v.antiRollBar.Compute(v.entity, cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
+	v.antiRollBar.Compute(cx, cy, cz, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z)
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
-	v.differential.Distribute(axleTorque)
+	v.differential.Compute(axleTorque)
 
 	// Apply suspension normal forces to chassis
 	for i := range wheelsLen {
@@ -345,7 +357,7 @@ func (v *Vehicle) Update(dt float64) {
 		if !ok {
 			continue
 		}
-		v.entity.AddForceAtPoint(fx, fy, fz, mx, my, mz)
+		ent.AddForceAtPoint(fx, fy, fz, mx, my, mz)
 	}
 
 	// Compute Tire Friction (Traction, Braking, Cornering Lateral Grip)
@@ -356,25 +368,25 @@ func (v *Vehicle) Update(dt float64) {
 			continue
 		}
 		// Apply tire forces at the physical ground contact point
-		v.entity.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, wheel.GetHitPoint2())
+		ent.AddForceAtPoint(totalFx, totalFy, totalFz, hitPoint0, hitPoint1, wheel.GetHitPoint2())
 		// Apply geometric suspension-link anti-squat / anti-dive & roll-center reaction couples along +a2
 		hpX, hpY, _ := wheel.GetHardpoint()
 		if antiF := wheel.GetAntiPitchForce(cz); antiF != 0.0 {
-			v.entity.AddForceAtPoint(a2x*antiF, a2y*antiF, a2z*antiF, cx+hpX*a0x, cy+hpX*a0y, cz+hpX*a0z)
-			v.entity.AddForce(-a2x*antiF, -a2y*antiF, -a2z*antiF)
+			ent.AddForceAtPoint(a2x*antiF, a2y*antiF, a2z*antiF, cx+hpX*a0x, cy+hpX*a0y, cz+hpX*a0z)
+			ent.AddForce(-a2x*antiF, -a2y*antiF, -a2z*antiF)
 		}
 		if rcF := wheel.GetRollCenterForce(cz); rcF != 0.0 {
-			v.entity.AddForceAtPoint(a2x*rcF, a2y*rcF, a2z*rcF, cx+hpY*a1x, cy+hpY*a1y, cz+hpY*a1z)
-			v.entity.AddForce(-a2x*rcF, -a2y*rcF, -a2z*rcF)
+			ent.AddForceAtPoint(a2x*rcF, a2y*rcF, a2z*rcF, cx+hpY*a1x, cy+hpY*a1y, cz+hpY*a1z)
+			ent.AddForce(-a2x*rcF, -a2y*rcF, -a2z*rcF)
 		}
 		wheel.ComputeRollingVisualRotationAngle(dt)
 	}
 
 	// Aerodynamic Downforce applied as a chassis force along -a2 so it loads suspensions at speed.
-	curVx, curVy, curVz := v.entity.GetVelocity()
+	curVx, curVy, curVz := ent.GetVelocity()
 	speedSq := curVx*curVx + curVy*curVy + curVz*curVz
 	if speedSq > 25.0 && v.downforceCoeff > 0.0 {
 		downforce := v.downforceCoeff * speedSq
-		v.entity.AddForce(-a2x*downforce, -a2y*downforce, -a2z*downforce)
+		ent.AddForce(-a2x*downforce, -a2y*downforce, -a2z*downforce)
 	}
 }

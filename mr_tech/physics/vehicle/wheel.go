@@ -58,6 +58,7 @@ type Wheel struct {
 	relaxationLength    float64 // Tire transient relaxation length (m / world units)
 
 	// Mechanical roles
+	axle        int
 	isFront     bool // Located on front axle
 	isSteerable bool // Steers with wheel input
 	isDrive     bool // Powered by engine
@@ -91,9 +92,10 @@ type Wheel struct {
 }
 
 // NewWheel creates a wheel with the given raycast callback, hardpoint, tire, suspension, and role settings.
-func NewWheel(raycastFn RaycastFn, suspension *Suspension, brake *Brake, radius, frictionSlip, corneringStiffness float64, isFront, isSteerable, isDrive bool) *Wheel {
+func NewWheel(raycastFn RaycastFn, suspension *Suspension, brake *Brake, radius, frictionSlip, corneringStiffness float64, axle int, isFront, isSteerable, isDrive bool) *Wheel {
 	w := &Wheel{
 		idx:                -1,
+		axle:               axle,
 		raycastFn:          raycastFn,
 		radius:             radius,
 		width:              radius * 0.5,
@@ -139,6 +141,11 @@ func (w *Wheel) GetTargetHitDist() float64 {
 	// We want compression >= minCompression: restLen - (hitDist - wheelRadius) >= minCompression.
 	targetHitDist := w.suspension.GetRestLength() + w.radius - minCompression
 	return targetHitDist
+}
+
+// GetAxle returns the axle associated with the wheel.
+func (w *Wheel) GetAxle() int {
+	return w.axle
 }
 
 // GetHitPoint0 returns the first coordinate of the wheel's contact hit point.

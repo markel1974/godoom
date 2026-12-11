@@ -81,7 +81,7 @@ type WheelSpec struct {
 	IsLeft         bool    `json:"isLeft"`
 	IsSteerable    bool    `json:"isSteerable"`
 	IsDrive        bool    `json:"isDrive"`
-	Axel           int     `json:"axel"`
+	Axle           int     `json:"axle"`
 	HasHandbrake   bool    `json:"hasHandbrake"`
 
 	// Tire friction model parameters (Pacejka Magic Formula B/C/E for longitudinal slip).
@@ -139,14 +139,14 @@ func NewWheelSpec() *WheelSpec {
 }
 
 // Setup assigns drive, steering, position, handbrake, brake bias, and axle settings for the wheel.
-func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft, hasHandbrake bool, brakeBias float64, axel int) {
+func (v *WheelSpec) Setup(isDrive, isSteerable, isFront, isLeft, hasHandbrake bool, brakeBias float64, axle int) {
 	v.IsDrive = isDrive
 	v.IsSteerable = isSteerable
 	v.IsFront = isFront
 	v.IsLeft = isLeft
 	v.HasHandbrake = hasHandbrake
 	v.BrakeBias = brakeBias
-	v.Axel = axel
+	v.Axle = axle
 }
 
 // VehicleSpec defines tunable physical and control parameters for a drivable vehicle.
@@ -161,6 +161,7 @@ type VehicleSpec struct {
 	WheelFrontDistScale  float64      `json:"wheelFrontDistScale"`
 	WheelRearDistScale   float64      `json:"wheelRearDistScale"`
 	WheelDownDist        float64      `json:"wheelDownDist"`
+	AxleCount            int          `json:"axleCount"`
 	Wheels               []*WheelSpec `json:"wheels"`
 
 	// Drivetrain gearing: per-gear speed thresholds, torque multipliers, and kinematic ratios.
@@ -205,6 +206,7 @@ func NewVehicleDefault() *VehicleSpec {
 		WheelDownDist:        2.0,
 		WheelFrontDistScale:  0.3,
 		WheelRearDistScale:   0.3,
+		AxleCount:            2,
 
 		DriveSlewRate:             5.0,
 		SteerSlewRate:             10.0,

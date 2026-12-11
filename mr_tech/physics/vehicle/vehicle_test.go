@@ -37,14 +37,16 @@ func newTestVehicleFromSpec(chassis *rigid_body.Entity, raycastFn RaycastFn, sc 
 	engine := NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia, eSpec.MaxTorque)
 	transmission := NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive, sc.ReverseEngageSpeed, sc.ReverseTorqueRatio, sc.MaxSpeed)
 	differential := NewDifferential(wheels, dSpec.FrontBias, dSpec.FrontLock, dSpec.RearLock)
-	antiRollBar := NewAntiRollBar(wheels, sc.AntiRollBarStiffness)
+	frontAntiRollBar := NewAntiRollBar(sc.AntiRollBarStiffness)
+	rearAntiRollBar := NewAntiRollBar(sc.AntiRollBarStiffness)
+	axles := []*AntiRollBar{frontAntiRollBar, rearAntiRollBar}
 	steer := NewSteer(sc.MaxSteerAngle, sc.SteerSlewRate)
-	veh := NewVehicle(chassis, raycastFn, wheels, engine, transmission, differential, antiRollBar, steer, sc.DownforceCoeff, sc.DriveSlewRate)
+	veh := NewVehicle(chassis, raycastFn, wheels, engine, transmission, differential, axles, steer, sc.DownforceCoeff, sc.DriveSlewRate)
 	veh.Setup(sc.WheelHalfWidthScale, sc.WheelFrontDistScale, sc.WheelRearDistScale, sc.WheelDownDist)
 	for _, ws := range sc.Wheels {
 		suspension := NewSuspension(ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb)
 		brake := NewBrake(ws.HasHandbrake, ws.BrakeBias, ws.MaxBrakeTorque)
-		wheel := NewWheel(raycastFn, suspension, brake, ws.Radius, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsSteerable, ws.IsDrive)
+		wheel := NewWheel(raycastFn, suspension, brake, ws.Radius, ws.Grip, ws.CornerStiff, ws.Axle, ws.IsFront, ws.IsSteerable, ws.IsDrive)
 		veh.AddWheel(wheel, ws.IsFront, ws.IsLeft)
 	}
 	veh.Finalize()
@@ -1094,7 +1096,7 @@ func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
 	wL.suspension.suspensionLength = wL.suspension.suspensionRestLength - 0.3
 	wR.suspension.suspensionLength = wR.suspension.suspensionRestLength - 0.1
 	veh.ctx.Compute(1.0 / 60.0)
-	veh.antiRollBar.Compute()
+	veh.axles[0].Compute()
 	if !(wL.GetNormalLoad() > 4000.0 && wR.GetNormalLoad() < 4000.0) {
 		t.Fatalf("expected anti-roll load transfer to GetNormalLoad (L>4000, R<4000), got L=%.1f R=%.1f",
 			wL.GetNormalLoad(), wR.GetNormalLoad())

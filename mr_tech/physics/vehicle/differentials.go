@@ -162,7 +162,7 @@ func (ds *Differentials) Compute(totalTorque float64) {
 		return
 	}
 
-	// Pass 1: compute clamped raw torques with kinematic spin transfer + load bias across all driven axles
+	// compute clamped raw torques with kinematic spin transfer + load bias across all driven axles
 	var sumRaw float64
 	for _, d := range ds.container {
 		if d == nil {
@@ -176,7 +176,7 @@ func (ds *Differentials) Compute(totalTorque float64) {
 		sumRaw += raw
 	}
 
-	// Pass 2: normalize so totalTorque is conserved exactly across all driven axles
+	// normalize so totalTorque is conserved exactly across all driven axles
 	scale := 1.0
 	hasSum := math.Abs(sumRaw) > 1e-6 && math.Abs(totalTorque) > 1e-6
 	if hasSum {
@@ -203,6 +203,8 @@ func (ds *Differentials) Compute(totalTorque float64) {
 	}
 }
 
+// axleCenterCoupledTorque computes an axle torque share using bias, load, spin delta, and center lock coupling.
+// It clamps the result to the signed total torque range.
 func (ds *Differentials) axleCenterCoupledTorque(d *Differential, load, spin float64, _ int, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque float64) float64 {
 	baseShare := invCount
 	if totalBias > 1e-6 {

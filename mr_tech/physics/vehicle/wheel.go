@@ -402,7 +402,7 @@ func (w *Wheel) ComputeTireFriction() (float64, float64, float64, float64, float
 	a0x, a0y, a0z, a1x, a1y, a1z, _, _, _ := w.ctx.GetAxes()
 	cx, cy, cz := w.ctx.GetCenter()
 	vx, vy, vz := w.ctx.GetVelocity()
-	wx, wy, wz := w.ctx.GetVeGetAngularVelocity()
+	wx, wy, wz := w.ctx.GetAngularVelocity()
 
 	// Forward wheel direction: rotate chassis forward a0 around chassis up a2
 	wfX := a0x*cosS + a1x*sinS

@@ -11,6 +11,7 @@ import (
 // Transmission manages vehicle gearing, final drive ratio, and engine crankshaft synchronization.
 type Transmission struct {
 	engine             *Engine
+	ctx                *Context
 	currentGear        int // -1 = reverse, 0 = neutral, 1..X = forward gears
 	auto               bool
 	gearTopFractions   []float64
@@ -20,13 +21,13 @@ type Transmission struct {
 	finalDrive         float64
 	shiftCooldown      float64 // Minimum hysteresis time (s) between automatic gear shifts
 	shiftTimer         float64 // Remaining clutch-cut duration (s) during an active gear shift
-	dt                 float64 // Configured integration step (s); falls back to 1/GetFps()
 	reverseEngageSpeed float64
 	reverseTorqueRatio float64
+	maxSpeed           float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
 }
 
 // NewTransmission creates a transmission linked to engine, initialized in neutral automatic mode.
-func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults []float64, gearRatios []float64, reverseRatio, finalDrive, reverseEngageSpeed, reverseTorqueRatio float64) *Transmission {
+func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults []float64, gearRatios []float64, reverseRatio, finalDrive, reverseEngageSpeed, reverseTorqueRatio, maxSpeed float64) *Transmission {
 	if len(gearTopFractions) == 0 {
 		panic("gearTopFractions must not be empty")
 	}
@@ -34,6 +35,7 @@ func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults
 		panic("gearTopFractions, gearTorqueMults gearRatios and must have the same length")
 	}
 	return &Transmission{
+		engine:             engine,
 		gearTopFractions:   gearTopFractions,
 		gearTorqueMults:    gearTorqueMults,
 		gearRatios:         gearRatios,
@@ -41,10 +43,15 @@ func NewTransmission(engine *Engine, gearTopFractions []float64, gearTorqueMults
 		reverseEngageSpeed: reverseEngageSpeed,
 		reverseTorqueRatio: reverseTorqueRatio,
 		finalDrive:         finalDrive,
-		engine:             engine,
+		maxSpeed:           maxSpeed,
 		currentGear:        0,
 		auto:               true,
 	}
+}
+
+// Mount associates the transmission with the given context.
+func (t *Transmission) Mount(ctx *Context) {
+	t.ctx = ctx
 }
 
 // GetTotalGearRatio returns the kinematic ratio (gear * finalDrive) for the active gear.
@@ -62,8 +69,9 @@ func (t *Transmission) GetTotalGearRatio() float64 {
 	return t.gearRatios[idx] * t.finalDrive
 }
 
-// Mount associates the transmission with the given context.
-func (t *Transmission) Mount(_ *Context) {
+// SetMaxSpeed configures the maximum forward longitudinal speed (<= 0 disables the cap).
+func (t *Transmission) SetMaxSpeed(speed float64) {
+	t.maxSpeed = speed
 }
 
 // SetAuto enables or disables automatic gear selection.
@@ -223,36 +231,12 @@ func (t *Transmission) manualMode(dt, driveInput, peakEngineTorque, forwardSpeed
 	return crankT, totalRatio
 }
 
-// SetDt configures the time step (s) used by Compute when no explicit dt is passed.
-func (t *Transmission) SetDt(dt float64) {
-	if dt > 0.0 {
-		t.dt = dt
-	}
-}
-
-/*
-// Compute returns the drive axle torque using the configured dt (or rigid_body.GetFps()) and peakEngineTorque.
-func (t *Transmission) Compute(driveInput, forwardSpeed, maxSpeed float64) float64 {
-	dt := t.dt
-	if dt <= 0.0 {
-		if fps := rigid_body.GetFps(); fps > 0 {
-			dt = 1.0 / float64(fps)
-		} else {
-			dt = 1.0 / 60.0
-		}
-	}
-	return t.Compute(dt, driveInput, forwardSpeed, 0.0, maxSpeed)
-}
-
-*/
-
 // Compute integrates engine/drivetrain dynamics by dt using peakEngineTorque at the crankshaft
 // and returns the physical axle torque (N*m) multiplied by active gear ratio * final drive.
-func (t *Transmission) Compute(dt, driveInput, forwardSpeed, avgWheelOmega, avgWheelSpeed, maxSpeed float64) float64 {
-	if dt > 0.0 {
-		t.dt = dt
-	}
+func (t *Transmission) Compute(driveInput, forwardSpeed, avgWheelOmega, avgWheelSpeed float64) float64 {
 	peakEngineTorque := t.engine.GetMaxTorque()
+	dt := t.ctx.GetDt()
+	maxSpeed := t.maxSpeed
 	refMaxSpeed := maxSpeed
 	if refMaxSpeed <= 0.0 {
 		refMaxSpeed = 500.0

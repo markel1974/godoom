@@ -7,10 +7,9 @@ import (
 
 // Context stores per-entity simulation state and scratch data for vehicle updates.
 type Context struct {
-	entity *rigid_body.Entity
-	// Scratch structures to guarantee zero heap allocations in Update
-	qChassisScratch                             *aabb.Quaternion
-	dt                                          float64
+	entity                                      *rigid_body.Entity
+	qChassisScratch                             *aabb.Quaternion // Scratch structures to guarantee zero heap allocations in Update
+	dt                                          float64          // Configured integration step (s); falls back to 1/GetFps()
 	a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z float64
 	cx, cy, cz                                  float64
 	vx, vy, vz                                  float64
@@ -90,7 +89,7 @@ func (ctx *Context) GetVelocity() (float64, float64, float64) {
 	return ctx.vx, ctx.vy, ctx.vz
 }
 
-// GetVeGetAngularVelocity returns the cached angular velocity components along the x, y, and z axes.
-func (ctx *Context) GetVeGetAngularVelocity() (float64, float64, float64) {
+// GetAngularVelocity returns the cached angular velocity components along the x, y, and z axes.
+func (ctx *Context) GetAngularVelocity() (float64, float64, float64) {
 	return ctx.wx, ctx.wy, ctx.wz
 }

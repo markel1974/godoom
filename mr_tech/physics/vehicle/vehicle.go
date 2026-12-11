@@ -13,6 +13,11 @@ const (
 	vehicleMaxYawVel  = 10.0
 )
 
+// DA FARE
+//bracci multi-body rigidi
+//temperatura/usura gomme
+//vincoli cinematici rigidi sugli alberi del differenziale
+
 // RaycastFn casts a ray from a world point along a direction up to a maximum distance.
 // It returns the hit distance, surface normal, and whether an intersection occurred.
 type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dist float64, nx, ny, nz float64, hit bool)
@@ -20,7 +25,6 @@ type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dis
 // Vehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
 type Vehicle struct {
 	raycastFn      RaycastFn
-	maxSpeed       float64 // Maximum forward longitudinal speed (<= 0 means uncapped)
 	downforceCoeff float64 // Aerodynamic downforce coefficient
 	// Driver controls & simulated drivetrain telemetry
 	throttleInput     float64 // [-1..1]
@@ -222,7 +226,7 @@ func (v *Vehicle) SetMaxEngineTorque(torque float64) {
 
 // SetMaxSpeed configures the maximum forward longitudinal speed (<= 0 disables the cap).
 func (v *Vehicle) SetMaxSpeed(speed float64) {
-	v.maxSpeed = speed
+	v.transmission.SetMaxSpeed(speed)
 }
 
 // GetGear returns the current simulated gear (-1 = reverse, 0 = neutral, 1..5 = forward).
@@ -305,8 +309,8 @@ func (v *Vehicle) Update(dt float64) {
 	}
 
 	avgDriveOmega, avgWheelSpeed := v.wheels.GetAverages()
-	axleTorque := v.transmission.Compute(dt, v.currentDriveInput, forwardSpeed, avgDriveOmega, avgWheelSpeed, v.maxSpeed)
-	steeringAngle := v.steer.Compute(dt, v.steerInput)
+	axleTorque := v.transmission.Compute(v.currentDriveInput, forwardSpeed, avgDriveOmega, avgWheelSpeed)
+	steeringAngle := v.steer.Compute(v.steerInput)
 
 	// Perform suspension raycasts and compute spring compression
 	v.wheels.Prepare(steeringAngle, v.wheelbase, v.halfWidth, brakeInput, v.handbrakeInput)

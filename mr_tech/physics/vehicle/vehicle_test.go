@@ -29,20 +29,49 @@ func newTestVehicleChassis(mass, cx, cy, cz, w, h, d float64) *rigid_body.Entity
 	return ent
 }
 
-func newTestVehicle(chassis *rigid_body.Entity) *Vehicle {
-	spec := config.NewVehicleDefault()
-	spec.MaxEngineTorque = 350.0
-	spec.MaxBrakeTorque = 6000.0
-	spec.MaxSpeed = 40.0
-	spec.AntiRollBarStiffness = 2000.0
-	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(0.4, 0.35, 0.35, 0.2)
-	for _, w := range spec.Wheels {
-		veh.AddWheel(0.4, 0.6, 1.0, 28000.0, 2200.0, 3200.0, 2.0, 15.0, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+func newTestVehicleFromSpec(chassis *rigid_body.Entity, raycastFn RaycastFn, sc *config.VehicleSpec) *Vehicle {
+	eSpec := sc.Engine
+	tSpec := sc.Transmission
+	dSpec := sc.Differential
+	wheels := NewWheelsStore()
+	engine := NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia, eSpec.MaxTorque)
+	transmission := NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive, sc.ReverseEngageSpeed, sc.ReverseTorqueRatio, sc.MaxSpeed)
+	differential := NewDifferential(wheels, dSpec.FrontBias, dSpec.FrontLock, dSpec.RearLock)
+	antiRollBar := NewAntiRollBar(wheels, sc.AntiRollBarStiffness)
+	steer := NewSteer(sc.MaxSteerAngle, sc.SteerSlewRate)
+	veh := NewVehicle(chassis, raycastFn, wheels, engine, transmission, differential, antiRollBar, steer, sc.DownforceCoeff, sc.DriveSlewRate)
+	veh.Setup(sc.WheelHalfWidthScale, sc.WheelFrontDistScale, sc.WheelRearDistScale, sc.WheelDownDist)
+	for _, ws := range sc.Wheels {
+		suspension := NewSuspension(ws.RestLen, ws.MaxTravel, ws.Stiffness, ws.DampComp, ws.DampReb)
+		brake := NewBrake(ws.HasHandbrake, ws.BrakeBias, ws.MaxBrakeTorque)
+		wheel := NewWheel(raycastFn, suspension, brake, ws.Radius, ws.Grip, ws.CornerStiff, ws.IsFront, ws.IsSteerable, ws.IsDrive)
+		veh.AddWheel(wheel, ws.IsFront, ws.IsLeft)
 	}
 	veh.Finalize()
 	return veh
+}
+
+func newTestVehicle(chassis *rigid_body.Entity) *Vehicle {
+	spec := config.NewVehicleDefault()
+	spec.Engine.MaxTorque = 350.0
+	spec.MaxSpeed = 40.0
+	spec.AntiRollBarStiffness = 2000.0
+	spec.WheelHalfWidthScale = 0.4
+	spec.WheelFrontDistScale = 0.35
+	spec.WheelRearDistScale = 0.35
+	spec.WheelDownDist = 0.2
+	for _, w := range spec.Wheels {
+		w.Radius = 0.4
+		w.RestLen = 0.6
+		w.MaxTravel = 1.0
+		w.Stiffness = 28000.0
+		w.DampComp = 2200.0
+		w.DampReb = 3200.0
+		w.Grip = 2.0
+		w.CornerStiff = 15.0
+		w.MaxBrakeTorque = 6000.0
+	}
+	return newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 }
 
 func stepTestChassis(ent *rigid_body.Entity) {
@@ -266,7 +295,7 @@ func TestVehicleChassisAngularVelocityLimits(t *testing.T) {
 		t.Fatalf("expected vehicle limits (%v, %v), got (%v, %v)", vehicleMaxTiltVel, vehicleMaxYawVel, maxTilt, maxYaw)
 	}
 	// Apply strong off-center side impact producing > 2.5 rad/s roll and > 4.5 rad/s yaw without exceeding vehicle caps.
-	veh.entity.AddForceAtPoint(0.0, 500000.0, 0.0, 2.0, 0.9, 1.2)
+	veh.GetEntity().AddForceAtPoint(0.0, 500000.0, 0.0, 2.0, 0.9, 1.2)
 	dt := 1.0 / 60.0
 	chassis.SetDt(dt)
 	stepTestChassis(chassis)
@@ -298,7 +327,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	diff.SetFrontBias(0.30)
 	diff.SetLock(0.0, 1.0)
 	diff.SetCenterLock(0.0)
-	diff.Distribute(1000.0)
+	diff.Compute(1000.0)
 
 	// AWD 30/70 split on level ground: front 150+150, rear 350+350
 	if math.Abs(veh.GetWheelAt(0).driveTorque-150.0) > 1e-6 || math.Abs(veh.GetWheelAt(1).driveTorque-150.0) > 1e-6 {
@@ -311,7 +340,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	// Unload left wheels (front-left & rear-left off the ground)
 	veh.GetWheelAt(0).inContact = false
 	veh.GetWheelAt(2).inContact = false
-	diff.Distribute(1000.0)
+	diff.Compute(1000.0)
 
 	// Open front diff loses torque to the grounded wheel; locked rear diff transfers 100% of rear torque to rear-right
 	if math.Abs(veh.GetWheelAt(1).driveTorque) > 1e-6 {
@@ -324,7 +353,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	// Center diff lock shifts torque from an unloaded front axle to a loaded rear axle
 	veh.GetWheelAt(1).inContact = false
 	diff.SetCenterLock(1.0)
-	diff.Distribute(1000.0)
+	diff.Compute(1000.0)
 	if math.Abs(veh.GetWheelAt(3).driveTorque-1000.0) > 1e-6 {
 		t.Fatalf("expected center diff lock to transfer 1000 torque to loaded rear axle, got %.2f", veh.GetWheelAt(3).driveTorque)
 	}
@@ -344,7 +373,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	veh.GetWheelAt(2).isDrive = false
 	veh.GetWheelAt(3).isDrive = false
 	wheels.Finalize()
-	diff.Distribute(1000.0)
+	diff.Compute(1000.0)
 	if math.Abs(veh.GetWheelAt(0).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(1).driveTorque-500.0) > 1e-6 ||
 		veh.GetWheelAt(2).driveTorque != 0.0 || veh.GetWheelAt(3).driveTorque != 0.0 {
 		t.Fatalf("expected FWD 500/500/0/0, got %.1f/%.1f/%.1f/%.1f",
@@ -357,7 +386,7 @@ func TestVehicleDifferentialDistribution(t *testing.T) {
 	veh.GetWheelAt(2).isDrive = true
 	veh.GetWheelAt(3).isDrive = true
 	wheels.Finalize()
-	diff.Distribute(1000.0)
+	diff.Compute(1000.0)
 	if veh.GetWheelAt(0).driveTorque != 0.0 || veh.GetWheelAt(1).driveTorque != 0.0 ||
 		math.Abs(veh.GetWheelAt(2).driveTorque-500.0) > 1e-6 || math.Abs(veh.GetWheelAt(3).driveTorque-500.0) > 1e-6 {
 		t.Fatalf("expected RWD 0/0/500/500, got %.1f/%.1f/%.1f/%.1f",
@@ -384,7 +413,8 @@ func TestVehicleAckermannAndSlopeNormals(t *testing.T) {
 	w.suspension.suspensionForce = 1000.0
 	invSqrt2 := 1.0 / math.Sqrt(2.0)
 	w.hitNormal = [3]float64{invSqrt2, 0.0, invSqrt2}
-	fx, fy, fz, _, _, _, ok := w.ComputeSuspensionForce(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+	w.ctx.Compute(1.0 / 60.0)
+	fx, fy, fz, _, _, _, ok := w.ComputeSuspensionForce()
 	if !ok || math.Abs(fx-500.0) > 1e-3 || math.Abs(fy) > 1e-3 || math.Abs(fz-500.0) > 1e-3 {
 		t.Fatalf("expected slope suspension force (500, 0, 500), got (%.2f, %.2f, %.2f) ok=%v", fx, fy, fz, ok)
 	}
@@ -522,11 +552,11 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 		veh.GetWheels().Finalize()
 		veh.GetDifferential().SetFrontBias(0.40)
 		veh.GetDifferential().SetCenterLock(0.0)
-		veh.GetDifferential().Distribute(1000.0)
+		veh.GetDifferential().Compute(1000.0)
 		rearOpen := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 
 		veh.GetDifferential().SetCenterLock(1.0)
-		veh.GetDifferential().Distribute(1000.0)
+		veh.GetDifferential().Compute(1000.0)
 		rearLocked := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 
 		if rearLocked <= rearOpen || math.Abs(rearLocked-1000.0) > 1e-6 {
@@ -571,13 +601,7 @@ func TestVehicleQuantitativeHandlingScenarios(t *testing.T) {
 	t.Run("DefaultConfigStandstillStability", func(t *testing.T) {
 		spec := config.NewVehicleDefault()
 		chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
-		veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-		veh.SetMaxSpeed(spec.MaxSpeed)
-		veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
-		for _, w := range spec.Wheels {
-			veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-		}
-		veh.Finalize()
+		veh := newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 		chassis.SetDt(dt)
 
 		for range 120 {
@@ -604,13 +628,7 @@ func TestVehicleOscillations(t *testing.T) {
 	chassis.SetKeepUpright(false)
 	chassis.SetOnGround(false)
 	chassis.WakeUp()
-	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
-	for _, w := range spec.Wheels {
-		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh.Finalize()
+	veh := newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 	chassis.SetDt(dt)
 
 	// 1. Settle on ground, then monitor 120 ticks at standstill for high-frequency vibration.
@@ -720,13 +738,7 @@ func TestVehicleOscillations(t *testing.T) {
 	}
 	spec3 := config.NewVehicleDefault()
 	chassis3 := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
-	veh3 := NewVehicle(chassis3, slopedBumpyRaycast, spec3.MaxEngineTorque, spec3.MaxBrakeTorque, spec3.MaxSteerAngle, spec3.AntiRollBarStiffness, spec3.DownforceCoeff)
-	veh3.SetMaxSpeed(spec3.MaxSpeed)
-	veh3.Setup(spec3.WheelHalfWidthScale, spec3.WheelFrontDistScale, spec3.WheelRearDistScale, spec3.WheelDownDist)
-	for _, w := range spec3.Wheels {
-		veh3.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh3.Finalize()
+	veh3 := newTestVehicleFromSpec(chassis3, slopedBumpyRaycast, spec3)
 	chassis3.SetDt(dt)
 	for range 60 {
 		veh3.Update(dt)
@@ -770,13 +782,7 @@ func TestVehicleOscillations(t *testing.T) {
 	q2Chassis.SetOnGround(false)
 	q2Chassis.WakeUp()
 	spec4 := config.NewVehicleDefault()
-	veh4 := NewVehicle(q2Chassis, flatFloorRaycast, spec4.MaxEngineTorque, spec4.MaxBrakeTorque, spec4.MaxSteerAngle, spec4.AntiRollBarStiffness, spec4.DownforceCoeff)
-	veh4.SetMaxSpeed(spec4.MaxSpeed)
-	veh4.Setup(spec4.WheelHalfWidthScale, spec4.WheelFrontDistScale, spec4.WheelRearDistScale, spec4.WheelDownDist)
-	for _, w := range spec4.Wheels {
-		veh4.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh4.Finalize()
+	veh4 := newTestVehicleFromSpec(q2Chassis, flatFloorRaycast, spec4)
 	q2Chassis.SetDt(dt)
 	for range 60 {
 		veh4.Update(dt)
@@ -878,13 +884,7 @@ func TestVehicleDefaultConfigStraightAccel(t *testing.T) {
 	chassis.SetKeepUpright(false)
 	chassis.SetOnGround(false)
 	chassis.WakeUp()
-	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
-	for _, w := range spec.Wheels {
-		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh.Finalize()
+	veh := newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 	chassis.SetDt(dt)
 
 	for range 30 {
@@ -936,13 +936,7 @@ func TestVehicleDefaultConfigUnevenFloorAccel(t *testing.T) {
 
 	spec := config.NewVehicleDefault()
 	chassis := newTestVehicleChassis(1500.0, 0, 0, 12.0, 40.0, 18.0, 14.0)
-	veh := NewVehicle(chassis, bumpyRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
-	for _, w := range spec.Wheels {
-		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh.Finalize()
+	veh := newTestVehicleFromSpec(chassis, bumpyRaycast, spec)
 	chassis.SetDt(dt)
 
 	for range 30 {
@@ -989,13 +983,7 @@ func TestVehicleReverseReleaseDecelerates(t *testing.T) {
 	chassis.SetKeepUpright(false)
 	chassis.SetOnGround(false)
 	chassis.WakeUp()
-	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
-	for _, w := range spec.Wheels {
-		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh.Finalize()
+	veh := newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 	chassis.SetDt(dt)
 
 	for range 30 {
@@ -1070,13 +1058,11 @@ func TestVehicleUphillSlope(t *testing.T) {
 	chassis.SetOnGround(false)
 	chassis.WakeUp()
 
-	veh := NewVehicle(chassis, slopeRaycast, 65000.0, 350000.0, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
+	spec.Engine.MaxTorque = 65000.0
 	for _, w := range spec.Wheels {
-		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
+		w.MaxBrakeTorque = 350000.0
 	}
-	veh.Finalize()
+	veh := newTestVehicleFromSpec(chassis, slopeRaycast, spec)
 	chassis.SetDt(dt)
 
 	for range 30 {
@@ -1107,7 +1093,8 @@ func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
 	// Compress left wheel more than right wheel
 	wL.suspension.suspensionLength = wL.suspension.suspensionRestLength - 0.3
 	wR.suspension.suspensionLength = wR.suspension.suspensionRestLength - 0.1
-	veh.antiRollBar.Compute(chassis, 0, 0, 0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+	veh.ctx.Compute(1.0 / 60.0)
+	veh.antiRollBar.Compute()
 	if !(wL.GetNormalLoad() > 4000.0 && wR.GetNormalLoad() < 4000.0) {
 		t.Fatalf("expected anti-roll load transfer to GetNormalLoad (L>4000, R<4000), got L=%.1f R=%.1f",
 			wL.GetNormalLoad(), wR.GetNormalLoad())
@@ -1129,7 +1116,7 @@ func TestVehicleAntiRollLoadTransferAndReverseDiffSign(t *testing.T) {
 	veh.GetWheelAt(1).angularVelocity = -10.0
 	veh.GetWheelAt(2).angularVelocity = -20.0
 	veh.GetWheelAt(3).angularVelocity = -20.0
-	veh.GetDifferential().Distribute(-1000.0)
+	veh.GetDifferential().Compute(-1000.0)
 	frontT := veh.GetWheelAt(0).driveTorque + veh.GetWheelAt(1).driveTorque
 	rearT := veh.GetWheelAt(2).driveTorque + veh.GetWheelAt(3).driveTorque
 	if !(frontT < rearT && frontT < -500.0) {
@@ -1144,14 +1131,33 @@ func TestVehicleABSEBDModulationAndSwitch(t *testing.T) {
 	dt := 1.0 / 60.0
 
 	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
-	veh := newTestVehicle(chassis)
-	veh.SetMaxBrakeTorque(20000.0) // Strong brakes to trigger lockup without ABS
+	spec := config.NewVehicleDefault()
+	spec.Engine.MaxTorque = 350.0
+	spec.MaxSpeed = 40.0
+	spec.AntiRollBarStiffness = 2000.0
+	spec.WheelHalfWidthScale = 0.4
+	spec.WheelFrontDistScale = 0.35
+	spec.WheelRearDistScale = 0.35
+	spec.WheelDownDist = 0.2
+	for _, w := range spec.Wheels {
+		w.Radius = 0.4
+		w.RestLen = 0.6
+		w.MaxTravel = 1.0
+		w.Stiffness = 28000.0
+		w.DampComp = 2200.0
+		w.DampReb = 3200.0
+		w.Grip = 2.0
+		w.CornerStiff = 15.0
+		w.BrakeBias = 0.60
+		w.MaxBrakeTorque = 10000.0
+	}
+	veh := newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 
 	// 1. Enable ABS/EBD switch and verify EBD scales brake torque by normal load and ABS reduces torque when slip > 0.15
 	veh.SetABSEnabled(true)
 	veh.SetEBDEnabled(true)
 	b := veh.GetWheelAt(0).GetBrake()
-	b.Compute(1.0, 10000.0, false) // requested = 6000 Nm
+	b.Compute(1.0, false) // requested = 6000 Nm
 	// High normal load (EBD boosts up to 1.35x) with safe slip
 	effHigh := b.Modulate(-0.05, 20.0, 6000.0, 4000.0)
 	// Low normal load (EBD reduces) with safe slip
@@ -1168,7 +1174,7 @@ func TestVehicleABSEBDModulationAndSwitch(t *testing.T) {
 	// 2. Switch ABS and EBD off: torque must equal requested 6000 Nm even under heavy slip and low load
 	veh.SetABSEnabled(false)
 	veh.SetEBDEnabled(false)
-	if veh.IsABSEnabled() || veh.IsEBDEnabled() {
+	if b.IsABSEnabled() || b.IsEBDEnabled() {
 		t.Fatal("expected ABS and EBD switches to report disabled")
 	}
 	effOff := b.Modulate(-0.45, 20.0, 2000.0, 4000.0)
@@ -1208,13 +1214,7 @@ func TestVehicleSmoothForwardReverseTransition(t *testing.T) {
 	chassis.SetKeepUpright(false)
 	chassis.SetOnGround(false)
 	chassis.WakeUp()
-	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
-	for _, w := range spec.Wheels {
-		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh.Finalize()
+	veh := newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 	chassis.SetDt(dt)
 
 	for range 30 {
@@ -1309,13 +1309,7 @@ func TestVehicleBrakingGForce490(t *testing.T) {
 	chassis.SetKeepUpright(false)
 	chassis.SetOnGround(false)
 	chassis.WakeUp()
-	veh := NewVehicle(chassis, flatFloorRaycast, spec.MaxEngineTorque, spec.MaxBrakeTorque, spec.MaxSteerAngle, spec.AntiRollBarStiffness, spec.DownforceCoeff)
-	veh.SetMaxSpeed(spec.MaxSpeed)
-	veh.Setup(spec.WheelHalfWidthScale, spec.WheelFrontDistScale, spec.WheelRearDistScale, spec.WheelDownDist)
-	for _, w := range spec.Wheels {
-		veh.AddWheel(w.Radius, w.RestLen, w.MaxTravel, w.Stiffness, w.DampComp, w.DampReb, w.Grip, w.CornerStiff, w.BrakeBias, w.IsFront, w.IsLeft, w.IsSteerable, w.IsDrive)
-	}
-	veh.Finalize()
+	veh := newTestVehicleFromSpec(chassis, flatFloorRaycast, spec)
 	chassis.SetDt(dt)
 
 	for range 30 {

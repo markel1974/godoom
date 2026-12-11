@@ -1374,3 +1374,64 @@ func TestVehicleAerodynamicsPerAxleAndDrag(t *testing.T) {
 		t.Fatalf("expected aerodynamic drag to decelerate vehicle from 30.0, got vx=%.3f", vxAfterDrag)
 	}
 }
+
+func TestVehicleSixBySixCenterDiffKinematicTransfer(t *testing.T) {
+	ds := NewDifferentials(3, 0.34, 0.0, 0.0, 2000.0)
+	ds.SetDifferential(1.0/3.0, 0.0, 0.0)
+	ds.SetCenterLock(1.0)
+
+	makeAxleWheel := func(axle int, omega float64) *Wheel {
+		s := NewSuspension(0.6, 1.0, 28000.0, 2200.0, 3200.0)
+		s.suspensionForce = 4000.0
+		b := NewBrake(false, 0.5, 6000.0)
+		w := NewWheel(flatFloorRaycast, s, b, 0.4, 2.0, 15.0, axle, axle == 0, false, true)
+		w.inContact = true
+		w.angularVelocity = omega
+		return w
+	}
+
+	// Axle 0 and 2 have normal traction (omega=10), Axle 1 is spinning faster (omega=30)
+	w0L, w0R := makeAxleWheel(0, 10.0), makeAxleWheel(0, 10.0)
+	w1L, w1R := makeAxleWheel(1, 30.0), makeAxleWheel(1, 30.0)
+	w2L, w2R := makeAxleWheel(2, 10.0), makeAxleWheel(2, 10.0)
+	ds.AddWheel(w0L, true)
+	ds.AddWheel(w0R, false)
+	ds.AddWheel(w1L, true)
+	ds.AddWheel(w1R, false)
+	ds.AddWheel(w2L, true)
+	ds.AddWheel(w2R, false)
+
+	ds.Compute(3000.0)
+	t0 := w0L.driveTorque + w0R.driveTorque
+	t1 := w1L.driveTorque + w1R.driveTorque
+	t2 := w2L.driveTorque + w2R.driveTorque
+
+	if !(t0 > 1000.0 && t2 > 1000.0 && t1 < 1000.0) {
+		t.Fatalf("expected 6x6 center diff to transfer torque away from spinning middle axle (t1<1000, t0/t2>1000), got t0=%.1f t1=%.1f t2=%.1f",
+			t0, t1, t2)
+	}
+	if math.Abs((t0+t1+t2)-3000.0) > 1e-6 {
+		t.Fatalf("expected exact torque conservation 3000.0, got %.4f", t0+t1+t2)
+	}
+}
+
+func TestEulerFromQuaternion(t *testing.T) {
+	// 1. Pure +90 deg roll around X must not trigger gimbal lock
+	s45 := math.Sqrt(0.5)
+	yaw, pitch, roll := EulerFromQuaternion(s45, 0, 0, s45)
+	if math.Abs(roll-math.Pi/2) > 1e-6 || math.Abs(pitch) > 1e-6 || math.Abs(yaw) > 1e-6 {
+		t.Fatalf("expected pure +90 deg roll (0, 0, pi/2), got yaw=%.4f pitch=%.4f roll=%.4f", yaw, pitch, roll)
+	}
+
+	// 2. Pitch = +90 deg gimbal lock with 60 deg yaw (q = q_z(60 deg) * q_y(+90 deg), k*j = -i)
+	y30 := math.Sin(math.Pi / 6)
+	w30 := math.Cos(math.Pi / 6)
+	qx := -s45 * y30
+	qy := s45 * w30
+	qz := s45 * y30
+	qw := s45 * w30
+	yaw, pitch, roll = EulerFromQuaternion(qx, qy, qz, qw)
+	if math.Abs(pitch-math.Pi/2) > 1e-6 || math.Abs(roll) > 1e-6 || math.Abs(yaw-math.Pi/3) > 1e-6 {
+		t.Fatalf("expected gimbal lock (pi/3, pi/2, 0), got yaw=%.4f pitch=%.4f roll=%.4f", yaw, pitch, roll)
+	}
+}

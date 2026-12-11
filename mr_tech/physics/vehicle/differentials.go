@@ -103,15 +103,19 @@ func (ds *Differentials) GetContainer() []*Differential {
 }
 
 // Compute applies anti-roll bars and distributes total torque across driven axle differentials.
+// Uses unified kinematic center-differential coupling (bias, load, viscous, and ramp transfer) for any N >= 2 driven axles.
 func (ds *Differentials) Compute(totalTorque float64) {
 	centerLock := ds.centerLock
-	var firstDriven, secondDriven *Differential
+	var firstDriven *Differential
 	var drivenCount int
-	var totalBias, totalLoad float64
+	var totalBias, totalLoad, sumSpin float64
 
 	for _, d := range ds.container {
+		if d == nil {
+			continue
+		}
 		d.ComputeAntiRollBar()
-		load, _, count := d.AxleStats()
+		load, spin, count := d.AxleStats()
 		if count == 0 {
 			d.Compute(0.0)
 			continue
@@ -119,11 +123,10 @@ func (ds *Differentials) Compute(totalTorque float64) {
 		drivenCount++
 		if firstDriven == nil {
 			firstDriven = d
-		} else if secondDriven == nil {
-			secondDriven = d
 		}
 		totalBias += d.bias
 		totalLoad += load
+		sumSpin += spin
 	}
 
 	if drivenCount == 0 {
@@ -136,67 +139,90 @@ func (ds *Differentials) Compute(totalTorque float64) {
 		return
 	}
 
-	if drivenCount == 2 {
-		if firstDriven == nil || secondDriven == nil {
-			return
-		}
-		load0, spin0, _ := firstDriven.AxleStats()
-		load1, spin1, _ := secondDriven.AxleStats()
-		sumLoad := load0 + load1
-		share0 := 0.5
-		if totalBias > 1e-6 {
-			share0 = firstDriven.bias / totalBias
-		}
-		var torque0, torque1 float64
-		if centerLock > 0.0 && sumLoad > 1e-6 {
-			// Kinematic center differential coupling: transfer torque from faster-spinning axle
-			// to slower-spinning axle via viscous + torque-sensitive ramp locking, preserving totalTorque.
-			deltaAxleOmega := spin1 - spin0
-			viscousTransfer := centerLock * 18.0 * deltaAxleOmega
-			rampTransfer := centerLock * 0.35 * math.Abs(totalTorque) * math.Tanh(deltaAxleOmega*0.5)
-			loadBias := (load0/sumLoad - share0) * centerLock * totalTorque
-			torque0 = totalTorque*share0 + viscousTransfer + rampTransfer + loadBias
-			if totalTorque >= 0.0 {
-				if torque0 < 0.0 {
-					torque0 = 0.0
-				} else if torque0 > totalTorque {
-					torque0 = totalTorque
-				}
-			} else {
-				if torque0 > 0.0 {
-					torque0 = 0.0
-				} else if torque0 < totalTorque {
-					torque0 = totalTorque
-				}
+	invCount := 1.0 / float64(drivenCount)
+	avgSpin := sumSpin * invCount
+
+	if centerLock <= 0.0 || totalLoad <= 1e-6 {
+		for _, d := range ds.container {
+			if d == nil {
+				continue
 			}
-			torque1 = totalTorque - torque0
-		} else {
-			torque0 = totalTorque * share0
-			torque1 = totalTorque - torque0
+			_, _, count := d.AxleStats()
+			if count == 0 {
+				continue
+			}
+			share := invCount
+			if totalBias > 1e-6 {
+				share = d.bias / totalBias
+			}
+			d.Compute(totalTorque * share)
 		}
-		firstDriven.Compute(torque0)
-		secondDriven.Compute(torque1)
 		return
 	}
 
-	// Multi-axle (3+ driven axles): distribute proportionally to normalized bias and load under centerLock
-	invCount := 1.0 / float64(drivenCount)
+	// Pass 1: compute clamped raw torques with kinematic spin transfer + load bias across all driven axles
+	var sumRaw float64
 	for _, d := range ds.container {
 		if d == nil {
 			continue
 		}
-		load, _, count := d.AxleStats()
+		load, spin, count := d.AxleStats()
 		if count == 0 {
 			continue
 		}
-		share := invCount
-		if totalBias > 1e-6 {
-			share = d.bias / totalBias
-		}
-		if centerLock > 0.0 && totalLoad > 1e-6 {
-			loadShare := load / totalLoad
-			share = (1.0-centerLock)*share + centerLock*loadShare
-		}
-		d.Compute(totalTorque * share)
+		raw := ds.axleCenterCoupledTorque(d, load, spin, count, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque)
+		sumRaw += raw
 	}
+
+	// Pass 2: normalize so totalTorque is conserved exactly across all driven axles
+	scale := 1.0
+	hasSum := math.Abs(sumRaw) > 1e-6 && math.Abs(totalTorque) > 1e-6
+	if hasSum {
+		scale = totalTorque / sumRaw
+	}
+	for _, d := range ds.container {
+		if d == nil {
+			continue
+		}
+		load, spin, count := d.AxleStats()
+		if count == 0 {
+			continue
+		}
+		if hasSum {
+			raw := ds.axleCenterCoupledTorque(d, load, spin, count, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque)
+			d.Compute(raw * scale)
+		} else {
+			share := invCount
+			if totalBias > 1e-6 {
+				share = d.bias / totalBias
+			}
+			d.Compute(totalTorque * share)
+		}
+	}
+}
+
+func (ds *Differentials) axleCenterCoupledTorque(d *Differential, load, spin float64, _ int, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque float64) float64 {
+	baseShare := invCount
+	if totalBias > 1e-6 {
+		baseShare = d.bias / totalBias
+	}
+	loadShare := load / totalLoad
+	deltaSpin := avgSpin - spin
+	viscousTransfer := centerLock * 36.0 * deltaSpin
+	rampTransfer := centerLock * 0.35 * math.Abs(totalTorque) * math.Tanh(deltaSpin)
+	raw := totalTorque*((1.0-centerLock)*baseShare+centerLock*loadShare) + viscousTransfer + rampTransfer
+	if totalTorque >= 0.0 {
+		if raw < 0.0 {
+			raw = 0.0
+		} else if raw > totalTorque {
+			raw = totalTorque
+		}
+	} else {
+		if raw > 0.0 {
+			raw = 0.0
+		} else if raw < totalTorque {
+			raw = totalTorque
+		}
+	}
+	return raw
 }

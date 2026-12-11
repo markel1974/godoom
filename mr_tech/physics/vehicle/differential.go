@@ -4,31 +4,52 @@ import (
 	"math"
 )
 
-// Differential models a single axle differential with configurable torque bias weight and LSD lock ratio.
+// Differential models a single axle differential with configurable torque bias weight, LSD lock ratio, and anti-roll bar.
 type Differential struct {
-	bias   float64 // Relative axle torque share weight when multiple axles are driven
-	lock   float64 // [0..1] axle lock ratio (0=open, 0..1=LSD, 1=locked)
-	wL, wR *Wheel
+	bias        float64 // Relative axle torque share weight when multiple axles are driven
+	lock        float64 // [0..1] axle lock ratio (0=open, 0..1=LSD, 1=locked)
+	wL, wR      *Wheel
+	antiRollBar *AntiRollBar
 }
 
-// NewDifferential creates a per-axle differential with the given torque bias weight and lock ratio.
-func NewDifferential(bias, lock float64) *Differential {
-	d := &Differential{}
+// NewDifferential creates a per-axle differential with the given torque bias weight, lock ratio, and anti-roll bar.
+func NewDifferential(bias, lock float64, antiRollBar *AntiRollBar) *Differential {
+	d := &Differential{
+		antiRollBar: antiRollBar,
+	}
 	d.SetBias(bias)
 	d.SetLock(lock)
 	return d
 }
 
-// Mount associates the differential with the given context.
-func (d *Differential) Mount(_ *Context) {
+// Mount associates the differential and its anti-roll bar with the given context.
+func (d *Differential) Mount(ctx *Context) {
+	if d.antiRollBar != nil {
+		d.antiRollBar.Mount(ctx)
+	}
 }
 
-// AddWheel assigns a wheel to the left or right half-shaft of this differential.
+// AddWheel assigns a wheel to the left or right half-shaft of this differential and its anti-roll bar.
 func (d *Differential) AddWheel(wheel *Wheel, left bool) {
 	if left {
 		d.wL = wheel
 	} else {
 		d.wR = wheel
+	}
+	if d.antiRollBar != nil {
+		d.antiRollBar.AddWheel(wheel, left)
+	}
+}
+
+// GetAntiRollBar returns the anti-roll bar coupled to this axle differential.
+func (d *Differential) GetAntiRollBar() *AntiRollBar {
+	return d.antiRollBar
+}
+
+// ComputeAntiRollBar applies the axle anti-roll bar coupling if configured.
+func (d *Differential) ComputeAntiRollBar() {
+	if d.antiRollBar != nil {
+		d.antiRollBar.Compute()
 	}
 }
 

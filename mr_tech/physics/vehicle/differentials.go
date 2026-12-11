@@ -89,11 +89,14 @@ func (ds *Differentials) SetAxleOffsets(offsets []float64) {
 }
 
 // GetAxleOffset returns the longitudinal X offset for axleIdx and whether the axle index is configured.
-func (ds *Differentials) GetAxleOffset(axleIdx int) (float64, bool) {
+func (ds *Differentials) GetAxleOffset(axleIdx int, isLeft bool, halfWidth, downDist float64) (float64, float64, float64, bool) {
 	if axleIdx >= 0 && axleIdx < len(ds.axleLongOffsets) {
-		return ds.axleLongOffsets[axleIdx], true
+		if !isLeft {
+			return ds.axleLongOffsets[axleIdx], -halfWidth, downDist, true
+		}
+		return ds.axleLongOffsets[axleIdx], halfWidth, downDist, true
 	}
-	return 0, false
+	return 0, 0, 0, false
 }
 
 // GetWheelbase returns the current wheelbase distance between the frontmost and rearmost configured axles.

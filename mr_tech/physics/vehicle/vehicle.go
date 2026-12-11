@@ -99,19 +99,13 @@ func (v *Vehicle) SetAxleOffsets(offsets []float64) {
 // AddWheel creates and registers a wheel at its axle's longitudinal offset (or front/rear fallback) and left/right lateral offset.
 // It updates the wheel count, recalculates drive wheel count, and returns the new wheel.
 func (v *Vehicle) AddWheel(wheel *Wheel, isLeft bool) *Wheel {
-	longX, ok := v.differentials.GetAxleOffset(wheel.GetAxle())
+	hx, hy, hz, ok := v.differentials.GetAxleOffset(wheel.GetAxle(), isLeft, v.halfWidth, v.downDist)
 	if !ok {
 		fmt.Println("Invalid axle index")
 		return nil
 	}
-	latY := v.halfWidth
-	if !isLeft {
-		latY = -v.halfWidth
-	}
-	wheel.Mount(v.ctx, longX, latY, v.downDist)
-
+	wheel.Mount(v.ctx, hx, hy, hz)
 	v.differentials.AddWheel(wheel, isLeft)
-
 	v.wheels.AddWheel(wheel)
 	return wheel
 }

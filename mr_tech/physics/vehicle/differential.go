@@ -4,6 +4,17 @@ import (
 	"math"
 )
 
+// clamp01 returns v constrained to the inclusive range [0, 1].
+func clamp01(v float64) float64 {
+	if v < 0.0 {
+		return 0.0
+	}
+	if v > 1.0 {
+		return 1.0
+	}
+	return v
+}
+
 // Differential models a single axle differential with configurable torque bias weight, LSD lock ratio, and anti-roll bar.
 type Differential struct {
 	bias        float64 // Relative axle torque share weight when multiple axles are driven
@@ -163,15 +174,4 @@ func (d *Differential) Compute(axleTorque float64) {
 
 	w0.SetDriveTorque(t0)
 	w1.SetDriveTorque(t1)
-}
-
-// clamp01 returns v constrained to the inclusive range [0, 1].
-func clamp01(v float64) float64 {
-	if v < 0.0 {
-		return 0.0
-	}
-	if v > 1.0 {
-		return 1.0
-	}
-	return v
 }

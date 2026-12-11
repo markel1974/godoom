@@ -48,17 +48,7 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	wheels := vehicle.NewWheelsStore()
 	engine := vehicle.NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia, eSpec.MaxTorque)
 	transmission := vehicle.NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive, sc.ReverseEngageSpeed, sc.ReverseTorqueRatio, sc.MaxSpeed)
-	differentials := make([]*vehicle.Differential, sc.AxleCount)
-	for idx := range differentials {
-		bias := 1.0 - dSpec.FrontBias
-		lock := dSpec.RearLock
-		if idx == 0 {
-			bias = dSpec.FrontBias
-			lock = dSpec.FrontLock
-		}
-		antiRollBar := vehicle.NewAntiRollBar(sc.AntiRollBarStiffness)
-		differentials[idx] = vehicle.NewDifferential(bias, lock, antiRollBar)
-	}
+	differentials := vehicle.NewDifferentials(sc.AxleCount, dSpec.FrontBias, dSpec.FrontLock, dSpec.RearLock, sc.AntiRollBarStiffness)
 	steer := vehicle.NewSteer(sc.MaxSteerAngle, sc.SteerSlewRate)
 	veh.physics = vehicle.NewVehicle(ent, veh.raycastFn, wheels, engine, transmission, differentials, steer, sc.DownforceCoeff, sc.DriveSlewRate)
 

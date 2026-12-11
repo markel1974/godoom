@@ -36,7 +36,8 @@ func (ds *Differentials) Mount(ctx *Context) {
 func (ds *Differentials) AddWheel(wheel *Wheel, isLeft bool) {
 	axleIdx := wheel.GetAxle()
 	if axleIdx >= 0 && axleIdx < len(ds.container) {
-		ds.container[axleIdx].AddWheel(wheel, isLeft)
+		differential := ds.container[axleIdx]
+		differential.AddWheel(wheel, isLeft)
 	} else {
 		fmt.Println("Invalid differential axle index:", axleIdx)
 	}
@@ -51,12 +52,13 @@ func (ds *Differentials) GetDifferential(axle int) *Differential {
 }
 
 // SetAxle configures the torque bias weight and lock ratio for a specific axle index.
-func (ds *Differentials) SetAxle(axle int, bias, lock float64) {
-	if axle < 0 || axle >= len(ds.container) || ds.container[axle] == nil {
+func (ds *Differentials) SetAxle(axleIdx int, bias, lock float64) {
+	if axleIdx < 0 || axleIdx >= len(ds.container) || ds.container[axleIdx] == nil {
 		return
 	}
-	ds.container[axle].SetBias(bias)
-	ds.container[axle].SetLock(lock)
+	differential := ds.container[axleIdx]
+	differential.SetBias(bias)
+	differential.SetLock(lock)
 }
 
 // SetDifferential configures front/rear torque bias and lock ratios across all axles:

@@ -113,9 +113,6 @@ func (ds *Differentials) Compute(totalTorque float64) {
 	var totalBias, totalLoad, sumSpin float64
 
 	for _, d := range ds.container {
-		if d == nil {
-			continue
-		}
 		d.ComputeAntiRollBar()
 		load, spin, count := d.AxleStats()
 		if count == 0 {
@@ -146,9 +143,6 @@ func (ds *Differentials) Compute(totalTorque float64) {
 
 	if centerLock <= 0.0 || totalLoad <= 1e-6 {
 		for _, d := range ds.container {
-			if d == nil {
-				continue
-			}
 			_, _, count := d.AxleStats()
 			if count == 0 {
 				continue
@@ -165,14 +159,11 @@ func (ds *Differentials) Compute(totalTorque float64) {
 	// compute clamped raw torques with kinematic spin transfer + load bias across all driven axles
 	var sumRaw float64
 	for _, d := range ds.container {
-		if d == nil {
-			continue
-		}
 		load, spin, count := d.AxleStats()
 		if count == 0 {
 			continue
 		}
-		raw := ds.axleCenterCoupledTorque(d, load, spin, count, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque)
+		raw := ds.axleCenterCoupledTorque(d.GetBias(), load, spin, count, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque)
 		sumRaw += raw
 	}
 
@@ -183,20 +174,18 @@ func (ds *Differentials) Compute(totalTorque float64) {
 		scale = totalTorque / sumRaw
 	}
 	for _, d := range ds.container {
-		if d == nil {
-			continue
-		}
 		load, spin, count := d.AxleStats()
 		if count == 0 {
 			continue
 		}
+		bias := d.GetBias()
 		if hasSum {
-			raw := ds.axleCenterCoupledTorque(d, load, spin, count, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque)
+			raw := ds.axleCenterCoupledTorque(bias, load, spin, count, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque)
 			d.Compute(raw * scale)
 		} else {
 			share := invCount
 			if totalBias > 1e-6 {
-				share = d.bias / totalBias
+				share = bias / totalBias
 			}
 			d.Compute(totalTorque * share)
 		}
@@ -205,10 +194,10 @@ func (ds *Differentials) Compute(totalTorque float64) {
 
 // axleCenterCoupledTorque computes an axle torque share using bias, load, spin delta, and center lock coupling.
 // It clamps the result to the signed total torque range.
-func (ds *Differentials) axleCenterCoupledTorque(d *Differential, load, spin float64, _ int, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque float64) float64 {
+func (ds *Differentials) axleCenterCoupledTorque(bias, load, spin float64, _ int, totalBias, totalLoad, avgSpin, invCount, centerLock, totalTorque float64) float64 {
 	baseShare := invCount
 	if totalBias > 1e-6 {
-		baseShare = d.bias / totalBias
+		baseShare = bias / totalBias
 	}
 	loadShare := load / totalLoad
 	deltaSpin := avgSpin - spin

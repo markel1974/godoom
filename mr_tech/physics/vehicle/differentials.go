@@ -18,15 +18,10 @@ func NewDifferentials(axleCount int, frontBias, frontLock, rearLock, antiRollBar
 		container:  make([]*Differential, axleCount),
 	}
 	for idx := range ds.container {
-		bias := 1.0 - frontBias
-		lock := rearLock
-		if idx == 0 {
-			bias = frontBias
-			lock = frontLock
-		}
 		antiRollBar := NewAntiRollBar(antiRollBarStiffness)
-		ds.container[idx] = NewDifferential(bias, lock, antiRollBar)
+		ds.container[idx] = NewDifferential(0.0, 0.0, antiRollBar)
 	}
+	ds.SetDifferential(frontBias, frontLock, rearLock)
 	return ds
 }
 
@@ -55,16 +50,31 @@ func (ds *Differentials) GetDifferential(axle int) *Differential {
 	return ds.container[axle]
 }
 
-// SetDifferential configures axle torque bias and front/rear differential lock ratios.
+// SetAxle configures the torque bias weight and lock ratio for a specific axle index.
+func (ds *Differentials) SetAxle(axle int, bias, lock float64) {
+	if axle < 0 || axle >= len(ds.container) || ds.container[axle] == nil {
+		return
+	}
+	ds.container[axle].SetBias(bias)
+	ds.container[axle].SetLock(lock)
+}
+
+// SetDifferential configures front/rear torque bias and lock ratios across all axles:
+// axle 0 receives frontBias/frontLock, while axles 1..N-1 share (1-frontBias) equally with rearLock.
 func (ds *Differentials) SetDifferential(frontBias, frontLock, rearLock float64) {
-	if len(ds.container) >= 2 {
-		ds.container[0].SetBias(frontBias)
-		ds.container[0].SetLock(frontLock)
-		ds.container[1].SetBias(1.0 - clamp01(frontBias))
-		ds.container[1].SetLock(rearLock)
-	} else if len(ds.container) == 1 {
-		ds.container[0].SetBias(1.0)
-		ds.container[0].SetLock(frontLock)
+	n := len(ds.container)
+	if n == 0 {
+		return
+	}
+	if n == 1 {
+		ds.SetAxle(0, 1.0, frontLock)
+		return
+	}
+	fb := clamp01(frontBias)
+	rearBiasEach := (1.0 - fb) / float64(n-1)
+	ds.SetAxle(0, fb, frontLock)
+	for idx := 1; idx < n; idx++ {
+		ds.SetAxle(idx, rearBiasEach, rearLock)
 	}
 }
 

@@ -7,8 +7,10 @@ import (
 
 // Differentials manages a collection of axle differentials for mounting, wheel assignment, and torque distribution.
 type Differentials struct {
-	container  []*Differential
-	centerLock float64
+	container       []*Differential
+	centerLock      float64
+	axleLongOffsets []float64 // Longitudinal X offset per axle index [0..N-1]
+	wheelbase       float64
 }
 
 // NewDifferentials creates and returns an empty Differentials collection.
@@ -41,6 +43,62 @@ func (ds *Differentials) AddWheel(wheel *Wheel, isLeft bool) {
 	} else {
 		fmt.Println("Invalid differential axle index:", axleIdx)
 	}
+}
+
+// UpdateAxleOffset sets the wheelbase and initializes axle longitudinal offsets from front to rear distances.
+func (ds *Differentials) UpdateAxleOffset(frontDist, rearDist float64) {
+	ds.wheelbase = frontDist + rearDist
+	axleCount := len(ds.container)
+	if axleCount > 0 {
+		ds.axleLongOffsets = make([]float64, axleCount)
+		if axleCount == 1 {
+			ds.axleLongOffsets[0] = frontDist
+		} else {
+			span := frontDist + rearDist
+			denom := float64(axleCount - 1)
+			for i := range axleCount {
+				t := float64(i) / denom
+				ds.axleLongOffsets[i] = frontDist - t*span
+			}
+		}
+	}
+}
+
+// SetAxleOffset sets the longitudinal X offset for an axle index and recomputes the wheelbase.
+func (ds *Differentials) SetAxleOffset(axle int, longOffset float64) {
+	if axle < 0 {
+		return
+	}
+	if axle >= len(ds.axleLongOffsets) {
+		grown := make([]float64, axle+1)
+		copy(grown, ds.axleLongOffsets)
+		ds.axleLongOffsets = grown
+	}
+	ds.axleLongOffsets[axle] = longOffset
+	ds.recomputeWheelbase()
+}
+
+// SetAxleOffsets replaces all axle longitudinal offsets and recomputes the wheelbase.
+func (ds *Differentials) SetAxleOffsets(offsets []float64) {
+	if len(offsets) == 0 {
+		return
+	}
+	ds.axleLongOffsets = make([]float64, len(offsets))
+	copy(ds.axleLongOffsets, offsets)
+	ds.recomputeWheelbase()
+}
+
+// GetAxleOffset returns the longitudinal X offset for axleIdx and whether the axle index is configured.
+func (ds *Differentials) GetAxleOffset(axleIdx int) (float64, bool) {
+	if axleIdx >= 0 && axleIdx < len(ds.axleLongOffsets) {
+		return ds.axleLongOffsets[axleIdx], true
+	}
+	return 0, false
+}
+
+// GetWheelbase returns the current wheelbase distance between the frontmost and rearmost configured axles.
+func (ds *Differentials) GetWheelbase() float64 {
+	return ds.wheelbase
 }
 
 // GetDifferential returns the differential for the given axle index, or nil if the index is out of range.
@@ -218,4 +276,21 @@ func (ds *Differentials) axleCenterCoupledTorque(bias, load, spin float64, _ int
 		}
 	}
 	return raw
+}
+
+// recomputeWheelbase updates the wheelbase from the span between configured axle longitudinal offsets.
+func (ds *Differentials) recomputeWheelbase() {
+	if len(ds.axleLongOffsets) < 2 {
+		return
+	}
+	minX, maxX := ds.axleLongOffsets[0], ds.axleLongOffsets[0]
+	for _, x := range ds.axleLongOffsets[1:] {
+		if x < minX {
+			minX = x
+		}
+		if x > maxX {
+			maxX = x
+		}
+	}
+	ds.wheelbase = maxX - minX
 }

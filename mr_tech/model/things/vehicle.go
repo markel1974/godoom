@@ -72,7 +72,7 @@ func (v *Vehicle) Ready() {
 		brake.SetABSEnabled(v.absEnabled)
 		brake.SetEBDEnabled(v.ebdEnabled)
 		wheel := vehicle.NewWheel(v.raycastFn, suspension, brake, ws.Radius, ws.Grip, ws.CornerStiff, ws.Axle, ws.IsFront, ws.IsSteerable, ws.IsDrive)
-		v.physics.AddWheel(wheel, ws.IsFront, ws.IsLeft)
+		v.physics.AddWheel(wheel, ws.IsLeft)
 	}
 	v.physics.Finalize()
 	v.Compile(0)

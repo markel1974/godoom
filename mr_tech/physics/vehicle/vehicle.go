@@ -1,6 +1,7 @@
 package vehicle
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/markel1974/godoom/mr_tech/physics/rigid_body"
@@ -24,8 +25,7 @@ type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dis
 
 // Vehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
 type Vehicle struct {
-	raycastFn RaycastFn
-	// Driver controls & simulated drivetrain telemetry
+	raycastFn         RaycastFn
 	throttleInput     float64 // [-1..1]
 	brakeInput        float64 // [0..1]
 	steerInput        float64 // [-1..+1] target steer
@@ -36,15 +36,14 @@ type Vehicle struct {
 	rearDist          float64
 	downDist          float64
 	driveSlewRate     float64
-	wheelbase         float64
-	axleLongOffsets   []float64 // Longitudinal X offset per axle index [0..N-1]
-	ctx               *Context
-	wheels            *WheelsStore
-	transmission      *Transmission
-	engine            *Engine
-	differentials     *Differentials
-	steer             *Steer
-	aero              *Aerodynamics
+
+	ctx           *Context
+	wheels        *WheelsStore
+	transmission  *Transmission
+	engine        *Engine
+	differentials *Differentials
+	steer         *Steer
+	aero          *Aerodynamics
 }
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
@@ -83,75 +82,27 @@ func (v *Vehicle) Setup(wheelHalfWidthScale, wheelFrontDistScale, wheelRearDistS
 	v.frontDist = width * wheelFrontDistScale
 	v.rearDist = width * wheelRearDistScale
 	v.downDist = -wheelDownDist // Wheels hang below chassis
-	v.wheelbase = v.frontDist + v.rearDist
-
-	// Initialize default longitudinal offsets across all configured axles (front -> intermediate -> rear)
-	axleCount := len(v.differentials.GetContainer())
-	if axleCount > 0 {
-		v.axleLongOffsets = make([]float64, axleCount)
-		if axleCount == 1 {
-			v.axleLongOffsets[0] = v.frontDist
-		} else {
-			span := v.frontDist + v.rearDist
-			denom := float64(axleCount - 1)
-			for i := range axleCount {
-				t := float64(i) / denom
-				v.axleLongOffsets[i] = v.frontDist - t*span
-			}
-		}
-	}
+	v.differentials.UpdateAxleOffset(v.frontDist, v.rearDist)
 }
 
 // SetAxleOffset assigns a specific longitudinal X offset (relative to chassis center) for the given axle index.
 // It updates wheelbase from the span between the frontmost and rearmost configured axles.
 func (v *Vehicle) SetAxleOffset(axle int, longOffset float64) {
-	if axle < 0 {
-		return
-	}
-	if axle >= len(v.axleLongOffsets) {
-		grown := make([]float64, axle+1)
-		copy(grown, v.axleLongOffsets)
-		v.axleLongOffsets = grown
-	}
-	v.axleLongOffsets[axle] = longOffset
-	v.recomputeWheelbase()
+	v.differentials.SetAxleOffset(axle, longOffset)
 }
 
 // SetAxleOffsets configures explicit longitudinal X offsets for axles 0..len(offsets)-1.
 func (v *Vehicle) SetAxleOffsets(offsets []float64) {
-	if len(offsets) == 0 {
-		return
-	}
-	v.axleLongOffsets = make([]float64, len(offsets))
-	copy(v.axleLongOffsets, offsets)
-	v.recomputeWheelbase()
-}
-
-func (v *Vehicle) recomputeWheelbase() {
-	if len(v.axleLongOffsets) < 2 {
-		return
-	}
-	minX, maxX := v.axleLongOffsets[0], v.axleLongOffsets[0]
-	for _, x := range v.axleLongOffsets[1:] {
-		if x < minX {
-			minX = x
-		}
-		if x > maxX {
-			maxX = x
-		}
-	}
-	v.wheelbase = maxX - minX
+	v.differentials.SetAxleOffsets(offsets)
 }
 
 // AddWheel creates and registers a wheel at its axle's longitudinal offset (or front/rear fallback) and left/right lateral offset.
 // It updates the wheel count, recalculates drive wheel count, and returns the new wheel.
-func (v *Vehicle) AddWheel(wheel *Wheel, isFront, isLeft bool) *Wheel {
-	longX := v.frontDist
-	if !isFront {
-		longX = -v.rearDist
-	}
-	if axleIdx := wheel.GetAxle(); axleIdx >= 0 && axleIdx < len(v.axleLongOffsets) {
-		longX = v.axleLongOffsets[axleIdx]
+func (v *Vehicle) AddWheel(wheel *Wheel, isLeft bool) *Wheel {
+	longX, ok := v.differentials.GetAxleOffset(wheel.GetAxle())
+	if !ok {
+		fmt.Println("Invalid axle index")
+		return nil
 	}
 	latY := v.halfWidth
 	if !isLeft {
@@ -405,7 +356,7 @@ func (v *Vehicle) Update(dt float64) {
 	steeringAngle := v.steer.Compute(v.steerInput)
 
 	// Perform suspension raycasts and compute spring compression
-	v.wheels.Prepare(steeringAngle, v.wheelbase, v.halfWidth, brakeInput, v.handbrakeInput)
+	v.wheels.Prepare(steeringAngle, v.differentials.GetWheelbase(), v.halfWidth, brakeInput, v.handbrakeInput)
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
 	v.differentials.Compute(axleTorque)
 	// Applies suspension, tire, anti-pitch, and roll-center forces for all wheels

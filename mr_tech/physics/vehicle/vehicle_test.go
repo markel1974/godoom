@@ -1413,6 +1413,31 @@ func TestVehicleSixBySixCenterDiffKinematicTransfer(t *testing.T) {
 	if math.Abs((t0+t1+t2)-3000.0) > 1e-6 {
 		t.Fatalf("expected exact torque conservation 3000.0, got %.4f", t0+t1+t2)
 	}
+
+	// Verify Vehicle supports distinct per-axle longitudinal mounting offsets for 6x6
+	chassis := newTestVehicleChassis(3000.0, 0, 0, 0.8, 6.0, 2.0, 1.4)
+	wheels := NewWheelsStore()
+	eng := NewEngine(800, 7000, 6850, 0.12, 0.08, 1000)
+	tr := NewTransmission(eng, _gearTopFractions, _gearTorqueMults, []float64{3.4, 2.15, 1.5, 1.12, 0.88}, 3.45, 3.55, 2.0, 0.65, 40.0)
+	diffs := NewDifferentials(3, 1.0/3.0, 0.0, 0.0, 2000.0)
+	steer := NewSteer(0.6, 10.0)
+	veh := NewVehicle(chassis, flatFloorRaycast, wheels, eng, tr, diffs, steer, 0.0, 5.0)
+	veh.Setup(0.4, 0.35, 0.35, 0.2)
+	veh.SetAxleOffsets([]float64{2.4, -0.4, -2.2})
+	for axle := range 3 {
+		for _, left := range []bool{true, false} {
+			s := NewSuspension(0.6, 1.0, 28000, 2200, 3200)
+			b := NewBrake(false, 0.33, 6000)
+			w := NewWheel(flatFloorRaycast, s, b, 0.4, 2.0, 15.0, axle, axle == 0, axle == 0, true)
+			veh.AddWheel(w, axle == 0, left)
+		}
+	}
+	hx0, _, _ := veh.GetWheelAt(0).GetHardpoint()
+	hx1, _, _ := veh.GetWheelAt(2).GetHardpoint()
+	hx2, _, _ := veh.GetWheelAt(4).GetHardpoint()
+	if math.Abs(hx0-2.4) > 1e-6 || math.Abs(hx1-(-0.4)) > 1e-6 || math.Abs(hx2-(-2.2)) > 1e-6 {
+		t.Fatalf("expected 6x6 per-axle X offsets (2.4, -0.4, -2.2), got (%.2f, %.2f, %.2f)", hx0, hx1, hx2)
+	}
 }
 
 func TestEulerFromQuaternion(t *testing.T) {

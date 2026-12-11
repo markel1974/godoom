@@ -57,7 +57,7 @@ func (a *Aerodynamics) Compute(frontDist, rearDist float64) {
 	ent := a.ctx.GetEntity()
 	vx, vy, vz := a.ctx.GetVelocity()
 	speedSq := vx*vx + vy*vy + vz*vz
-	if speedSq <= 25.0 {
+	if speedSq <= 1e-8 {
 		return
 	}
 

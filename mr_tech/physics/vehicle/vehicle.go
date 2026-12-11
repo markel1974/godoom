@@ -43,13 +43,14 @@ type Vehicle struct {
 	transmission      *Transmission
 	engine            *Engine
 	differential      *Differential
-	antiRollBar       *AntiRollBar
+	frontAntiRollBar  *AntiRollBar
+	rearAntiRollBar   *AntiRollBar
 	steer             *Steer
 }
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
 // It applies vehicle angular limits and initializes raycasting, wheel storage, and drivetrain settings.
-func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsStore, engine *Engine, transmission *Transmission, differential *Differential, antiRollBar *AntiRollBar, steer *Steer, downforceCoeff, driveSlewRate float64) *Vehicle {
+func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsStore, engine *Engine, transmission *Transmission, differential *Differential, frontAntiRollBar, rearAntiRollBar *AntiRollBar, steer *Steer, downforceCoeff, driveSlewRate float64) *Vehicle {
 	entity.SetAngularVelocityLimits(vehicleMaxTiltVel, vehicleMaxYawVel)
 	ctx := NewContext(entity)
 	wheels.Mount(ctx)
@@ -57,19 +58,21 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsSt
 	transmission.Mount(ctx)
 	differential.Mount(ctx)
 	steer.Mount(ctx)
-	antiRollBar.Mount(ctx)
+	frontAntiRollBar.Mount(ctx)
+	rearAntiRollBar.Mount(ctx)
 
 	rv := &Vehicle{
-		ctx:            ctx,
-		raycastFn:      raycastFn,
-		downforceCoeff: downforceCoeff,
-		driveSlewRate:  driveSlewRate,
-		wheels:         wheels,
-		transmission:   transmission,
-		engine:         engine,
-		differential:   differential,
-		antiRollBar:    antiRollBar,
-		steer:          steer,
+		ctx:              ctx,
+		raycastFn:        raycastFn,
+		downforceCoeff:   downforceCoeff,
+		driveSlewRate:    driveSlewRate,
+		wheels:           wheels,
+		transmission:     transmission,
+		engine:           engine,
+		differential:     differential,
+		frontAntiRollBar: frontAntiRollBar,
+		rearAntiRollBar:  rearAntiRollBar,
+		steer:            steer,
 	}
 	return rv
 }
@@ -98,6 +101,11 @@ func (v *Vehicle) AddWheel(wheel *Wheel, isFront, isLeft bool) *Wheel {
 		latY = -v.halfWidth
 	}
 	wheel.Mount(v.ctx, longX, latY, v.downDist)
+	if isFront {
+		v.frontAntiRollBar.AddWheel(wheel, isLeft)
+	} else {
+		v.rearAntiRollBar.AddWheel(wheel, isLeft)
+	}
 	v.wheels.AddWheel(wheel)
 	return wheel
 }
@@ -246,7 +254,8 @@ func (v *Vehicle) SetMaxSteerAngle(rad float64) {
 
 // SetAntiRollBarStiffness sets the anti-roll bar coupling stiffness in newtons per meter.
 func (v *Vehicle) SetAntiRollBarStiffness(stiffness float64) {
-	v.antiRollBar.SetStiffness(stiffness)
+	v.frontAntiRollBar.SetStiffness(stiffness)
+	v.rearAntiRollBar.SetStiffness(stiffness)
 }
 
 // SetOrientation sets the vehicle chassis rotation from yaw, pitch, and roll Euler angles in radians.
@@ -315,7 +324,8 @@ func (v *Vehicle) Update(dt float64) {
 	// Perform suspension raycasts and compute spring compression
 	v.wheels.Prepare(steeringAngle, v.wheelbase, v.halfWidth, brakeInput, v.handbrakeInput)
 	// Apply Anti-Roll Bar coupling directly at chassis hardpoints
-	v.antiRollBar.Compute()
+	v.frontAntiRollBar.Compute()
+	v.rearAntiRollBar.Compute()
 	// Distribute physical drivetrain axle torque across driven axles and left/right wheels
 	v.differential.Compute(axleTorque)
 	// Applies suspension, tire, anti-pitch, and roll-center forces for all wheels

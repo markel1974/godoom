@@ -49,9 +49,10 @@ func NewVehicle(things IThingHandler, cfg *config.Thing, volume *volumes.Volume)
 	engine := vehicle.NewEngine(eSpec.IdleRPM, eSpec.RedlineRPM, eSpec.RevLimitRPM, eSpec.BrakeCoeff, eSpec.Inertia, eSpec.MaxTorque)
 	transmission := vehicle.NewTransmission(engine, tSpec.GearTopFractions, tSpec.GearTorqueMults, tSpec.GearRatios, tSpec.ReverseRatio, tSpec.FinalDrive, sc.ReverseEngageSpeed, sc.ReverseTorqueRatio, sc.MaxSpeed)
 	differential := vehicle.NewDifferential(wheels, dSpec.FrontBias, dSpec.FrontLock, dSpec.RearLock)
-	antiRollBar := vehicle.NewAntiRollBar(wheels, sc.AntiRollBarStiffness)
+	frontAntiRollBar := vehicle.NewAntiRollBar(sc.AntiRollBarStiffness)
+	rearAntiRollBar := vehicle.NewAntiRollBar(sc.AntiRollBarStiffness)
 	steer := vehicle.NewSteer(sc.MaxSteerAngle, sc.SteerSlewRate)
-	veh.physics = vehicle.NewVehicle(ent, veh.raycastFn, wheels, engine, transmission, differential, antiRollBar, steer, sc.DownforceCoeff, sc.DriveSlewRate)
+	veh.physics = vehicle.NewVehicle(ent, veh.raycastFn, wheels, engine, transmission, differential, frontAntiRollBar, rearAntiRollBar, steer, sc.DownforceCoeff, sc.DriveSlewRate)
 
 	// Configure solver for vehicle physics.
 	solver.SetIgnoreStatic(false)

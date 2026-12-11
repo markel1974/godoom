@@ -1324,3 +1324,53 @@ func TestVehicleBrakingGForce490(t *testing.T) {
 		t.Fatalf("expected strong braking under GForce=490 at 120 Hz (80 -> <30 in 0.5s), got vx=%.2f", vx)
 	}
 }
+
+func TestVehicleAerodynamicsPerAxleAndDrag(t *testing.T) {
+	rigid_body.SetFps(60)
+	defer rigid_body.SetFps(120)
+	dt := 1.0 / 60.0
+
+	// 1. Rear-biased downforce loads rear axle more than front axle and generates nose-up pitch (wy < 0)
+	chassis := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh := newTestVehicle(chassis)
+	veh.SetAerodynamics(0.2, 1.0, 0.5)
+	chassis.SetDt(dt)
+	for range 20 {
+		veh.Update(dt)
+		stepTestChassis(chassis)
+	}
+	chassis.SetV(30.0, 0.0, 0.0)
+	veh.Update(dt)
+	fFront, fRear, fDrag := veh.GetAerodynamics().GetLastForces()
+	if !(fRear > fFront && fFront > 0.0 && fDrag > 0.0) {
+		t.Fatalf("expected rear-biased downforce & positive drag, got front=%.1f rear=%.1f drag=%.1f", fFront, fRear, fDrag)
+	}
+	stepTestChassis(chassis)
+	_, wyRearWing, _ := chassis.GetAngularVelocity()
+	if wyRearWing >= 0.0 {
+		t.Fatalf("expected rear-biased downforce to pitch nose up (wy < 0), got wy=%.4f", wyRearWing)
+	}
+
+	// 2. Front-biased downforce pitches nose down (wy > 0)
+	chassis2 := newTestVehicleChassis(1500.0, 0, 0, 0.8, 4.2, 1.8, 1.4)
+	veh2 := newTestVehicle(chassis2)
+	veh2.SetAerodynamics(1.0, 0.2, 0.5)
+	chassis2.SetDt(dt)
+	for range 20 {
+		veh2.Update(dt)
+		stepTestChassis(chassis2)
+	}
+	chassis2.SetV(30.0, 0.0, 0.0)
+	veh2.Update(dt)
+	stepTestChassis(chassis2)
+	_, wyFrontWing, _ := chassis2.GetAngularVelocity()
+	if wyFrontWing <= 0.0 {
+		t.Fatalf("expected front-biased downforce to pitch nose down (wy > 0), got wy=%.4f", wyFrontWing)
+	}
+
+	// 3. Quadratic drag decelerates coasting vehicle at speed
+	vxAfterDrag, _, _ := chassis2.GetVelocity()
+	if vxAfterDrag >= 30.0 {
+		t.Fatalf("expected aerodynamic drag to decelerate vehicle from 30.0, got vx=%.3f", vxAfterDrag)
+	}
+}

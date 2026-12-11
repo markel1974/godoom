@@ -24,8 +24,7 @@ type RaycastFn func(fromX, fromY, fromZ, dirX, dirY, dirZ, maxDist float64) (dis
 
 // Vehicle simulates a wheeled vehicle using raycast suspension, tire friction, steering, braking, and drive forces.
 type Vehicle struct {
-	raycastFn      RaycastFn
-	downforceCoeff float64 // Aerodynamic downforce coefficient
+	raycastFn RaycastFn
 	// Driver controls & simulated drivetrain telemetry
 	throttleInput     float64 // [-1..1]
 	brakeInput        float64 // [0..1]
@@ -44,6 +43,7 @@ type Vehicle struct {
 	engine            *Engine
 	differentials     *Differentials
 	steer             *Steer
+	aero              *Aerodynamics
 }
 
 // NewVehicle creates a raycast-based vehicle for the given chassis entity and tuning parameters.
@@ -56,17 +56,19 @@ func NewVehicle(entity *rigid_body.Entity, raycastFn RaycastFn, wheels *WheelsSt
 	transmission.Mount(ctx)
 	steer.Mount(ctx)
 	differentials.Mount(ctx)
+	aero := NewAerodynamics(downforceCoeff*0.40, downforceCoeff*0.60, 0.004)
+	aero.Mount(ctx)
 
 	rv := &Vehicle{
-		ctx:            ctx,
-		raycastFn:      raycastFn,
-		downforceCoeff: downforceCoeff,
-		driveSlewRate:  driveSlewRate,
-		wheels:         wheels,
-		transmission:   transmission,
-		engine:         engine,
-		differentials:  differentials,
-		steer:          steer,
+		ctx:           ctx,
+		raycastFn:     raycastFn,
+		driveSlewRate: driveSlewRate,
+		wheels:        wheels,
+		transmission:  transmission,
+		engine:        engine,
+		differentials: differentials,
+		steer:         steer,
+		aero:          aero,
 	}
 	return rv
 }
@@ -193,6 +195,17 @@ func (v *Vehicle) SetAxleDifferential(axle int, bias, lock float64) {
 	v.differentials.SetAxle(axle, bias, lock)
 }
 
+// GetAerodynamics returns the vehicle's per-axle aerodynamics controller.
+func (v *Vehicle) GetAerodynamics() *Aerodynamics {
+	return v.aero
+}
+
+// SetAerodynamics configures separate front/rear downforce coefficients and quadratic drag.
+func (v *Vehicle) SetAerodynamics(frontDownforce, rearDownforce, dragCoeff float64) {
+	v.aero.SetDownforce(frontDownforce, rearDownforce)
+	v.aero.SetDrag(dragCoeff)
+}
+
 // SetSuspensionGeometry configures motion ratio, progressive spring rate, and bump stop per axle.
 func (v *Vehicle) SetSuspensionGeometry(isFront bool, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness float64) {
 	v.wheels.SetSuspensionGeometry(isFront, motionRatio, progressiveCoeff, bumpStopStart, bumpStopStiffness)
@@ -289,7 +302,6 @@ func (v *Vehicle) Update(dt float64) {
 
 	v.ctx.Compute(dt)
 
-	ent := v.ctx.GetEntity()
 	a0x, a0y, a0z := v.ctx.GetAxes0()
 	vx, vy, vz := v.ctx.GetVelocity()
 
@@ -337,13 +349,6 @@ func (v *Vehicle) Update(dt float64) {
 	v.differentials.Compute(axleTorque)
 	// Applies suspension, tire, anti-pitch, and roll-center forces for all wheels
 	v.wheels.Compute()
-
-	// Aerodynamic Downforce applied as a chassis force along -a2 so it loads suspensions at speed.
-	curVx, curVy, curVz := ent.GetVelocity()
-	speedSq := curVx*curVx + curVy*curVy + curVz*curVz
-	if speedSq > 25.0 && v.downforceCoeff > 0.0 {
-		a2x, a2y, a2z := v.ctx.GetAxes2()
-		downforce := v.downforceCoeff * speedSq
-		ent.AddForce(-a2x*downforce, -a2y*downforce, -a2z*downforce)
-	}
+	// Apply per-axle aerodynamic downforce and quadratic drag
+	v.aero.Compute(v.frontDist, v.rearDist)
 }
